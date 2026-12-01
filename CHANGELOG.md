@@ -2,7 +2,7 @@
 
 ## 0.10.0 Preview
 
-This entry describes the scoped development target. Consult the [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0) for artifacts after a separately approved publication.
+The [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0) records the exact source commit and published artifacts.
 
 - Add project-scoped feedback configuration with protected provider references, exact owner approval and readback through the Runtime Expert in Codex. The Lifecycle page places the flow graph above YAML and saves a draft for separate activation.
 - Define the feedback-to-PR journey through an authenticated channel, Linear, Cursor Cloud, independent verification and GitHub. Needs-info replies resume the original case. An acknowledged review notification starts a 60-minute window bound to the exact candidate, policy and evidence.

@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-本源码树说明 Runtime 0.10.0 Preview 的交付目标。Expert 验收在隔离 Codex Host 中安装准确的 Runtime 制品与 Expert，通过实际 HTTP MCP 使用模拟项目和负责人证据。登录态 Codex Desktop、真实模型回合与真实 Slack 验收暂缓。外部适配器契约和 Dashboard 通过本地自动化测试验收。另行批准并发布后，下载文件将列在发布页面。 [v0.10.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
+本仓库提供 EvoPilot Runtime 0.10.0 Preview 的源码与文档。Expert 验收在隔离 Codex Host 中安装准确的 Runtime 制品与 Expert，通过实际 HTTP MCP 使用模拟项目和负责人证据。登录态 Codex Desktop、真实模型回合与真实 Slack 验收暂缓。外部适配器契约和 Dashboard 通过本地自动化测试验收。发布页面记录版本、准确提交和下载制品。 [v0.10.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
 
 Runtime 是独立生命周期服务，管理项目定义、目标、Target、实例、执行门禁、回执和审计。Codex 中的 Runtime Expert 通过 Streamable HTTP MCP 配置项目并读回状态。反馈闭环由 Cursor Cloud 执行编码。
 

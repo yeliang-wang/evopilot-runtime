@@ -2,7 +2,7 @@
 
 English | [简体中文](README_CN.md)
 
-This source tree documents the Runtime 0.10.0 Preview target. Expert acceptance uses the exact Runtime package and its installed Expert in an isolated Codex Host, with actual HTTP MCP and synthetic project and owner evidence. Signed-in Codex Desktop, real model turns and live Slack acceptance are deferred. Local automated tests cover provider contracts and the Dashboard. Downloads will appear on the Release page after separately approved publication. [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
+This repository documents EvoPilot Runtime 0.10.0 Preview. Expert acceptance uses the exact Runtime package and its installed Expert in an isolated Codex Host, with actual HTTP MCP and synthetic project and owner evidence. Signed-in Codex Desktop, real model turns and live Slack acceptance are deferred. Local automated tests cover provider contracts and the Dashboard. The Release page records the publication, exact source and downloads. [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
 
 Runtime is an independent lifecycle service. It owns project definitions, goals, targets, instances, execution gates, receipts and audit. The Runtime Expert in Codex uses Streamable HTTP MCP for project configuration and readback. The feedback loop delegates coding to Cursor Cloud.
 
