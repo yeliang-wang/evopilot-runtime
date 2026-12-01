@@ -14,6 +14,8 @@ This entry describes the scoped development target. Consult the [v0.10.0 Release
 
 This entry describes the versioned changes. The [versioned Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.9.0) records publication status and downloads. Verify exact package/source identities and the applicable acceptance records separately; this changelog is not a release or acceptance receipt.
 
+The November 23, 2026 limited Preview shipped local service control, Project Lifecycle YAML validation and draft editing, graph preview and read-only monitoring on macOS arm64. Its eight checks cover that published profile. [Limited Preview installation and acceptance](docs/runtime-v090-preview.md)
+
 Runtime becomes an independently versioned lifecycle service with HTTP API, Streamable HTTP MCP, one Expert/plugin, and two Dashboard pages. Publisher-owned Base rules, mandatory project configuration, fixed instances, scoped execution and durable receipts share server-side gates. Codex supplies reasoning and coding; Runtime has no model profile or autonomous model loop. The parent remains navigation, and published Ontology/Harness APIs retain their asset authority.
 
 The macOS arm64 distribution includes compiled JavaScript, declarations, static UI, offline Expert guidance, production dependencies, a complete installation manifest and source/checksum records. The npm package and exact dependency lock are separate accompanying assets. Installation, actual Host verification and release authority remain separately evidenced. Historical content grades and native records are preserved.

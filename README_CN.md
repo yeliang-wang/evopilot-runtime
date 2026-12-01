@@ -60,6 +60,7 @@ npm test
 ## 文档与贡献
 
 - [EvoPilot](https://github.com/yeliang-wang/evopilot/blob/main/README_CN.md) 提供组件导航，[Harness](https://github.com/yeliang-wang/evopilot-harness/blob/main/README_CN.md) 管理验证资产与证据评定，[Ontology](https://github.com/yeliang-wang/evopilot-ontology/blob/main/README_CN.md) 管理语义资产。
+- [v0.9 限定 Preview 安装指南](docs/zh-CN/runtime-v090-preview.md)与 [HTTP、MCP 和 CLI 参考](docs/zh-CN/runtime-v090-preview-api.md)。
 - [v0.9 使用指南](docs/zh-CN/runtime-v090.md)与[生命周期 API（英文）](docs/lifecycle-api.md)。
 - [中文文档入口](docs/zh-CN/README.md)、[CLI（英文）](docs/cli.md)、[规划（英文）](docs/planning-api.md)和[可读 API（英文）](docs/readable-api.md)。
 - [已记录 Token 消耗](docs/zh-CN/token-usage-v090.md)：明确的 Codex 来源、Base 阶段快照和版本报告；统计不作为执行门禁。

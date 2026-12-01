@@ -60,6 +60,7 @@ Secrets stay in protected references, outside YAML and ordinary logs. Service-ma
 ## Documentation and contribution
 
 - [EvoPilot](https://github.com/yeliang-wang/evopilot/blob/main/README.md) for stack navigation, [Harness](https://github.com/yeliang-wang/evopilot-harness/blob/main/README.md) for validation assets and evidence evaluation, and [Ontology](https://github.com/yeliang-wang/evopilot-ontology/blob/main/README.md) for semantic assets.
+- [v0.9 limited Preview installation](docs/runtime-v090-preview.md) and [HTTP, MCP and CLI reference](docs/runtime-v090-preview-api.md).
 - [v0.9 operator guide](docs/runtime-v090.md) and [Lifecycle API](docs/lifecycle-api.md).
 - [Documentation index](docs/README.md), [CLI](docs/cli.md), [planning](docs/planning-api.md) and [readable API](docs/readable-api.md).
 - [Recorded token usage](docs/token-usage-v090.md): explicit Codex sources, Base-stage snapshots and version reports; statistics do not gate execution.

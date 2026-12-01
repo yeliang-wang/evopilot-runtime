@@ -1,5 +1,7 @@
 # Runtime CLI
 
+For the published v0.9.0 limited Preview, see the [installed CLI reference](runtime-v090-preview-api.md#local-http-and-cli).
+
 The independent v0.9 service uses `evopilot-runtime`; its managed operator is
 `evopilot-runtime-install`. See the [current operator guide](runtime-v090.md) and
 [HTTP envelope reference](lifecycle-api.md). The commands below describe the

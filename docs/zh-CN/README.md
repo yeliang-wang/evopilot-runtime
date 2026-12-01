@@ -6,6 +6,8 @@
 
 ## v0.9.0 Preview 参考
 
+已发布的 v0.9.0 限定 Preview 请参阅[安装指南](runtime-v090-preview.md)与 [HTTP、MCP 和 CLI 参考](runtime-v090-preview-api.md)。
+
 独立 Runtime 0.9.0 Preview 请使用[中文使用指南](runtime-v090.md)、[生命周期 API（英文）](../lifecycle-api.md)、
 [兼容与迁移参考（英文）](../legacy-host.md)和[固定验收](../acceptance-v090.md)。
 文档描述版本能力与要求，不能替代验收或发布回执。发布状态和下载文件以[对应版本的 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.9.0)为准。

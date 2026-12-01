@@ -1,5 +1,7 @@
 # Runtime service and native evidence — v0.7.0 Preview
 
+For the published v0.9.0 limited Preview, see the [loopback service HTTP and MCP API](runtime-v090-preview-api.md).
+
 This page retains the original native owner contract and later compatibility
 additions. For the independent v0.9 HTTP lifecycle service, use the
 [lifecycle API](lifecycle-api.md) and [operator guide](runtime-v090.md).
