@@ -15,6 +15,8 @@ The initial flow preserves one issue and workflow instance from an authorized fe
 | M5 | Local fixtures check the complete reference-channel loop and recovery of uncertain mutations. `DASH-02` checks the monitor design, path and return edge in a local automated browser. |
 | M6 | `DOCS-CI` verifies exact candidate CI and bilingual docs before release. Exact GitHub prerelease publication requires separate approval. `PUBLIC-READBACK` verifies the public tag, prerelease and anonymously downloaded asset digests. `FRESH-REPLAY` repeats the actual Expert and HTTP MCP journey after installing the exact downloaded package into a fresh private root. |
 
+M5 also requires six local Project Lifecycle recovery cases. They use a synthetic project, local CI, real Runtime HTTP MCP and process crash injection. The [recovery contract](architecture/runtime-v010-lifecycle-recovery.md) defines authority, candidate handoff and SQLite migration.
+
 The acceptance inventory records both approved mockup fingerprints. On `/lifecycle`, keep the flow graph above YAML and save a draft without activating it. On `/monitor`, project run events into the current node, visited path, actual return edge, reason and authority-independent countdown. Keep the monitor read-only. Reconnect from the original cursor or refresh a verified snapshot on a gap. Retain screenshots and matching event receipts from local automated browser runs for both designs.
 
 The final English and Chinese README include the user-supplied external workflow reference and source attribution. Keep evidence, credentials, provider bindings and exact decisions private.

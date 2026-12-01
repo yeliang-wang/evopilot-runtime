@@ -7,6 +7,7 @@ This entry describes the scoped development target. Consult the [v0.10.0 Release
 - Add project-scoped feedback configuration with protected provider references, exact owner approval and readback through the Runtime Expert in Codex. The Lifecycle page places the flow graph above YAML and saves a draft for separate activation.
 - Define the feedback-to-PR journey through an authenticated channel, Linear, Cursor Cloud, independent verification and GitHub. Needs-info replies resume the original case. An acknowledged review notification starts a 60-minute window bound to the exact candidate, policy and evidence.
 - Retain original mutation identities for recovery and expose a read-only monitor for the current node, visited path, return reasons and review deadline.
+- Persist approved Project Lifecycle CI operations across Runtime restarts. Reattach the original pipeline after an uncertain response, retain audited retries independently, and show the verified candidate's pending E2E gate in the Expert and monitor.
 - Use the authenticated callback as the reference channel for the local integrated test. The fixed release inventory requires an actual Codex Expert journey and local automated provider and Dashboard checks. Source CI, publication and replay of the downloaded package each require their own evidence.
 
 ## 0.9.0 Preview

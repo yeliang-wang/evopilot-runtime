@@ -8,6 +8,8 @@ Runtime is an independent lifecycle service. It owns project definitions, goals,
 
 [Feedback-loop guide](docs/runtime-v010-preview.md) · [Documentation](docs/README.md) · [Fixed acceptance](governance/acceptance-v010.json)
 
+For Project Lifecycle CI, the Expert and read-only monitor can pick up the original pipeline after reconnect. Runtime resumes an authorized action that never reached dispatch and checks the original provider when dispatch is uncertain. See [CI recovery and candidate handoff](docs/runtime-v010-preview.md#resume-a-project-lifecycle).
+
 ## From feedback to PR merge
 
 1. Configure an isolated project through the Runtime Expert. Use `/lifecycle` to edit the flow graph and YAML, validate the configuration and save a draft. The named owner reviews and activates the exact candidate separately.

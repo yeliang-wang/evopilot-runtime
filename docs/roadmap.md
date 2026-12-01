@@ -176,3 +176,7 @@ The approved independent plan adds channel feedback intake, bounded external
 repair and verification, candidate-bound timed review, confirmed PR merge and
 read-only run observability. See the [reviewed plan](runtime-v010-preview-plan.md)
 and the [versioned machine roadmap](../governance/roadmap-v010.json).
+
+The approved [Project Lifecycle recovery amendment](architecture/runtime-v010-lifecycle-recovery.md)
+adds restart-safe continuity for admitted CI requests and candidate handoff.
+Its six acceptance cases use a synthetic project and local simulated CI.

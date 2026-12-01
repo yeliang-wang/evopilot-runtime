@@ -17,6 +17,9 @@ const required = {
 const liveCases = ['EXPERT-REAL', 'FRESH-REPLAY'];
 const artifactCases = ['DOCS-CI', 'PUBLIC-READBACK'];
 const deferredCases = ['CHANNEL-REAL'];
+const recoveryCases = ['LIFECYCLE-RECONNECT','LIFECYCLE-UNKNOWN-OUTCOME','LIFECYCLE-APPROVED-RETRY',
+  'LIFECYCLE-RECOVERY-GUARDS','LIFECYCLE-CANDIDATE-HANDOFF','LIFECYCLE-SQLITE-UPGRADE'];
+const recoveryContract = 'docs/architecture/runtime-v010-lifecycle-recovery.md';
 const revisedContracts = [
   'governance/acceptance-v010.json',
   'docs/runtime-v010-preview-plan.md',
@@ -68,6 +71,17 @@ export function evaluateV010(root, request) {
     assert.deepEqual(Object.keys(target.workPackets), Object.keys(required));
     const integration = roadmap.releaseIntegration;
     const acceptanceRevision = roadmap.acceptanceRevision;
+    const recovery = roadmap.lifecycleRecoveryAmendment;
+    assert.equal(recovery.contract, recoveryContract);
+    assert.match(recovery.previousTargetDigest, /^[a-f0-9]{64}$/);
+    assert(Object.hasOwn(target.pins, recoveryContract));
+    assert(roadmap.scope.includes('durable-authorized-project-lifecycle-ci-recovery'));
+    assert.deepEqual(recovery.acceptance, recoveryCases);
+    assert.deepEqual(Object.keys(recovery.paths), ['M5', 'M6']);
+    for (const [milestone, paths] of Object.entries(recovery.paths)) {
+      assert(Array.isArray(paths) && paths.length > 0 && new Set(paths).size === paths.length);
+      assert.deepEqual(target.workPackets[milestone].paths.slice(-paths.length), paths);
+    }
     assert.match(acceptanceRevision.previousTargetDigest, /^[a-f0-9]{64}$/);
     assert.deepEqual(acceptanceRevision.paths, revisionPaths);
     for (const file of acceptanceRevision.paths) assert(target.workPackets.M6.paths.includes(file));
@@ -77,8 +91,9 @@ export function evaluateV010(root, request) {
       assert(Array.isArray(integration.paths) && new Set(integration.paths).size===integration.paths.length);
       for (const file of integration.paths) assert(target.workPackets.M6.paths.includes(file));
     }
-    assert.deepEqual(inventory.cases.map(entry => entry.id), Object.values(required).flat());
-    for (const [milestone, ids] of Object.entries(required)) {
+    const fullInventory = { ...required, M5: [...required.M5, ...recoveryCases] };
+    assert.deepEqual(inventory.cases.map(entry => entry.id), Object.values(fullInventory).flat());
+    for (const [milestone, ids] of Object.entries(fullInventory)) {
       assert.deepEqual(inventory.cases.filter(entry => entry.milestone === milestone).map(entry => entry.id), ids);
       assert.deepEqual(target.workPackets[milestone].acceptance, ids);
     }
@@ -103,12 +118,36 @@ export function evaluateV010(root, request) {
     if (!match) return check('UNKNOWN', 'Use runtime-v0.10/Mn: concrete intent.');
     if (!request.authorization || !request.files?.length) return check('BLOCKED', 'Exact files and the private approval binding are required.');
     const approval = privateJSON(request.authorization);
-    assert.equal(approval.schema, 'runtime-v010-implementation-authorization/v3');
+    assert.equal(approval.schema, 'runtime-v010-implementation-authorization/v4');
     assert.equal(approval.decision, 'IMPLEMENT');
     assert.equal(approval.targetId, target.id);
     assert.equal(approval.targetDigest, digest(readFileSync(targetPath)));
     assert.equal(approval.releaseAuthorized, false);
     assert(approval.milestones.includes(match[1]), 'Milestone is outside the implementation grant');
+    const recoveryApproval = approval.lifecycleRecoveryAmendment;
+    const preRecovery = privateJSON(recoveryApproval.previousTarget.ref);
+    assert.equal(digest(readFileSync(recoveryApproval.previousTarget.ref)), recovery.previousTargetDigest);
+    const reviewedGoal = privateJSON(recoveryApproval.reviewedGoal.ref);
+    assert.equal(digest(readFileSync(recoveryApproval.reviewedGoal.ref)), recoveryApproval.reviewedGoal.sha256);
+    assert.equal(reviewedGoal.threadId, recoveryApproval.threadId);
+    assert.equal(reviewedGoal.goal.threadId, reviewedGoal.threadId);
+    assert.equal(reviewedGoal.reviewMessageId, recoveryApproval.reviewMessageId);
+    assert.match(reviewedGoal.goalId, /^[a-f0-9-]{36}$/);
+    assert.equal(reviewedGoal.goal.status, 'active');
+    assert.equal(reviewedGoal.goal.objective, '确认，开始实施且100%验收通过');
+    for (const section of ['sample-service','在同一事务保存','批准失效或输入变化','旧 SQLite 升级','冻结范围']) {
+      assert(reviewedGoal.reviewText.includes(section), 'The approved review is missing ' + section);
+    }
+    for (const [milestone, packet] of Object.entries(preRecovery.workPackets)) {
+      assert.deepEqual(target.workPackets[milestone].paths, [...packet.paths, ...(recovery.paths[milestone] ?? [])]);
+      assert.deepEqual(target.workPackets[milestone].acceptance,
+        milestone === 'M5' ? [...packet.acceptance, ...recoveryCases] : packet.acceptance);
+    }
+    for (const [file, pin] of Object.entries(preRecovery.pins)) {
+      if (!['governance/roadmap-v010.json','governance/acceptance-v010.json','docs/runtime-v010-preview-plan.md'].includes(file)) {
+        assert.equal(target.pins[file], pin);
+      }
+    }
     const origin = privateJSON(approval.reviewTurn.ref);
     assert.equal(digest(readFileSync(approval.reviewTurn.ref)), approval.reviewTurn.sha256);
     assert.equal(origin.message.type, 'userMessage');
@@ -127,7 +166,7 @@ export function evaluateV010(root, request) {
       assert.equal(amendment.originalTarget.sha256,integration.originalTargetDigest);
       for (const milestone of Object.keys(required)) {
         const paths = milestone==='M6' ? [...original.workPackets.M6.paths,...integration.paths,...acceptanceRevision.paths] : original.workPackets[milestone].paths;
-        assert.deepEqual(target.workPackets[milestone].paths,paths,'Scope amendment changed an unreviewed path');
+        assert.deepEqual(preRecovery.workPackets[milestone].paths,paths,'Scope amendment changed an unreviewed path');
       }
       for (const [file,pin] of Object.entries(original.pins)) {
         if (file!=='governance/roadmap-v010.json' && !revisedContracts.includes(file)) assert.equal(target.pins[file],pin);
@@ -156,8 +195,8 @@ export function evaluateV010(root, request) {
     assert.equal(revision.previousTarget.sha256, acceptanceRevision.previousTargetDigest);
     for (const milestone of Object.keys(required)) {
       const paths = previous.workPackets[milestone].paths;
-      assert.deepEqual(target.workPackets[milestone].paths, milestone === 'M6' ? [...paths, ...revisionPaths] : paths);
-      assert.deepEqual(target.workPackets[milestone].acceptance, previous.workPackets[milestone].acceptance);
+      assert.deepEqual(preRecovery.workPackets[milestone].paths, milestone === 'M6' ? [...paths, ...revisionPaths] : paths);
+      assert.deepEqual(preRecovery.workPackets[milestone].acceptance, previous.workPackets[milestone].acceptance);
     }
     const decision = privateJSON(revision.decision.ref);
     assert.equal(digest(readFileSync(revision.decision.ref)), revision.decision.sha256);

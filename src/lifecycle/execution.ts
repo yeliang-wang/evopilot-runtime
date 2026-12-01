@@ -16,6 +16,7 @@ import {readExtensionEvidence} from '../adapters/extension-stages.js';
 import {readVerificationFeedbackForRequest} from '../adapters/stage-feedback.js';
 import { readNativeRepairCapture, type AuthorityPolicyProvider } from '../adapters/authority.js';
 import { readCorrectionProposal, prepareNativeRepairCapture, completeNativeRepairCapture } from './correction.js';
+import { observedCiAdvanceResolved, supportsDurableCiHandoff } from '../adapters/stages.js';
 
 export const EXECUTION_READS=['lifecycle.stage.request.inspect','lifecycle.stage.observation.read','lifecycle.implementation.evidence.read','lifecycle.release.evidence.read','lifecycle.publication.evidence.read','lifecycle.verification.feedback.read','lifecycle.closure.evidence.read','lifecycle.extension.evidence.read'] as const;
 export const EXECUTION_WRITES=['lifecycle.stage.request','lifecycle.stage.reconcile','lifecycle.stage.advance'] as const;
@@ -30,6 +31,17 @@ export interface StageRequest {
 export type StagePhase='DISPATCHING'|'WAITING_AGENT'|'CI_PENDING'|'CI_RUNNING'|'RUNNING'|'UNKNOWN'|'COMPLETE'|'FAILED';
 export interface StageObservation { requestId:string; inputDigest:string; adapterDigest:string; phase:Exclude<StagePhase,'DISPATCHING'>; handle:Record<string,unknown>|null; outcome:StageOutcome; }
 export interface StageProgress { requestId:string; phase:StagePhase; terminal:boolean; handle:Record<string,unknown>|null; observation:StageObservation|null; observationRef:string|null; reason:string|null; observedAt:string; }
+interface StageExecutionIntent {
+  schema:'runtime-stage-execution-intent/v1';
+  stageRequestId:string;
+  stageRequestDigest:string;
+  requestId:string;
+  mode:'dispatch'|'advance';
+  state:'QUEUED'|'CLAIMED'|'STOPPED'|'COMPLETED';
+  reason:string|null;
+  digest:string;
+}
+const intentKind='stage-execution-intent';
 export interface StageRepairInputs {
   sourceDigest:string; candidateDigest:string|null; toolchainDigest:string;
   /** Digest of protected inputs relevant to this specific engineering fault,
@@ -136,6 +148,51 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
   function progress(r:StageRequest):StageProgress{
     const p=store.object(r.projectId,'stage-progress',r.id) as StageProgress|null;
     if(!p||p.requestId!==r.id)reject('CORRUPT_STAGE_REQUEST','Stage progress is missing or mismatched',503);return copy(p);
+  }
+  function executionIntent(r:StageRequest):StageExecutionIntent|null{
+    const stored=store.object(r.projectId,intentKind,r.id);
+    if(!stored)return null;
+    const intent=stored as StageExecutionIntent,{digest,...body}=intent;
+    exact(record(stored),['schema','stageRequestId','stageRequestDigest','requestId','mode','state','reason','digest']);
+    if(intent.schema!=='runtime-stage-execution-intent/v1'||intent.stageRequestId!==r.id||
+      intent.stageRequestDigest!==r.digest||!supportsDurableCiHandoff(r)||valueDigest(body)!==digest||
+      !['dispatch','advance'].includes(intent.mode)||!['QUEUED','CLAIMED','STOPPED','COMPLETED'].includes(intent.state)) {
+      reject('CORRUPT_STAGE_INTENT','The retained continuation differs from its original CI request',503);
+    }
+    return intent;
+  }
+  function intentObject(r:StageRequest,requestId:string,mode:StageExecutionIntent['mode'],
+    state:StageExecutionIntent['state'],reason:string|null=null){
+    const body={schema:'runtime-stage-execution-intent/v1',stageRequestId:r.id,stageRequestDigest:r.digest,requestId,mode,state,reason};
+    return{kind:intentKind,id:r.id,value:{...body,digest:valueDigest(body)}};
+  }
+  function changeQueuedIntent(r:StageRequest,intent:StageExecutionIntent,state:'CLAIMED'|'STOPPED',reason:string|null=null){
+    const observer=system(r.projectId);
+    const transitionId='stage-intent-'+valueDigest({stageRequestId:r.id,requestId:intent.requestId,state}).slice(7);
+    if(store.findReceipt(observer,r.projectId,transitionId)) {
+      reject('STAGE_INTENT_CHANGED','The queued continuation already has a transition receipt',409);
+    }
+    store.mutate(observer,{projectId:r.projectId,operation:'lifecycle.stage.intent.record',
+      requestId:transitionId,expectedRevision:store.revision(r.projectId),
+      input:{stageRequestId:r.id,intentDigest:intent.digest,state,reason},permission:'read'},()=>{
+      if(executionIntent(r)?.digest!==intent.digest||intent.state!=='QUEUED') {
+        reject('STAGE_INTENT_CHANGED','The queued continuation changed before the worker acquired it',409);
+      }
+      return{objects:[intentObject(r,intent.requestId,intent.mode,state,reason)],
+        value:{stageRequestId:r.id,state,reason},
+        event:{type:'stage-intent-updated',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,state,reason}}};
+    });
+  }
+  function claimIntent(r:StageRequest,intent:StageExecutionIntent,actor:Principal){
+    const receipt=store.findReceipt(actor,r.projectId,intent.requestId);
+    const operation=intent.mode==='dispatch'?'lifecycle.stage.request':'lifecycle.stage.advance';
+    const input=intent.mode==='dispatch'?{instanceId:r.instanceId,stageId:r.stageId,...(r.correctionRef?{correctionRef:r.correctionRef}:{})}:{stageRequestId:r.id};
+    if(receipt?.operation!==operation||receipt.requestDigest!==valueDigest({operation,projectId:r.projectId,input}).slice(7)||
+      record(receipt.result).stageRequestId!==r.id||
+      record(receipt.result).status!==(intent.mode==='dispatch'?'REQUEST_RETAINED':'ADVANCE_REQUESTED')) {
+      reject('STAGE_INTENT_RECEIPT_MISMATCH','The queued continuation has no exact original acceptance receipt',503);
+    }
+    changeQueuedIntent(r,intent,'CLAIMED');
   }
   function stageRequests(saved:LifecycleInstance,stageId:string,excluding?:string):StageRequest[]{
     const selected:StageRequest[]=[];
@@ -291,15 +348,22 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
     if(prior.handle!==null&&canonical(prior.handle)!==canonical(observation.handle))reject('PROVIDER_HANDLE_CHANGED','An original provider handle cannot be replaced',409);
     if(observation.outcome.requestId!==r.id||observation.outcome.inputDigest!==r.inputDigest||observation.outcome.status!==(observation.phase==='COMPLETE'?'COMPLETE':observation.phase==='FAILED'?'FAILED':observation.phase==='UNKNOWN'?'UNKNOWN':'RUNNING'))reject('INVALID_STAGE_PROGRESS','Phase and exact stage outcome disagree');
   }
-  function recordObservation(r:StageRequest,observation:StageObservation,reason:string|null=null):void{
+  function recordObservation(r:StageRequest,observation:StageObservation,reason:string|null=null,advanced=false):void{
     const p=progress(r);if(p.terminal)return;
     validateObservation(r,p,observation);const saved=fixedInstance(r);if(observation.phase==='COMPLETE'||observation.phase==='FAILED'&&r.plan.action==='runtime.review.scope')deps.verifyProjectReviewState?.(saved,system(r.projectId),r.stageId,observation.phase==='FAILED'?'REJECT':'APPROVE');const next=recordStageOutcome(saved,r.stageId,observation.outcome);
-    if(canonical(p.observation)===canonical(observation)&&p.reason===reason)return;
     const evidence={schema:'runtime-stage-observation/v1',requestId:r.id,observation,reason,observedAt:new Date().toISOString()},observationRef=valueDigest(evidence);
     const updated:StageProgress={requestId:r.id,phase:observation.phase,terminal:['COMPLETE','FAILED'].includes(observation.phase),handle:observation.handle,observation,observationRef,reason,observedAt:evidence.observedAt};
+    const intent=executionIntent(r);
+    const settled=intent&&(intent.state==='QUEUED'&&updated.terminal||
+      intent.state==='CLAIMED'&&observation.phase!=='UNKNOWN'&&
+      (intent.mode==='dispatch'||updated.terminal||
+        (observation.phase==='RUNNING'?observedCiAdvanceResolved(store,r):advanced)))
+      ? [intentObject(r,intent.requestId,intent.mode,'COMPLETED')]
+      : [];
+    if(!settled.length&&canonical(p.observation)===canonical(observation)&&p.reason===reason)return;
     // A service observation is not a user decision. This internal identity
     // cannot exist in auth.json (':' is not an allowed principal ID).
-    store.mutate(system(r.projectId),{projectId:r.projectId,operation:'lifecycle.stage.observed',requestId:'observe-'+randomUUID(),expectedRevision:store.revision(r.projectId),input:{stageRequestId:r.id,observationRef,reason},permission:'read'},()=>({objects:[{kind:'lifecycle-instance',id:r.instanceId,value:next},{kind:'stage-progress',id:r.id,value:updated},{kind:'stage-observation',id:observationRef,value:evidence},...completeNativeRepairCapture(store,r,observation,observationRef,evidence.observedAt)],value:{stageRequestId:r.id,phase:updated.phase,observationRef},event:{type:'stage-observed',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,phase:updated.phase,reason,observationRef,initiatedBy:r.initiatedBy.id}}}));
+    store.mutate(system(r.projectId),{projectId:r.projectId,operation:'lifecycle.stage.observed',requestId:'observe-'+randomUUID(),expectedRevision:store.revision(r.projectId),input:{stageRequestId:r.id,observationRef,reason},permission:'read'},()=>({objects:[{kind:'lifecycle-instance',id:r.instanceId,value:next},{kind:'stage-progress',id:r.id,value:updated},{kind:'stage-observation',id:observationRef,value:evidence},...settled,...completeNativeRepairCapture(store,r,observation,observationRef,evidence.observedAt)],value:{stageRequestId:r.id,phase:updated.phase,observationRef},event:{type:'stage-observed',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,phase:updated.phase,reason,observationRef,initiatedBy:r.initiatedBy.id}}}));
     if(workerError?.projectId===r.projectId&&workerError.requestId===r.id)workerError=null;
   }
   function unknown(r:StageRequest,code:string):void{
@@ -311,14 +375,25 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
   }
   function start(r:StageRequest,mode:'dispatch'|'inspect'|'advance'):void{
     const id=key(r.projectId,r.id);if(closed||active.has(id)||advancing.has(id)||occupied()>=4||progress(r).terminal)return;
-    if(!deps.adapter){unknown(r,'EXECUTOR_UNAVAILABLE');return;}
+    const durable=executionIntent(r);
+    if(mode==='inspect'?durable?.state==='QUEUED':durable&&(durable.state!=='QUEUED'||durable.mode!==mode))return;
+    const queued=durable?.state==='QUEUED'?durable:null;
+    if(!deps.adapter){
+      if(queued)changeQueuedIntent(r,queued,'STOPPED','EXECUTOR_UNAVAILABLE');
+      unknown(r,'EXECUTOR_UNAVAILABLE');return;
+    }
     const controller=new AbortController();
     const promise=Promise.resolve().then(async()=>{
       try{
         let saved=fixedInstance(r);
         const observed=await bounded(async signal=>{
           let observation:StageObservation;
-          if(mode==='dispatch'){await permit(r,signal);observation=await deps.adapter!.dispatch(r,saved,()=>permit(r,signal),signal);}
+          if(mode==='dispatch'){
+            const actor=await permit(r,signal);
+            signal.throwIfAborted();
+            if(queued)claimIntent(r,queued,actor);
+            observation=await deps.adapter!.dispatch(r,saved,()=>permit(r,signal),signal);
+          }
           else if(mode==='advance'){
             const prior=progress(r);
             if(prior.phase==='UNKNOWN'){
@@ -326,10 +401,16 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
               const reconciled=await deps.adapter!.reconcileAdvance(r,saved,prior,system(r.projectId),signal);
               await deps.verifyProjectReviews?.(fixedInstance(r),system(r.projectId),signal);signal.throwIfAborted();
               recordObservation(r,reconciled);
-              if(['UNKNOWN','COMPLETE','FAILED'].includes(reconciled.phase))return reconciled;
+              if(['UNKNOWN','COMPLETE','FAILED'].includes(reconciled.phase)){
+                if(queued&&reconciled.phase==='UNKNOWN')changeQueuedIntent(r,queued,'STOPPED','ORIGINAL_RECONCILED_WITHOUT_ADVANCE');
+                return reconciled;
+              }
               saved=fixedInstance(r);
             }
-            await permit(r,signal);if(!deps.adapter!.advance)reject('STAGE_ADVANCE_UNAVAILABLE','This adapter has no explicitly requested continuation');
+            const actor=await permit(r,signal);
+            signal.throwIfAborted();
+            if(!deps.adapter!.advance)reject('STAGE_ADVANCE_UNAVAILABLE','This adapter has no explicitly requested continuation');
+            if(queued)claimIntent(r,queued,actor);
             observation=await deps.adapter!.advance(r,saved,progress(r),()=>permit(r,signal),signal);
           }
           else observation=await deps.adapter!.inspect(r,saved,progress(r),system(r.projectId),signal);
@@ -338,8 +419,12 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
         // immutable ref creation. Keep their transport window bounded without
         // replacing or extending the already approved original stage deadline.
         },controller.signal,mode!=='inspect'?Math.max(1,Math.min(60000,Date.parse(r.deadlineAt)-Date.now())):30000);
-        recordObservation(r,observed);
-      }catch(e){unknown(r,e instanceof ServiceError?e.code:'ADAPTER_OUTCOME_UNKNOWN');}
+        recordObservation(r,observed,null,mode==='advance');
+      }catch(e){
+        const reason=e instanceof ServiceError?e.code:'ADAPTER_OUTCOME_UNKNOWN';
+        if(queued&&!closed&&executionIntent(r)?.state==='QUEUED')changeQueuedIntent(r,queued,'STOPPED',reason);
+        if(!queued||executionIntent(r)?.state!=='QUEUED')unknown(r,reason);
+      }
     }).catch(e=>{
       // A local persistence/integrity failure cannot be rewritten as PASS. The
       // durable request stays recoverable and subsequent inspection reports it.
@@ -351,14 +436,14 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
     if(closed)return;
     try{
       const page=store.pendingStageRequests(cursor);scanError=null;let consumed=0;
-      for(const item of page.rows){if(occupied()>=4)break;cursor=item;consumed++;const id=key(item.projectId,item.id);if(advancing.has(id)||(nextObservation.get(id)??0)>Date.now())continue;try{const r=request(item.projectId,item.id);start(r,'inspect');}catch(e){workerError={projectId:item.projectId,requestId:item.id,code:e instanceof ServiceError?e.code:'OBSERVATION_UNAVAILABLE'};}}
+      for(const item of page.rows){if(occupied()>=4)break;cursor=item;consumed++;const id=key(item.projectId,item.id);if(advancing.has(id)||(nextObservation.get(id)??0)>Date.now())continue;try{const r=request(item.projectId,item.id),intent=executionIntent(r);start(r,intent?.state==='QUEUED'?intent.mode:'inspect');}catch(e){workerError={projectId:item.projectId,requestId:item.id,code:e instanceof ServiceError?e.code:'OBSERVATION_UNAVAILABLE'};}}
       if(consumed===page.rows.length&&!page.next)cursor=undefined;
     }catch(e){scanError=e instanceof ServiceError?e.code:'OBSERVATION_INDEX_UNAVAILABLE';}
   }
   // Before accepting requests, mark interrupted work as requiring original
   // request inspection. A process crash is never proof that dispatch failed.
   let after:{projectId:string;id:string}|undefined;
-  do{const page=store.pendingStageRequests(after);for(const item of page.rows)unknown(request(item.projectId,item.id),'SERVICE_RESTART_RECONCILE');after=page.next??undefined;}while(after);
+  do{const page=store.pendingStageRequests(after);for(const item of page.rows){const r=request(item.projectId,item.id);if(executionIntent(r)?.state!=='QUEUED')unknown(r,'SERVICE_RESTART_RECONCILE');}after=page.next??undefined;}while(after);
   const timer=setInterval(observePending,1000);timer.unref();
   function read(actor:Principal,projectId:string,operation:string,input:Record<string,unknown>):unknown{
     authorize(actor,projectId,'read');
@@ -378,7 +463,8 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
       return{observationRef:ref,evidence,historical:true};
     }
     if(operation!=='lifecycle.stage.request.inspect')reject('UNKNOWN_OPERATION','Unsupported execution read',404);exact(input,['stageRequestId']);
-    const r=request(projectId,string(input.stageRequestId));return{request:r,progress:progress(r),repairAdmission:store.object(projectId,'lifecycle-recovery-admission',r.id)?repairAdmission(r):null,workerError:workerError?.projectId===projectId&&workerError.requestId===r.id?workerError.code:null,projectRevision:store.revision(projectId),automaticRedispatch:false};
+    const r=request(projectId,string(input.stageRequestId)),intent=executionIntent(r);
+    return{request:r,progress:progress(r),continuation:intent?{requestId:intent.requestId,mode:intent.mode,state:intent.state,reason:intent.reason}:null,repairAdmission:store.object(projectId,'lifecycle-recovery-admission',r.id)?repairAdmission(r):null,workerError:workerError?.projectId===projectId&&workerError.requestId===r.id?workerError.code:null,projectRevision:store.revision(projectId),automaticRedispatch:false};
   }
   async function prepareAdmission(saved:LifecycleInstance,stageId:string,actor:Principal){
     const projectId=saved.pins.projectId,node=saved.definition.nodes.find(n=>n.id===stageId)!;
@@ -432,6 +518,8 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
       if(!deps.adapter?.advance)reject('STAGE_ADVANCE_UNAVAILABLE','This adapter has no explicitly requested continuation',409);
       const id=key(projectId,r.id);
       if(active.has(id)||advancing.has(id)||occupied()>=4)reject('EXECUTOR_BUSY','Wait for the retained original observation; do not create a replacement stage',429);
+      const existing=executionIntent(r);
+      if(!p.terminal&&(existing?.state==='QUEUED'||existing?.state==='CLAIMED'))reject('RECONCILE_ORIGINAL_REQUEST','A pending or ambiguous original continuation must remain bound to its existing receipt',409);
       let finished:()=>void=()=>{};
       const reservation={controller:new AbortController(),done:new Promise<void>(resolve=>{finished=resolve;})};
       advancing.set(id,reservation);
@@ -446,10 +534,10 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
         const result=store.mutate(actor,mutation,()=>{
           if(closed||reservation.controller.signal.aborted)reject('STOPPING','Service is stopping',503);
           if(!p.terminal&&Date.parse(r.deadlineAt)<=Date.now())reject('EXECUTION_DEADLINE','Original continuation expired before request commit',409);
-          return{value:{stageRequestId:r.id,status:p.terminal?'TERMINAL':'ADVANCE_REQUESTED',newAttempt:false,deadlineAt:r.deadlineAt},event:{type:'stage-advance-requested',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,newAttempt:false}}};
+          const objects=!p.terminal&&supportsDurableCiHandoff(r)?[intentObject(r,requestId,'advance','QUEUED')]:[];
+          return{objects,value:{stageRequestId:r.id,status:p.terminal?'TERMINAL':'ADVANCE_REQUESTED',newAttempt:false,deadlineAt:r.deadlineAt},event:{type:'stage-advance-requested',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,newAttempt:false}}};
         },reauthorize);
-        // Synchronous handoff: no observer or second request can acquire the
-        // slot between the durable original receipt and start().
+        // The request and queued intent commit before handing the slot to the worker.
         advancing.delete(id);if(!p.terminal)start(r,'advance');return result;
       }finally{if(advancing.get(id)===reservation)advancing.delete(id);finished();}
     }
@@ -484,10 +572,12 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
       const recoveryObjects=deps.recovery?.claim(saved,current.authority,r,fresh,repair?coverage(repair.subject,repair.facts):undefined)??[];
       if(correctionRef){if(!deps.recovery)reject('REPAIR_NATIVE_ROOT_REQUIRED','Repair capture requires native root authority',409);const originalRoot=record(deps.recovery.inspect(instance(projectId,selection!.originalInstanceId))),currentRoot=record(deps.recovery.inspect(saved));if(originalRoot.rootRef!==selection!.rootRef||currentRoot.rootRef!==selection!.rootRef)reject('REPAIR_ROOT_MISMATCH','Current native root differs from the selected repair lineage',409);recoveryObjects.push(prepareNativeRepairCapture(store,fresh,correctionRef,r));}
       const next=requestStage(saved,stageId,r.id,current.context),p:StageProgress={requestId:r.id,phase:'DISPATCHING',terminal:false,handle:null,observation:null,observationRef:null,reason:null,observedAt:r.requestedAt};
-      return{objects:[{kind:'lifecycle-instance',id:saved.id,value:next},{kind:'stage-request',id:r.id,value:r},{kind:'stage-progress',id:r.id,value:p},...recoveryObjects,...(retainedRepair?[{kind:'lifecycle-recovery-admission',id:r.id,value:retainedRepair}]:[])],value:{stageRequestId:r.id,instanceId:saved.id,stageId,inputDigest:r.inputDigest,status:'REQUEST_RETAINED',automaticRedispatch:false,...(loopCharge?{loopCharge}:{})},event:{type:'stage-requested',data:{instanceId:saved.id,stageId,stageRequestId:r.id,inputDigest:r.inputDigest,planDigest:r.planDigest,initiatedBy:actor.id,...(loopCharge?{loopCharge}:{})}}};
+      const intent=supportsDurableCiHandoff(r)?[intentObject(r,requestId,'dispatch','QUEUED')]:[];
+      return{objects:[{kind:'lifecycle-instance',id:saved.id,value:next},{kind:'stage-request',id:r.id,value:r},{kind:'stage-progress',id:r.id,value:p},...intent,...recoveryObjects,...(retainedRepair?[{kind:'lifecycle-recovery-admission',id:r.id,value:retainedRepair}]:[])],value:{stageRequestId:r.id,instanceId:saved.id,stageId,inputDigest:r.inputDigest,status:'REQUEST_RETAINED',automaticRedispatch:false,...(loopCharge?{loopCharge}:{})},event:{type:'stage-requested',data:{instanceId:saved.id,stageId,stageRequestId:r.id,inputDigest:r.inputDigest,planDigest:r.planDigest,initiatedBy:actor.id,...(loopCharge?{loopCharge}:{})}}};
     },reauthorize);
     // The transaction, receipt and audit are durable before this promise can
-    // perform an external action. Replays/restarts never enter this branch.
+    // perform an external action. Replays return the same receipt; restart
+    // only executes an unclaimed, independently authenticated queued intent.
     start(r,'dispatch');return result;
   }
   return{read,write,async correctionAdmission(actor:Principal,projectId:string,id:string,correctionRef?:string){

@@ -3,12 +3,13 @@
   "id": "runtime-v010-feedback-loop",
   "targetVersion": "0.10.0",
   "sourceBaseline": "81777f07e856ba5a3615b373de5f6709dc3b3e9b",
-  "roadmapDigest": "422440711c5590ada217e77a8f9e5b552904e3c27923cc8dcc76fec8a0223bed",
+  "roadmapDigest": "5dfa4c863fa1466933aaeb61ca4c04e9a5772cbd8f7690bdbedd40e5b0d9228b",
   "pins": {
-    "governance/roadmap-v010.json": "422440711c5590ada217e77a8f9e5b552904e3c27923cc8dcc76fec8a0223bed",
-    "governance/acceptance-v010.json": "a769d5ef5f3933a5a4467c8acac88841b040e126ed57d40960be9dd933d80504",
+    "governance/roadmap-v010.json": "5dfa4c863fa1466933aaeb61ca4c04e9a5772cbd8f7690bdbedd40e5b0d9228b",
+    "governance/acceptance-v010.json": "3858787f4b212d6c603dcfac5af548b48f43273503760c2d1cf170b79941cf48",
     "docs/architecture/runtime-v010-feedback-loop.md": "f88336b63b9557374d43cd971b828025f7d39d715aa911e6e6aecb989720dde3",
-    "docs/runtime-v010-preview-plan.md": "b8a1418d52f4f459878e2234e583dee146b3d76849d8feb301f9819bf981b61e"
+    "docs/runtime-v010-preview-plan.md": "61122edf4c7d9c23e24e930ab01e0f8be5360ff8b00c50cc7249998908c1fdd2",
+    "docs/architecture/runtime-v010-lifecycle-recovery.md": "92c5521bd4fd72107fd09d7570245acf0fb8e03b0915a8996f387f49e4f29cfe"
   },
   "workPackets": {
     "M1": {
@@ -82,12 +83,34 @@
         "dashboard/src/api.ts",
         "dashboard/src/Graph.tsx",
         "tests/acceptance/v010/real-journey.mjs",
-        "tests/e2e/runtime-v010-recovery.test.mjs"
+        "tests/e2e/runtime-v010-recovery.test.mjs",
+        "src/lifecycle/execution.ts",
+        "src/adapters/stages.ts",
+        "src/adapters/gitlab.ts",
+        "src/server/store.ts",
+        "src/server/dashboard.ts",
+        "plugins/codex/skills/evopilot-runtime-expert/SKILL.md",
+        "plugins/codex/skills/evopilot-runtime-expert/references/execution.md",
+        "tests/e2e/runtime-v010-lifecycle-recovery.test.mjs",
+        "tests/fixtures/runtime-v010-lifecycle-worker.mjs",
+        "tests/e2e/execution-v090.test.mjs",
+        "src/server/mcp.ts",
+        "dashboard/src/types.ts",
+        "src/adapters/platforms.ts",
+        "src/adapters/bindings.ts",
+        "tests/e2e/dashboard-api-v090.test.mjs",
+        "tests/browser/dashboard-v090.test.mjs"
       ],
       "acceptance": [
         "UNKNOWN-RECOVERY",
         "LOOP-INTEGRATED",
-        "DASH-02"
+        "DASH-02",
+        "LIFECYCLE-RECONNECT",
+        "LIFECYCLE-UNKNOWN-OUTCOME",
+        "LIFECYCLE-APPROVED-RETRY",
+        "LIFECYCLE-RECOVERY-GUARDS",
+        "LIFECYCLE-CANDIDATE-HANDOFF",
+        "LIFECYCLE-SQLITE-UPGRADE"
       ]
     },
     "M6": {
@@ -130,7 +153,9 @@
         "tests/e2e/lifecycle-correction-planner-v090.test.mjs",
         "tests/e2e/release-evidence-v090.test.mjs",
         "tests/e2e/release-gate-v090.test.mjs",
-        "tests/e2e/token-usage-evidence-v090.test.mjs"
+        "tests/e2e/token-usage-evidence-v090.test.mjs",
+        "docs/architecture/runtime-v010-lifecycle-recovery.md",
+        "docs/roadmap.md"
       ],
       "acceptance": [
         "DOCS-CI",

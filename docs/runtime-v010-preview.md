@@ -37,6 +37,14 @@ Draft validation checks structure. Saving retains the draft. Activation applies 
 
 If a provider call has an unknown outcome, inspect the retained intent and reconcile with the original provider operation. Preserve the exact request, issue, run or PR identity. Keep dispatch paused while the outcome is unresolved. For rollback, stop intake and outbound dispatch and retain the isolated state for reconciliation. Upgrading an existing installation requires a separate migration decision and stopped-state backup.
 
+## Resume a Project Lifecycle
+
+In the Runtime Expert, select the project and list its retained lifecycle instances. Inspect the original stage request before taking action. The read-only `/monitor` shows the same request, CI pipeline, attempts and current blocker.
+
+Runtime can observe an existing pipeline while the client is disconnected. On service restart it rechecks a previously authorized action before a first dispatch. Once an action may have reached the provider, Runtime queries the original correlation and keeps ambiguous outcomes pending reconciliation. A confirmed failure can open a separately retained retry when the original binding, current evidence, policy and remaining budget allow it.
+
+The candidate handoff keeps the original pipeline, job and artifact digest. A verified candidate waits at its E2E gate. The [recovery contract](architecture/runtime-v010-lifecycle-recovery.md) covers SQLite compatibility and rollback. The six new acceptance cases use synthetic projects and local CI simulation.
+
 ## Read the acceptance and release status
 
 `EXPERT-REAL` is the pre-publication real-use E2E. Local automated cases cover the integrated feedback loop, independent verification, the 60-minute merge rule and recovery. The two Dashboard cases use local automated browser runs and the approved design references. Retain screenshots and matching event receipts for the graph above the YAML editor on `/lifecycle` and the read-only run projection on `/monitor`. The README image is an external example.

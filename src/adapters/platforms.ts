@@ -30,6 +30,19 @@ export interface PlatformJobObservation {
   artifactsVerified:false; lifecycleAcceptance:false;
 }
 export interface PlatformRevisionReadiness extends PlatformReadiness {sourceSelection:'exact-commit';branchHeadCommit:string;}
+export interface GitLabInfrastructureFailure {
+  schema: 'runtime-gitlab-infrastructure-failure/v1';
+  requestId: string;
+  inputDigest: string;
+  bindingDigest: string;
+  repositoryId: string;
+  runId: string;
+  commit: string;
+  workflowDigest: string;
+  runnerId: string;
+  failedJobIds: string[];
+  reason: 'runner_system_failure';
+}
 export interface PlatformClient {
   sourceTree(actor:Principal,request:{commit:string},signal:AbortSignal):Promise<SourceTreeObservation>;
   distribution(actor:Principal,request:DistributionRequest,signal:AbortSignal):Promise<DistributionObservation>;
@@ -41,6 +54,7 @@ export interface PlatformClient {
   dispatch(request:PlatformRunRequest,permit:PlatformExecutionPermit,signal:AbortSignal):Promise<PlatformRunObservation>;
   run(actor:Principal,request:PlatformRunRequest,runId:string|null,signal:AbortSignal):Promise<PlatformRunObservation>;
   artifact(actor:Principal,request:PlatformRunRequest,runId:string,signal:AbortSignal):Promise<PlatformArtifactArchive>;
+  infrastructureFailure?(actor: Principal, request: PlatformRunRequest, run: PlatformRunObservation, signal: AbortSignal): Promise<GitLabInfrastructureFailure | null>;
 }
 export interface PlatformArtifactArchive {
   provider:'github'|'gitlab'; repositoryId:string; requestId:string; inputDigest:string; bindingDigest:string;

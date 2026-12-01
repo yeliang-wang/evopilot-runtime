@@ -10,11 +10,11 @@ import {evidenceValueDigest as valueDigest} from '../server/errors.js';
 import { atPath } from '../lifecycle/compiler.js';
 import { inspectInstance, type LifecycleInstance } from '../lifecycle/instance.js';
 import { isPreparationRef, readPreparationPacket } from '../lifecycle/preparation.js';
-import type { StageAdapter, StageObservation, StagePlan, StageProgress, StageRequest, StageRepairSubject, StageRepairFactsV2 } from '../lifecycle/execution.js';
+import type { StageAdapter, StageObservation, StagePlan, StageProgress, StageRequest, StageRepairSubject, StageRepairFactsV1, StageRepairFactsV2, StageRepairInputs } from '../lifecycle/execution.js';
 import { nativeSha256, validateNativeReference, type NativeReference, type NativeScope, type NativeValidationContext } from '../../vendor/compatibility/v1/native.mjs';
 import { configuredPlatform, readIntegrationConfiguration, type IntegrationConfiguration, type PlatformRegistration } from './config.js';
 import { validateResourceDefinition, type BindingConnections } from './bindings.js';
-import { ciSourceRef, type PlatformArtifactArchive, type PlatformClient, type PlatformRunObservation, type PlatformRunRequest } from './platforms.js';
+import { ciSourceRef, type GitLabInfrastructureFailure, type PlatformArtifactArchive, type PlatformClient, type PlatformRunObservation, type PlatformRunRequest } from './platforms.js';
 import { MAX_ARCHIVE_BYTES, CI_ACCEPTANCE_REPORT_PATH, ciSourceDigest, readRuntimeDistributionCandidate, readArtifactArchive, readCurrentCaseReceipt, verifyCiArtifact, validateCandidateInput, inspectCiAcceptanceReport, unavailableCiAcceptanceReport, type CiAcceptanceReportCapture, type CandidateInput, type VerifiedCiArtifact } from './artifacts.js';
 import { ownerRequestDigest, type Owner, type OwnerRequest, type PublishedOwnerAdapter } from './published-owners.js';
 import type {SourceTreeObservation} from './source-tree.js';
@@ -30,6 +30,7 @@ const LEGACY_ID='runtime-ci-owner-stage-v1';
 const LEGACY_DIGEST=valueDigest({id:LEGACY_ID,stages:['implementation','candidate','verification'],source:'verified-exact-commit/v1',candidate:'immutable-archive-consumption/v1',workflow:'runtime-ci/v1',owners:'native/v1',observation:'runtime-ci-owner-values/v1',continuation:'explicit-original-request/v1'});
 const ADAPTER_ID='runtime-ci-owner-stage-v2';
 const ADAPTER_DIGEST=valueDigest({id:ADAPTER_ID,previous:LEGACY_DIGEST,source:'complete-git-tree-and-native-source-scope/v1'});
+export { ADAPTER_ID as NATIVE_CI_ADAPTER_ID, ADAPTER_DIGEST as NATIVE_CI_ADAPTER_DIGEST };
 const same=(a:unknown,b:unknown)=>canonical(a)===canonical(b);
 type Pair={criterionId:string;variantId:string};
 export interface OwnerPin {ref:string;registrationDigest:string;scope:NativeScope;reference:NativeReference;criteria:Pair[];}
@@ -44,6 +45,29 @@ interface CiPlan {
   repairComparison?:RepairComparisonPlan;
   qualificationProducer?:Lc20ProducerPin;
 }
+function isNativeBuildPlan(plan: StagePlan, stageId: string): boolean {
+  const binding = plan.parameters.binding as Partial<PlatformRegistration> | undefined;
+  return (stageId === 'candidate' || stageId === 'verification') &&
+    plan.adapterId === ADAPTER_ID && plan.adapterDigest === ADAPTER_DIGEST &&
+    plan.action === 'base.' + stageId && plan.parameters.stageId === stageId &&
+    (binding?.provider === 'gitlab' || binding?.provider === 'github');
+}
+export function supportsDurableCiHandoff(request: StageRequest): boolean {
+  return isNativeBuildPlan(request.plan, request.stageId);
+}
+
+/** A claimed owner continuation can release its hold after original inspection
+ * resolves every retained action. Missing receipts stay ambiguous. Actions
+ * that were never recorded cannot have reached an owner. */
+export function observedCiAdvanceResolved(store: RuntimeStore, request: StageRequest): boolean {
+  if (!supportsDurableCiHandoff(request)) return false;
+  const original = readCiRepairEvidence(store, request);
+  return original.ci?.status === 'PASSED' &&
+    [original.ontology, original.harness, original.comparison].every(action =>
+      !action || action.result?.status === 'PASS' || action.result?.status === 'FAIL');
+}
+
+const ciRequestId = (r: StageRequest): string => 'stage-' + valueDigest({ workspaceId: r.workspaceId, projectId: r.projectId, requestId: r.id }).slice(7, 55);
 export interface RepairComparisonPlan {schema:'runtime-repair-comparison-policy/v1';resourceDigest:string;owner:OwnerPin;effectiveConfigDigest:string;criteria:{comparable:string;regression:string;progress:string;transient?:string};}
 export interface NativeAction {request:OwnerRequest;requestDigest:string;context:NativeValidationContext;observationDigest:string|null;digest:string;}
 export interface OwnerResult {owner:Owner;status:'PASS'|'FAIL'|'UNKNOWN';receiptDigest:string|null;reportDigest:string|null;}
@@ -442,7 +466,7 @@ export function createCiStageAdapter(store:RuntimeStore,configPath:string,connec
     for(const kind of ['ontology','harness'] as const)owner(config,p.owners[kind],kind,r.projectId);
     if(p.repairComparison){const failure=config.resources.find(x=>x.projectId===r.projectId&&x.ref===atPath(instance.definition.semantic,'config.verification.failurePolicyRef')&&x.role==='config.verification.failurePolicyRef');if(!failure||valueDigest(failure)!==p.repairComparison.resourceDigest||Date.parse(failure.expiresAt)<=Date.now())reject('REPAIR_POLICY_CHANGED','Original repair comparison registration changed',409);owner(config,p.repairComparison.owner,'harness',r.projectId);}
     if(p.qualificationProducer){const q=p.qualificationProducer,r=config.resources.find(x=>x.ref===q.registrationRef&&x.projectId===instance.pins.projectId&&x.role==='runtime.qualification');if(!r||valueDigest(r)!==q.registrationDigest||Date.parse(r.expiresAt)<=Date.now()||q.policyReferenceDigest!==record(r.definition.reference).digest)reject('QUALIFICATION_POLICY_CHANGED','Original complete producer registration changed',409);}
-    const ci:PlatformRunRequest={schema:'runtime-ci-request/v1',requestId:'stage-'+valueDigest({workspaceId:r.workspaceId,projectId:r.projectId,requestId:r.id}).slice(7,55),projectId:r.projectId,bindingDigest:valueDigest(p.binding),commit:p.commit,workflowDigest:p.workflowDigest,inputDigest:r.inputDigest,stageId:r.stageId,candidateDigest:p.candidateDigest,...(p.preparation?{preparationInput:p.preparation.input}:{}),...(p.candidateInput?{candidateInput:p.candidateInput}:{}),requestedAt:r.requestedAt,deadlineAt:r.deadlineAt};
+    const ci:PlatformRunRequest={schema:'runtime-ci-request/v1',requestId:ciRequestId(r),projectId:r.projectId,bindingDigest:valueDigest(p.binding),commit:p.commit,workflowDigest:p.workflowDigest,inputDigest:r.inputDigest,stageId:r.stageId,candidateDigest:p.candidateDigest,...(p.preparation?{preparationInput:p.preparation.input}:{}),...(p.candidateInput?{candidateInput:p.candidateInput}:{}),requestedAt:r.requestedAt,deadlineAt:r.deadlineAt};
     return{p,config,client:connections.platform(p.binding),ci};
   }
   function observation(r:StageRequest,p:CiPlan,ci:PlatformRunRequest,phase:StageObservation['phase'],checks:StageObservation['outcome']['checks']=[],candidate?:NonNullable<LifecycleInstance['candidate']>):StageObservation{
@@ -451,6 +475,59 @@ export function createCiStageAdapter(store:RuntimeStore,configPath:string,connec
   function pinRun(r:StageRequest,value:PlatformRunObservation):void{
     if(value.runId)retain(r.projectId,'ci-stage-run',r.id,{requestId:value.requestId,runId:value.runId},true);
     retain(r.projectId,'ci-stage-observation',r.id,value);
+  }
+  async function retainInfrastructureFailure(r: StageRequest, client: PlatformClient, ci: PlatformRunRequest, run: PlatformRunObservation, actor: Principal, signal: AbortSignal): Promise<void> {
+    if (!supportsDurableCiHandoff(r) || run.provider !== 'gitlab' || !client.infrastructureFailure) return;
+    let failure: GitLabInfrastructureFailure | null;
+    try {
+      failure = await client.infrastructureFailure(actor, ci, run, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+    } catch {
+      // A supplemental diagnostic read can never turn a confirmed terminal CI failure into a retryable failure.
+      signal.throwIfAborted();
+      return;
+    }
+    signal.throwIfAborted();
+    if (!failure) return;
+    const body = { requestDigest: r.digest, failure };
+    retain(r.projectId, 'ci-infrastructure-failure', r.id, { ...body, digest: valueDigest(body) }, true);
+  }
+  function ciRetryInputs(plan: CiPlan): StageRepairInputs {
+    const { sourceTree, ...pinned } = plan;
+    return {
+      sourceDigest: hash(plan.sourceScope?.treeDigest), candidateDigest: plan.candidateDigest,
+      toolchainDigest: valueDigest({ lock: plan.toolchainLockDigest, manifest: plan.toolchainManifestDigest ?? null }),
+      // The source observation time changes on a fresh read, while its exact facts and complete tree stay pinned.
+      dependencyClosureDigest: valueDigest({ ...pinned, sourceTreeDigest: hash(sourceTree?.factsDigest) }),
+    };
+  }
+  function gitlabInfrastructureRetry(subject: StageRepairSubject): StageRepairFactsV1 | null {
+    if (subject.schema !== 'runtime-stage-repair-subject/v1' || !subject.history.length || !isNativeBuildPlan(subject.preparedPlan, subject.stageId)) return null;
+    const current = subject.preparedPlan.parameters as unknown as CiPlan;
+    if (current.binding.provider !== 'gitlab') return null;
+    const inputs = ciRetryInputs(current), failures: string[] = [];
+    for (const { request, progress } of subject.history) {
+      if (!supportsDurableCiHandoff(request) || progress.phase !== 'FAILED' || !progress.terminal || !progress.observationRef) return null;
+      const original = request.plan.parameters as unknown as CiPlan;
+      if (!same(ciRetryInputs(original), inputs)) return null;
+      const raw = store.object(subject.projectId, 'ci-infrastructure-failure', request.id);
+      const observed = store.object(subject.projectId, 'ci-stage-observation', request.id) as PlatformRunObservation | null;
+      if (!raw || !observed || observed.status !== 'FAILED') return null;
+      const stored = record(raw), { digest, ...body } = stored;
+      const failure = record(stored.failure) as unknown as GitLabInfrastructureFailure;
+      const failedJobIds = observed.jobs.filter(job => job.status === 'FAILED').map(job => job.jobId).sort();
+      if (stored.requestDigest !== request.digest || digest !== valueDigest(body) || failure.schema !== 'runtime-gitlab-infrastructure-failure/v1' ||
+          failure.reason !== 'runner_system_failure' || failure.requestId !== ciRequestId(request) || failure.requestId !== observed.requestId ||
+          failure.inputDigest !== request.inputDigest || failure.bindingDigest !== valueDigest(original.binding) ||
+          failure.repositoryId !== original.binding.repositoryId || failure.runId !== observed.runId ||
+          failure.commit !== original.commit || failure.workflowDigest !== original.workflowDigest || failure.runnerId !== original.binding.runner ||
+          !failedJobIds.length || !same(failure.failedJobIds, failedJobIds)) return null;
+      failures.push(hash(digest));
+    }
+    const deadline = Math.min(...subject.history.map(({ request }) => Date.parse(request.deadlineAt)), Date.parse(current.binding.expiresAt));
+    if (!Number.isFinite(deadline) || deadline <= Date.now()) return null;
+    return { schema: 'runtime-stage-repair-facts/v1', subjectDigest: valueDigest(subject), failureClass: 'TRANSIENT',
+      before: inputs, after: inputs, rounds: [], evidenceRef: 'runtime:ci-infrastructure-failure/' + valueDigest(failures),
+      expiresAt: new Date(deadline).toISOString() };
   }
   function action(r:StageRequest,kind:Owner):NativeAction|null{
     const v=store.object(r.projectId,'stage-native-action',r.id+':'+kind) as NativeAction|null;if(!v)return null;
@@ -515,10 +592,20 @@ export function createCiStageAdapter(store:RuntimeStore,configPath:string,connec
     const run=await client.run(actor,ci,known?.runId??null,signal);pinRun(r,run);
     if(run.status==='PENDING'||run.status==='RUNNING'){retainAcceptanceCapture(r,p,ci,run,unavailableCiAcceptanceReport('RUN_'+run.status),null);return observation(r,p,ci,run.status==='PENDING'?'CI_PENDING':'CI_RUNNING');}
     if(run.status==='UNKNOWN'||!run.runId){retainAcceptanceCapture(r,p,ci,run,unavailableCiAcceptanceReport('RUN_UNKNOWN'),null);return observation(r,p,ci,'UNKNOWN');}
-    // Preserve the original failure without requiring a new download or
-    // classifying its cause. Case coverage/history remain explicitly unknown.
-    if(run.status==='FAILED'){retainAcceptanceCapture(r,p,ci,run,unavailableCiAcceptanceReport('FAILED_RUN_REPORT_UNAVAILABLE'),null);return observation(r,p,ci,'FAILED');}
-    const archive=await client.artifact(actor,ci,run.runId,signal),verified=await verifyCiArtifact(archive,ci,p.expectedChecks,signal);archiveBytes(archive);
+    if(run.status==='FAILED'){
+      await retainInfrastructureFailure(r,client,ci,run,actor,signal);
+      retainAcceptanceCapture(r,p,ci,run,unavailableCiAcceptanceReport('FAILED_RUN_REPORT_UNAVAILABLE'),null);
+      return observation(r,p,ci,'FAILED');
+    }
+    const archive=await client.artifact(actor,ci,run.runId,signal);
+    if(supportsDurableCiHandoff(r)){
+      const gitlabJob = archive.jobId !== null && archive.jobId === archive.artifactId && run.jobs.some(job =>
+        job.jobId === archive.jobId && job.provider === 'gitlab' && job.repositoryId === p.binding.repositoryId &&
+        job.projectId === r.projectId && job.runId === run.runId && job.commit === p.commit && job.status === 'PASSED');
+      if(archive.provider!==p.binding.provider||archive.repositoryId!==p.binding.repositoryId||archive.runId!==run.runId||archive.runStatus!=='PASSED'||
+        (archive.provider==='gitlab'?!gitlabJob:archive.jobId!==null))reject('CI_ARTIFACT_MISMATCH','Archive does not belong to the original successful CI run and job',409);
+    }
+    const verified=await verifyCiArtifact(archive,ci,p.expectedChecks,signal);archiveBytes(archive);
     retain(r.projectId,'ci-stage-artifact',r.id,verified,true);
     const captured=await inspectCiAcceptanceReport(archive,ci,verified,{run,workflowPath:p.binding.workflowPath??p.binding.pipelinePath!,requirementsDigest:instance.pins.requirementsDigest,...(p.sourceTree?{sourceTree:p.sourceTree}:{})},signal);
     signal.throwIfAborted();retainAcceptanceCapture(r,p,ci,run,captured,verified);
@@ -579,7 +666,11 @@ export function createCiStageAdapter(store:RuntimeStore,configPath:string,connec
     }
     return inspect(r,instance,progress,actor,signal);
   }
-  async function verifyRepair(subject:StageRepairSubject,actor:Principal,signal:AbortSignal):Promise<StageRepairFactsV2|null>{
+  async function verifyRepair(subject:StageRepairSubject,actor:Principal,signal:AbortSignal):Promise<StageRepairFactsV1|StageRepairFactsV2|null>{
+    if(subject.schema==='runtime-stage-repair-subject/v1'){
+      authorize(actor,subject.projectId,'execution.request');signal.throwIfAborted();
+      return gitlabInfrastructureRetry(subject);
+    }
     if(subject.schema!=='runtime-stage-repair-subject/v2'||subject.stageId!=='verification'||!subject.candidateDigest||!subject.origins.length)return null;
     authorize(actor,subject.projectId,'execution.request');signal.throwIfAborted();
     const current=subject.preparedPlan.parameters as unknown as CiPlan,policy=current.repairComparison;

@@ -41,12 +41,27 @@ review when required. Configured project scope reviews use
 subject and evidence before any real decision; later source or configuration
 drift requires currentness checks, not historical approval reuse by name.
 
-Inspect `lifecycle.stage.request.inspect` while CI or the Agent is pending.
-Use `lifecycle.stage.advance` only when it resumes the original authorized work,
-such as native validation after original CI completes. A retained unknown native
-request is inspected, never silently sent again. Respect exhausted or revoked
-authority, original stage budgets and explicit stop conditions. Independent
-branches may proceed only where the actual DAG and authority permit them.
+On return in a fresh conversation, call `lifecycle.instance.list` for the
+selected project. Use goal, target, loop and pinned definition references to
+identify the original instance. If another page is needed, send `after` from
+`nextAfter` with the original `revision`. If the revision changes, start a new
+read without a cursor. The same snapshot powers the read-only Dashboard.
+
+Use `lifecycle.instance.inspect` for the identified instance and
+`lifecycle.stage.request.inspect` for the original request while CI or the Agent
+is pending. The list shows retained attempts, known provider pipeline IDs and
+blocker codes. Missing observations and incomplete history remain explicit.
+Use `lifecycle.stage.advance` only when it resumes the original authorized
+work, such as native validation after original CI completes. A queued or
+claimed CI operation can be observed by its original request. A retained
+unknown request is inspected before any further mutation. A new attempt after
+confirmed failure requires the original governed admission, current authority,
+retained repair evidence and remaining budget. Independent branches may
+proceed only where the actual DAG and authority permit them.
+
+A verified candidate handoff identifies the exact candidate and the pending E2E
+stage. Check `lifecycle.stage.admission` for current prerequisites and authority
+before requesting verification.
 
 For release, inspect `lifecycle.release.evidence.read` and exact candidate-bound
 material. Obtain/record the applicable separate release decision through the

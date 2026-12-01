@@ -14,7 +14,8 @@
     "candidate-bound-60-minute-review",
     "github-rebase-merge",
     "two-dashboard-pages",
-    "isolated-prerelease"
+    "isolated-prerelease",
+    "durable-authorized-project-lifecycle-ci-recovery"
   ],
   "exclusions": [
     "daily-installation-cutover",
@@ -23,7 +24,10 @@
     "feishu-wecom-qualified-production-bindings",
     "ontology-harness-upgrades",
     "provider-bypass",
-    "history-rewrite"
+    "history-rewrite",
+    "live-ci-for-project-lifecycle-recovery-acceptance",
+    "cross-machine-lifecycle-recovery",
+    "ci-job-internal-checkpointing"
   ],
   "milestones": [
     "M1",
@@ -82,6 +86,42 @@
       "tests/e2e/release-evidence-v090.test.mjs",
       "tests/e2e/release-gate-v090.test.mjs",
       "tests/e2e/token-usage-evidence-v090.test.mjs"
+    ]
+  },
+  "lifecycleRecoveryAmendment": {
+    "previousTargetDigest": "4f9457094d2dec92a45eee0ec9df3a749ec3d4825203b316113e924856b7ff40",
+    "contract": "docs/architecture/runtime-v010-lifecycle-recovery.md",
+    "paths": {
+      "M5": [
+        "src/lifecycle/execution.ts",
+        "src/adapters/stages.ts",
+        "src/adapters/gitlab.ts",
+        "src/server/store.ts",
+        "src/server/dashboard.ts",
+        "plugins/codex/skills/evopilot-runtime-expert/SKILL.md",
+        "plugins/codex/skills/evopilot-runtime-expert/references/execution.md",
+        "tests/e2e/runtime-v010-lifecycle-recovery.test.mjs",
+        "tests/fixtures/runtime-v010-lifecycle-worker.mjs",
+        "tests/e2e/execution-v090.test.mjs",
+        "src/server/mcp.ts",
+        "dashboard/src/types.ts",
+        "src/adapters/platforms.ts",
+        "src/adapters/bindings.ts",
+        "tests/e2e/dashboard-api-v090.test.mjs",
+        "tests/browser/dashboard-v090.test.mjs"
+      ],
+      "M6": [
+        "docs/architecture/runtime-v010-lifecycle-recovery.md",
+        "docs/roadmap.md"
+      ]
+    },
+    "acceptance": [
+      "LIFECYCLE-RECONNECT",
+      "LIFECYCLE-UNKNOWN-OUTCOME",
+      "LIFECYCLE-APPROVED-RETRY",
+      "LIFECYCLE-RECOVERY-GUARDS",
+      "LIFECYCLE-CANDIDATE-HANDOFF",
+      "LIFECYCLE-SQLITE-UPGRADE"
     ]
   }
 }

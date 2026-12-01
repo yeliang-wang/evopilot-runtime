@@ -47,7 +47,7 @@ export class RuntimeStore {
       for (const suffix of ['-wal','-shm','-journal']) if (existsSync(path + suffix)) privateFile(path + suffix);
       database = new DatabaseSync(path); this.db = database;
       const version = Number(database.prepare('PRAGMA user_version').get()!.user_version);
-      if (![0, 1, 2, 3, 4].includes(version)) reject('INCOMPATIBLE_STATE', 'Unsupported service state schema', 409);
+      if (![0, 1, 2, 3, 4, 5].includes(version)) reject('INCOMPATIBLE_STATE', 'Unsupported service state schema', 409);
       if (version === 0 && Number(database.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get()!.n) !== 0) reject('INCOMPATIBLE_STATE', 'Existing unrecognized database will not be adopted', 409);
       if (version !== 0) {
         const tables=database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>String(r.name));
@@ -114,8 +114,9 @@ export class RuntimeStore {
   usageThreadSources(threadId:string):{projectId:string;id:string}[]{
     this.guard();return this.db.prepare("SELECT project_id,id FROM objects WHERE kind='usage-source' AND json_extract(data,'$.threadId')=? ORDER BY project_id,id LIMIT 100").all(threadId).map(r=>({projectId:String(r.project_id),id:String(r.id)}));
   }
-  /** Internal bounded scan for the owned observation worker, never an HTTP
-   * cross-project read. The worker may inspect an existing request, not dispatch. */
+  /** Internal bounded scan for the owned worker, never an HTTP cross-project read.
+   * An existing request alone permits inspection. A first dispatch also needs
+   * an authenticated, unclaimed continuation from the same project ledger. */
   pendingStageRequests(after?:{projectId:string;id:string}):{rows:{projectId:string;id:string}[];next:{projectId:string;id:string}|null}{
     this.guard();if(after){slug(after.projectId);string(after.id);}
     const rows=this.db.prepare("SELECT project_id,id FROM objects WHERE kind='stage-progress' AND json_extract(data,'$.terminal')=0 AND (project_id>? OR (project_id=? AND id>?)) ORDER BY project_id,id LIMIT 50").all(after?.projectId??'',after?.projectId??'',after?.id??'').map(r=>({projectId:String(r.project_id),id:String(r.id)}));
@@ -176,9 +177,10 @@ export class RuntimeStore {
         slug(item.kind); string(item.id);
         this.db.prepare('INSERT INTO objects VALUES(?,?,?,?) ON CONFLICT(project_id,kind,id) DO UPDATE SET data=excluded.data').run(request.projectId,item.kind,item.id,LARGE_EVIDENCE_KINDS.has(item.kind)?canonicalEvidence(item.value):canonical(item.value));
       }
-      // Fail closed when an older reader opens state with newer feedback or
-      // finite-loop semantics. Later writes must never lower this marker.
-      const featureVersion = result.objects?.some(item=>FEEDBACK_STATE_KINDS.has(item.kind)) ? 4 :
+      // Fail closed when an older writer cannot honor the retained semantics.
+      // Later writes must never lower this marker.
+      const featureVersion = result.objects?.some(item=>item.kind==='stage-execution-intent') ? 5 :
+        result.objects?.some(item=>FEEDBACK_STATE_KINDS.has(item.kind)) ? 4 :
         result.objects?.some(item=>item.kind==='lifecycle-loop-budget') ? 3 :
         result.objects?.some(item=>CORRECTION_STATE_KINDS.has(item.kind)) ? 2 : 1;
       if(Number(this.db.prepare('PRAGMA user_version').get()!.user_version)<featureVersion)this.db.exec('PRAGMA user_version='+featureVersion+';');

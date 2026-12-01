@@ -4,6 +4,8 @@ import {mkdtempSync,realpathSync,rmSync,readFileSync,writeFileSync} from 'node:f
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
+import {Client} from '@modelcontextprotocol/sdk/client/index.js';
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {initializeCredentials,tokenDigest} from '../../dist/server/security.js';
 import {startRuntimeServer} from '../../dist/server/http.js';
 import {RuntimeStore,DASHBOARD_REPLAY_EVENT_LIMIT} from '../../dist/server/store.js';
@@ -58,6 +60,41 @@ test('monitor pagination preserves pinned graph and original pending state and n
  const all=one.value.result.instances;assert(all.every(i=>Object.values(i.stages).every(s=>s.status==='PENDING')));assert(!JSON.stringify(one.value).includes('yaml'));assert(!JSON.stringify(one.value).includes('semantic'));assert(!JSON.stringify(one.value).includes('credential'));
  const stream=await fetch(f.url()+'/api/v1/dashboard/events',{headers});const reader=stream.body.getReader();const first=await reader.read();await reader.cancel();const text=new TextDecoder().decode(first.value),frame=JSON.parse(text.match(/^data: (.+)$/m)[1]);assert.equal(frame.watermark.revision,51);assert.deepEqual(frame.events,[]);assert.equal(frame.gap,null);assert(!text.includes('PRIVATE_EDITOR_PAYLOAD'));assert(!text.includes('"data":'));
  await f.restart();assert.equal((await f.request('/api/v1/dashboard/session',{headers})).status,401);const renewed=await f.connect('reader');const readback=await f.request('/api/v1/dashboard/monitor',{headers:{cookie:renewed.cookie}});assert.deepEqual(readback.value.result.instances,all);
+});
+
+test('fresh Expert discovers the selected project instances from the same read-only Dashboard projection',async t=>{
+ const f=await fixture(t,{instances:1}),session=await f.connect('reader');
+ const compare=async current=>{
+  const dashboard=await f.request('/api/v1/dashboard/monitor',{headers:{cookie:current.cookie}});
+  assert.equal(dashboard.status,200);
+  const client=new Client({name:'lifecycle-discovery-fixture',version:'1'});
+  try{
+   await client.connect(new StreamableHTTPClientTransport(new URL(f.url()+'/mcp'),{requestInit:{headers:{authorization:'Bearer '+f.tokens.reader}}}));
+   const {tools}=await client.listTools();
+   assert(tools.find(tool=>tool.name==='runtime_read').inputSchema.properties.operation.enum.includes('lifecycle.instance.list'));
+   assert(!tools.find(tool=>tool.name==='runtime_write').inputSchema.properties.operation.enum.includes('lifecycle.instance.list'));
+   const call=(projectId,input={})=>client.callTool({name:'runtime_read',arguments:{operation:'lifecycle.instance.list',projectId,input}});
+   const result=await call('alpha');
+   assert.notEqual(result.isError,true);
+   const {observedAt,...expert}=JSON.parse(result.content[0].text).result;
+   assert(Number.isFinite(Date.parse(observedAt)));
+   const {observedAt:_time,...browser}=dashboard.value.result;
+   assert.deepEqual(expert,browser);
+   assert.equal(expert.instances[0].id,'instance-000');
+   assert.equal(expert.instances[0].candidateHandoff,null);
+   assert.deepEqual(expert.instances[0].recovery,{});
+   assert.deepEqual(JSON.parse((await call('beta')).content[0].text).result.instances,[]);
+   const denied=await call('foreign');
+   assert.equal(denied.isError,true);
+   assert.equal(JSON.parse(denied.content[0].text).error.code,'FORBIDDEN');
+   assert.equal(JSON.parse((await call('alpha',{after:'instance-000'})).content[0].text).error.code,'MONITOR_REVISION_REQUIRED');
+   assert.equal((await current.call('lifecycle.instance.list')).value.error.code,'DASHBOARD_OPERATION');
+   return expert;
+  }finally{await client.close();}
+ };
+ const before=await compare(session);
+ await f.restart();
+ assert.deepEqual(await compare(await f.connect('reader')),before);
 });
 
 test('Dashboard window counts project events, preserves generic history and validates authority before reset',()=>{

@@ -119,6 +119,9 @@ test('monitor shows real persisted instance events and UNKNOWN receipts with fix
  await f.activate();await login(page,'/monitor');await expect(page.getByRole('heading',{name:'暂无生命周期实例'})).toBeVisible();const requests=[];page.on('request',r=>{if(new URL(r.url()).pathname.startsWith('/api/'))requests.push(new URL(r.url()).pathname);});
  const instance=await f.createInstance();await expect(page.getByLabel('生命周期实例',{exact:true})).toHaveValue(instance.id);await expect(page.locator('tbody .status')).toHaveCount(8);await expect(page.locator('tbody .status.PENDING')).toHaveCount(8);
  await f.write('lifecycle.stage.request',{instanceId:instance.id,stageId:'scope'},'executor');await expect(page.locator('tbody .status.UNKNOWN')).toHaveCount(1);await expect(page.locator('tbody .status.PASSED')).toHaveCount(0);await page.locator('tbody').getByRole('button',{name:'范围定义'}).click();await expect(page.getByRole('heading',{name:'范围定义 · 观测详情'})).toBeVisible();
+ const attempts=page.getByTestId('stage-attempts');await expect(attempts.locator('summary')).toHaveText('第 1 次 · 结果待核对');
+ await attempts.locator('summary').click();await expect(attempts.getByText('阻塞原因',{exact:true})).toBeVisible();
+ await expect(page.getByTestId('candidate-handoff')).toHaveCount(0);
  await f.activate(f.initialSource+'\n# later definition');await expect(page.locator('.instance-pins code').first()).toHaveText(instance.revisionId);expect((await f.call('lifecycle.definition.inspect')).active.id).not.toBe(instance.revisionId);
  await page.screenshot({path:info.outputPath('monitor-desktop.png'),fullPage:true});await expect(source(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'保存草稿'})).toHaveCount(0);await expect(page.getByRole('button',{name:'保存并启用'})).toHaveCount(0);expect(requests.every(p=>['/api/v1/dashboard/monitor','/api/v1/dashboard/events'].includes(p))).toBe(true);expect(f.controls.dispatches).toBe(1);
 });

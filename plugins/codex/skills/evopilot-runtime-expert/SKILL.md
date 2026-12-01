@@ -38,8 +38,9 @@ credentials, start a second Agent loop or infer authority from an Agent result.
   Bind exact preparation and authority before requesting stages. Continue routine
   reversible work within existing authority without repeated confirmation.
 - For an unknown outcome, interruption, outage or upgrade, follow
-  [recovery](references/recovery.md). Inspect original requests; do not reset
-  attempt counts, deadlines, budgets or request IDs.
+  [recovery](references/recovery.md). Use the read-only `lifecycle.instance.list`
+  for the selected project when an interrupted instance ID is missing. Inspect
+  original requests; do not reset attempt counts, deadlines, budgets or IDs.
 - For a failed check or a proposed minimal repair, follow
   [correction](references/correction.md). Separate observed facts from the
   hypothesis, and preserve independent authorized work without advancing a

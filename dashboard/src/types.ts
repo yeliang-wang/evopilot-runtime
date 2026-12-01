@@ -9,7 +9,20 @@ export interface DefinitionView {projectId:string;revision:number;draft:Summary|
 export interface Session {projectId:string;principalId:string;permissions:string[];csrf:string;expiresAt:string;serviceId:string;workspaceId:string;}
 export interface Receipt {projectId:string;requestId:string;operation:string;principalId:string;revision:number;result:{status:string;revisionId:string;activeRevisionId:string|null;issues:Issue[]};}
 export interface Stage {status:'PENDING'|'RUNNING'|'UNKNOWN'|'FAILED'|'PASSED';attempts:number;requestId:string|null;requestedAt:string|null;receiptRef:string|null;outcomeDigest:string|null;expiresAt:string|null;}
-export interface MonitoredInstance {id:string;createdAt:string;definitionRevisionId:string;base:Base['pin'];goalRef:string;targetRef:string;loopRef:string;candidateDigest:string|null;graph:GraphNode[];stages:Record<string,Stage>;}
+export interface MonitoredAttempt {
+ ordinal:number;requestId:string;previousRequestId:string|null;phase:string|null;
+ provider:'gitlab'|'github'|null;pipelineId:string|null;observationRef:string|null;blocker:string|null;
+ intent:{mode:'dispatch'|'advance';state:'QUEUED'|'CLAIMED'|'STOPPED'|'COMPLETED'}|null;
+}
+export interface MonitoredInstance {
+ id:string;createdAt:string;definitionRevisionId:string;base:Base['pin'];goalRef:string;targetRef:string;loopRef:string;
+ candidateDigest:string|null;graph:GraphNode[];stages:Record<string,Stage>;
+ recovery?:Record<string,{attempts:MonitoredAttempt[];historyComplete:boolean}>;
+ candidateHandoff?:{
+  candidateDigest:string;nextStageId:'verification';status:'WAITING_E2E';blockingStageIds:string[];
+  origin?:{provider:'gitlab'|'github';sourceCommit:string;pipelineId:string;jobId:string|null;archiveDigest:string}|null;
+ }|null;
+}
 export interface MonitorPage {projectId:string;revision:number;instances:MonitoredInstance[];nextAfter:string|null;observedAt:string;readOnly:true;}
 export type CompletedAuthorityResponse={status:401;code:'UNAUTHENTICATED'|'BROWSER_SESSION_REVOKED'}|{status:403;code:'FORBIDDEN'};
 export interface Pending {projectId:string;principalId:string;serviceId:string;requestId:string;operation:string;completedAuthorityResponse?:CompletedAuthorityResponse;}

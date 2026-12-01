@@ -162,6 +162,7 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
       case FEEDBACK_PROJECT_VALIDATE: return inspectFeedbackProjectDraft(input, options.workspaceId, projectId);
       case 'runtime.status': exact(input,[]); return { ...status(), projectId, revision: store.revision(projectId),observationWorker:execution?.health(projectId)??null,usageWorker:usageWorker?.health(projectId)??null };
       case 'runtime.projects.list': exact(input,[],['cursor','limit']); return store.projects(actor,input.cursor===undefined?undefined:string(input.cursor,2048),input.limit===undefined?50:input.limit as number);
+      case 'lifecycle.instance.list': return monitorSnapshot(store,actor,projectId,input);
       case 'runtime.events.read': exact(input,[],['cursor']); return store.events(actor,projectId,input.cursor === undefined ? undefined : string(input.cursor,1024));
       case 'runtime.receipt.read': exact(input,['requestId']); return store.receipt(actor,projectId,string(input.requestId));
       default: return reject('UNKNOWN_OPERATION','Unsupported Runtime operation',404);

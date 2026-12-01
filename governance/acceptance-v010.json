@@ -91,6 +91,48 @@
       "verification": "LOCAL_AUTOMATED"
     },
     {
+      "id": "LIFECYCLE-RECONNECT",
+      "milestone": "M5",
+      "phase": "pre",
+      "observe": "Restart Runtime and reconnect through HTTP MCP to the same synthetic lifecycle and CI request. Exactly one original pipeline was submitted.",
+      "verification": "LOCAL_AUTOMATED"
+    },
+    {
+      "id": "LIFECYCLE-UNKNOWN-OUTCOME",
+      "milestone": "M5",
+      "phase": "pre",
+      "observe": "Lose the local CI response after delivery. Reconcile only a unique original match. Zero or multiple matches do not create another pipeline.",
+      "verification": "LOCAL_AUTOMATED"
+    },
+    {
+      "id": "LIFECYCLE-APPROVED-RETRY",
+      "milestone": "M5",
+      "phase": "pre",
+      "observe": "Retain a failed pipeline, admit a bounded retry and kill Runtime after the approved operation commits and before dispatch. Recover exactly one retry with independent attempt evidence.",
+      "verification": "LOCAL_AUTOMATED"
+    },
+    {
+      "id": "LIFECYCLE-RECOVERY-GUARDS",
+      "milestone": "M5",
+      "phase": "pre",
+      "observe": "Prove no new CI mutation after revocation, expiry, budget exhaustion, source change, workflow change, input change or racing replay.",
+      "verification": "LOCAL_AUTOMATED"
+    },
+    {
+      "id": "LIFECYCLE-CANDIDATE-HANDOFF",
+      "milestone": "M5",
+      "phase": "pre",
+      "observe": "Reject a corrupt or foreign synthetic artifact. A verified artifact binds source, pipeline and job to its candidate and leaves E2E pending in Expert and the read-only monitor.",
+      "verification": "LOCAL_AUTOMATED"
+    },
+    {
+      "id": "LIFECYCLE-SQLITE-UPGRADE",
+      "milestone": "M5",
+      "phase": "pre",
+      "observe": "Open an old SQLite fixture and verify historical readback, no new mutations solely due to upgrade, and stopped backup restoration.",
+      "verification": "LOCAL_AUTOMATED"
+    },
+    {
       "id": "DOCS-CI",
       "milestone": "M6",
       "phase": "pre",

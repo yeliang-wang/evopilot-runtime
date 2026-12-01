@@ -97,6 +97,29 @@ export function gitlabClient(configuration:PlatformRegistration,credentials:Plat
       await client.run(actor,r,runId,signal);
       return{provider:binding.provider,repositoryId:binding.repositoryId,requestId:r.requestId,inputDigest:r.inputDigest,bindingDigest:r.bindingDigest,commit:r.commit,runId,runStatus:run.status,artifactId:id,jobId:id,name:'runtime-ci',archiveDigest:sha256(bytes),archiveBytes:bytes.length,bytes,evidenceRef:binding.host+'/'+binding.repository+'/-/jobs/'+id+'/artifacts/download'};
     },
+    async infrastructureFailure(actor, input, run, signal) {
+      const request = validateRunRequest(input, binding);
+      if (run.status !== 'FAILED' || !run.runId || run.requestId !== request.requestId ||
+          run.inputDigest !== request.inputDigest || run.provider !== 'gitlab' || run.repositoryId !== binding.repositoryId ||
+          run.ref !== ciSourceRef(request) || run.commit !== request.commit) return null;
+      const failed = run.jobs.filter(job => job.status === 'FAILED');
+      if (!failed.length || failed.length > 16 || failed.some(job => job.providerStatus !== 'failed' || job.runnerId !== binding.runner) ||
+          run.jobs.some(job => job.status !== 'PASSED' && job.status !== 'FAILED')) return null;
+      const pipeline = record(await get(actor, '/pipelines/' + positiveId(run.runId), signal));
+      if (positiveId(pipeline.id) !== run.runId || positiveId(pipeline.project_id) !== binding.repositoryId ||
+          pipeline.sha !== request.commit || pipeline.ref !== run.ref || pipeline.source !== 'api' || pipeline.status !== 'failed') return null;
+      for (const original of failed) {
+        const raw = record(await get(actor, '/jobs/' + positiveId(original.jobId), signal));
+        const job = observedJob(raw, run.runId, original.jobId, request.commit);
+        if (job.providerStatus !== 'failed' || job.factsDigest !== original.factsDigest || raw.failure_reason !== 'runner_system_failure') return null;
+      }
+      return {
+        schema: 'runtime-gitlab-infrastructure-failure/v1', requestId: request.requestId, inputDigest: request.inputDigest,
+        bindingDigest: request.bindingDigest, repositoryId: binding.repositoryId, runId: run.runId, commit: request.commit,
+        workflowDigest: request.workflowDigest, runnerId: binding.runner!, failedJobIds: failed.map(job => job.jobId).sort(),
+        reason: 'runner_system_failure',
+      };
+    },
     async run(actor,input,knownRunId,signal){
       const r=validateRunRequest(input,binding);matchRepository(await get(actor,'',signal),binding);
       if(!await ownedRef(actor,r,signal))return runResult(binding,r,null,'UNKNOWN');

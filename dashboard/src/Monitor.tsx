@@ -5,6 +5,8 @@ import {feedbackStageLabels,feedbackStatusLabels,stageLabels,type FeedbackCase,t
 import type {MonitorPage,Session} from './types';
 
 const labels:Record<string,string>={PENDING:'待进行',RUNNING:'进行中',UNKNOWN:'结果待核对',FAILED:'未通过',PASSED:'已通过'};
+const attemptPhases:Record<string,string>={DISPATCHING:'等待派发',WAITING_AGENT:'等待编码 Agent',CI_PENDING:'CI 排队中',CI_RUNNING:'CI 运行中',RUNNING:'进行中',UNKNOWN:'结果待核对',COMPLETE:'已通过',FAILED:'未通过'};
+const intentLabels={QUEUED:'待领取',CLAIMED:'已领取',STOPPED:'已停止',COMPLETED:'已处理'};
 interface ReplayGap{code:'CURSOR_EXPIRED';afterSequence:number;afterRevision:number;resumeSequence:number;resumeRevision:number;windowEvents:number;}
 interface MonitorEvent{projectId:string;cursor:string;events:{seq:number;revision:number}[];watermark:{sequence:number;revision:number};gap:ReplayGap|null;}
 const counter=(v:unknown):v is number=>Number.isSafeInteger(v)&&Number(v)>=0;
@@ -118,6 +120,7 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
  },[session.serviceId,session.projectId,session.principalId,session.csrf]);
  useEffect(()=>{if(pages>1)refreshPage.current?.();},[pages]);
  const instance=page?.instances.find(i=>i.id===selected),stage=instance?.stages[node];
+ const stageRecovery=instance?.recovery?.[node],handoff=instance?.candidateHandoff;
  const feedbackCase=feedback?.cases.find(entry=>entry.id===feedbackId);
  return <><div className="page-heading"><div><p className="eyebrow">LIVE LIFECYCLE</p><h1>生命周期监控</h1><p>跟踪实际实例与阶段回执。此页面只读。</p></div><span className={'connection '+(connected?'online':'offline')}>{connected?'● 实时连接':'○ 连接中断'}</span></div>
   <div className="monitor-strip" role="status" data-project-id={page?.projectId} data-snapshot-revision={page?.revision} data-snapshot-observed-at={page?.observedAt}><span>{message}</span><span>{page?'最近核对 '+new Date(page.observedAt).toLocaleTimeString():''}</span></div>
@@ -159,8 +162,31 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
    <section className="panel instance-select"><label htmlFor="instance">生命周期实例</label><select id="instance" value={selected} onChange={e=>{setSelected(e.target.value);setNode('');}}>{page.instances.map(i=><option key={i.id} value={i.id}>{i.id}</option>)}</select>{page.nextAfter?<button type="button" onClick={()=>setPages(n=>n+1)}>加载更多实例</button>:null}<span className="muted">已读取 {page.instances.length} 个实例</span></section>
    {instance?<><div className="instance-pins"><div><span>固定定义修订</span><code title={instance.definitionRevisionId}>{instance.definitionRevisionId}</code></div><div><span>Goal / Target / Loop</span><code>{instance.goalRef} / {instance.targetRef} / {instance.loopRef}</code></div><div><span>Base 版本</span><strong>{instance.base.id} @{instance.base.version}</strong></div></div>
     <Graph nodes={instance.graph} states={instance.stages} selected={node} onSelect={setNode}/>
+    {handoff?<section className="panel" data-testid="candidate-handoff"><h2>候选已核验，等待 E2E</h2><dl className="details">
+     <dt>候选摘要</dt><dd><code>{handoff.candidateDigest}</code></dd>
+     {handoff.origin?<><dt>源提交</dt><dd><code>{handoff.origin.sourceCommit}</code></dd>
+      <dt>构建流水线</dt><dd>{handoff.origin.provider==='gitlab'?'GitLab':'GitHub'} #{handoff.origin.pipelineId}</dd>
+      {handoff.origin.jobId?<><dt>构建任务</dt><dd>#{handoff.origin.jobId}</dd></>:null}
+      <dt>构建制品摘要</dt><dd><code>{handoff.origin.archiveDigest}</code></dd>
+     </>:null}
+     <dt>下一阶段</dt><dd>{stageLabels[handoff.nextStageId]}</dd>
+     {handoff.blockingStageIds.length?<><dt>待满足的阶段</dt><dd>{handoff.blockingStageIds.map(id=>stageLabels[id]??id).join('、')}</dd></>:null}
+    </dl></section>:null}
     <section className="panel"><div className="section-heading"><h2>阶段状态</h2><span className="muted">未知结果不会计为通过</span></div><div className="table-scroll"><table><thead><tr><th>阶段</th><th>状态</th><th>尝试</th><th>请求 / 回执</th><th>请求时间</th></tr></thead><tbody>{instance.graph.map(n=>{const s=instance.stages[n.id];return <tr key={n.id} data-selected={node===n.id}><td><button type="button" className="text-button" onClick={()=>setNode(n.id)}>{stageLabels[n.id]??n.id}</button><small>{n.source==='base'?'Base':'项目扩展'}</small></td><td><span className={'status '+s.status}>{labels[s.status]}</span></td><td>{s.attempts}</td><td><code>{s.requestId??'尚无请求'}</code><small>{s.receiptRef??'尚无回执'}</small></td><td>{s.requestedAt?new Date(s.requestedAt).toLocaleString():'—'}</td></tr>;})}</tbody></table></div></section>
     {stage?<section className="panel"><h2>{stageLabels[node]??node} · 观测详情</h2><dl className="details"><dt>状态</dt><dd>{labels[stage.status]}</dd><dt>原请求</dt><dd>{stage.requestId??'尚无请求'}</dd><dt>回执引用</dt><dd>{stage.receiptRef??'尚无回执'}</dd><dt>结果摘要</dt><dd>{stage.outcomeDigest??'尚无结果'}</dd><dt>有效期</dt><dd>{stage.expiresAt??'尚未执行'}</dd></dl></section>:null}
+    {stageRecovery?<section className="panel" aria-labelledby="stage-attempt-heading" data-testid="stage-attempts"><h2 id="stage-attempt-heading">阶段尝试记录</h2>
+     {!stageRecovery.historyComplete?<p>部分历史请求无法核对。</p>:null}
+     {stageRecovery.attempts.map(attempt=><details key={attempt.requestId} data-stage-attempt={attempt.requestId}>
+      <summary>第 {attempt.ordinal} 次 · {attempt.phase?attemptPhases[attempt.phase]??attempt.phase:'观测待核对'}{attempt.pipelineId?' · '+(attempt.provider==='gitlab'?'GitLab':'GitHub')+' #'+attempt.pipelineId:''}</summary>
+      <dl className="details">
+       <dt>阶段请求</dt><dd><code>{attempt.requestId}</code></dd>
+       {attempt.previousRequestId?<><dt>上次请求</dt><dd><code>{attempt.previousRequestId}</code></dd></>:null}
+       {attempt.intent?<><dt>{attempt.intent.mode==='dispatch'?'派发指令':'续做指令'}</dt><dd>{intentLabels[attempt.intent.state]}</dd></>:null}
+       {attempt.observationRef?<><dt>观测摘要</dt><dd><code>{attempt.observationRef}</code></dd></>:null}
+       {attempt.blocker?<><dt>阻塞原因</dt><dd><code>{attempt.blocker}</code></dd></>:null}
+      </dl>
+     </details>)}
+    </section>:null}
    </>:null}
   </>}
  </>;
