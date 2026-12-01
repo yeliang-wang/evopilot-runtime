@@ -75,6 +75,8 @@ export function verifyV010Files(files,sourceCommit) {
 
 export function verifyV010AcceptanceCoverage(report, inventory, boundary) {
   assert.equal(report.liveEntry, boundary.liveEntry);
+  assert.equal(report.entryMode, boundary.entryMode);
+  assert.equal(report.entryMode, 'SIMULATED_EXPERT');
   assert.deepEqual(report.deferred, boundary.deferred);
   const pre = new Map(inventory.cases.filter(entry=>entry.phase==='pre').map(entry=>[entry.id,entry.verification]));
   assert(Array.isArray(report.cases));
@@ -83,6 +85,26 @@ export function verifyV010AcceptanceCoverage(report, inventory, boundary) {
     keys(row,['id','status','evidenceKind','artifacts']);
     assert(row.status==='PASS' && row.evidenceKind===pre.get(row.id) && Array.isArray(row.artifacts) &&
       row.artifacts.length>0 && row.artifacts.length<=64,'Required evidence mode missing for '+row.id);
+  }
+}
+
+export function verifyV010SimulatedExpertProof(proof, expected) {
+  assert(proof && typeof proof==='object' && !Array.isArray(proof), 'Simulated Expert evidence is required');
+  assert.equal(proof.schema,'runtime-v010-simulated-expert/v1');
+  assert(['EXPERT-SIMULATED','FRESH-SIMULATED'].includes(expected.caseId), 'Unsupported simulated Expert phase');
+  assert.equal(proof.caseId,expected.caseId);
+  assert(revision.test(expected.sourceCommit) && hash.test(expected.archiveSha256) && hash.test(expected.manifestSha256));
+  assert.equal(proof.sourceCommit,expected.sourceCommit);
+  assert.equal(proof.archiveSha256,expected.archiveSha256);
+  assert.equal(proof.manifestSha256,expected.manifestSha256);
+  assert.equal(proof.verification,'CODEX_EXPERT_SIMULATED');
+  assert.equal(proof.status,'PASS');
+  assert.equal(proof.actualDesktop,false);
+  assert.equal(proof.actualModelTurn,false);
+  assert.equal(proof.syntheticOwner,true);
+  for (const key of ['installedPlugin','nativeHttpMcp','rejectedInvalidYaml','exactSavedYaml',
+    'originalReceiptAfterRestart','exactFixtureActivation']) {
+    assert.equal(proof.assertions?.[key],true,'Missing simulated Expert assertion: '+key);
   }
 }
 
@@ -107,7 +129,7 @@ export function prepareV010ReleaseReview(raw) {
   const pre = inventory.cases.filter(entry=>entry.phase==='pre').map(entry=>entry.id);
   const post = inventory.cases.filter(entry=>entry.phase==='post').map(entry=>entry.id);
   const deferred = inventory.cases.filter(entry=>entry.phase==='deferred').map(entry=>entry.id);
-  assert.deepEqual(deferred,['CHANNEL-REAL']);
+  assert.deepEqual(deferred,['EXPERT-REAL','CHANNEL-REAL','FRESH-REPLAY']);
   keys(input.files,assetNames);
   const files = new Map(assetNames.map(name=>[name,readPin(input.files[name])]));
   verifyV010Files(files,input.sourceCommit);
@@ -119,18 +141,23 @@ export function prepareV010ReleaseReview(raw) {
   assert.equal(source.conclusion,'success');
   const reportBytes = readPin(input.acceptance,2*1024*1024);
   const report = json(reportBytes);
-  keys(report,['schema','sourceCommit','manifestSha256','archiveSha256','liveEntry','deferred','cases']);
-  assert.equal(report.schema,'runtime-v010-pre-release-evidence/v2');
+  keys(report,['schema','sourceCommit','manifestSha256','archiveSha256','liveEntry','entryMode','deferred','cases']);
+  assert.equal(report.schema,'runtime-v010-pre-release-evidence/v3');
   assert.equal(report.sourceCommit,input.sourceCommit);
   assert.equal(report.manifestSha256,input.files['distribution-manifest.json'].sha256);
   assert.equal(report.archiveSha256,input.files['evopilot-runtime-'+version+'-darwin-arm64.tar.gz'].sha256);
   verifyV010AcceptanceCoverage(report,inventory,boundary);
   for (const row of report.cases) {
     const refs = new Set();
+    if (row.id==='EXPERT-SIMULATED') assert.equal(row.artifacts.length,1,'Expected one exact Expert report');
     for (const pin of row.artifacts) {
       const evidenceDirectory = dirname(input.acceptance.ref);
       assert(pin.ref.startsWith(evidenceDirectory+sep) && !refs.has(pin.ref));
-      readPin(pin,32*1024*1024);
+      const contents=readPin(pin,32*1024*1024);
+      if (row.id==='EXPERT-SIMULATED') {
+        verifyV010SimulatedExpertProof(json(contents),{caseId:row.id,sourceCommit:report.sourceCommit,
+          archiveSha256:report.archiveSha256,manifestSha256:report.manifestSha256});
+      }
       refs.add(pin.ref);
     }
   }
@@ -143,7 +170,7 @@ export function prepareV010ReleaseReview(raw) {
     targetDigest:sha(readFileSync(join(root,'governance/target-v010.json'))),
     files:Object.fromEntries(assetNames.map(name=>[name,{sha256:input.files[name].sha256,bytes:input.files[name].bytes}])),
     acceptance:{reportSha256:input.acceptance.sha256,pre,post,deferred,design:inventory.design,
-      liveEntry:boundary.liveEntry,liveE2E:boundary.liveE2E},
+      liveEntry:boundary.liveEntry,entryMode:boundary.entryMode,liveE2E:boundary.liveE2E,simulatedE2E:boundary.simulatedE2E},
     notesSha256:input.releaseNotes.sha256,releaseAuthorized:false,
   };
   return {review:{...body,reviewDigest:'sha256:'+sha(JSON.stringify(body))},report};

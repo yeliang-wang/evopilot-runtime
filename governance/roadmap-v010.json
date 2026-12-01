@@ -39,12 +39,11 @@
   ],
   "acceptanceBoundary": {
     "liveEntry": "codex-expert",
-    "liveE2E": [
-      "EXPERT-REAL",
-      "FRESH-REPLAY"
-    ],
+    "liveE2E": [],
     "deferred": [
-      "CHANNEL-REAL"
+      "EXPERT-REAL",
+      "CHANNEL-REAL",
+      "FRESH-REPLAY"
     ],
     "externalLiveProvidersExcluded": [
       "Slack",
@@ -52,7 +51,12 @@
       "Cursor Cloud Agents",
       "GitHub App"
     ],
-    "reason": "The operator uses Runtime v0.10 through Codex Expert. External provider and Dashboard coverage uses local automated checks; live Slack remains explicitly deferred."
+    "reason": "The operator approved simulated installed Codex Expert acceptance for this Preview. Actual signed-in Desktop journeys remain deferred with live Slack.",
+    "entryMode": "SIMULATED_EXPERT",
+    "simulatedE2E": [
+      "EXPERT-SIMULATED",
+      "FRESH-SIMULATED"
+    ]
   },
   "releaseIntegration": {
     "originalTargetDigest": "19999c3ace88475e3dfaf9a9f7bdb02aa1d1e76754b62eed285a850dc3b7a587",
@@ -122,6 +126,24 @@
       "LIFECYCLE-RECOVERY-GUARDS",
       "LIFECYCLE-CANDIDATE-HANDOFF",
       "LIFECYCLE-SQLITE-UPGRADE"
+    ]
+  },
+  "expertSimulationAmendment": {
+    "previousTargetDigest": "892dd738db1d68e46b6c5f4746089c185f1ac99a8267d4e69d03600fe4e79afa",
+    "reviewDigest": "5e72416f4976bf06c936b1f581f4cde2ed5c3347ba1b10a147be6a7ba5974aa0",
+    "contract": "docs/architecture/runtime-v010-simulated-expert.md",
+    "paths": {
+      "M6": [
+        "docs/architecture/runtime-v010-simulated-expert.md"
+      ]
+    },
+    "acceptedSimulatedCases": [
+      "EXPERT-SIMULATED",
+      "FRESH-SIMULATED"
+    ],
+    "deferredRealCases": [
+      "EXPERT-REAL",
+      "FRESH-REPLAY"
     ]
   }
 }

@@ -8,7 +8,7 @@ This entry describes the scoped development target. Consult the [v0.10.0 Release
 - Define the feedback-to-PR journey through an authenticated channel, Linear, Cursor Cloud, independent verification and GitHub. Needs-info replies resume the original case. An acknowledged review notification starts a 60-minute window bound to the exact candidate, policy and evidence.
 - Retain original mutation identities for recovery and expose a read-only monitor for the current node, visited path, return reasons and review deadline.
 - Persist approved Project Lifecycle CI operations across Runtime restarts. Reattach the original pipeline after an uncertain response, retain audited retries independently, and show the verified candidate's pending E2E gate in the Expert and monitor.
-- Use the authenticated callback as the reference channel for the local integrated test. The fixed release inventory requires an actual Codex Expert journey and local automated provider and Dashboard checks. Source CI, publication and replay of the downloaded package each require their own evidence.
+- Use the authenticated callback as the reference channel for the local integrated test. Exercise the installed Expert through actual HTTP MCP with synthetic project and owner evidence before publication and again with the downloaded package. Signed-in Desktop, real model turns and live Slack acceptance are deferred. Keep exact source CI, publication and installed replay evidence for their respective gates.
 
 ## 0.9.0 Preview
 

@@ -14,12 +14,14 @@ const required = {
   M5: ['UNKNOWN-RECOVERY', 'LOOP-INTEGRATED', 'DASH-02'],
   M6: ['DOCS-CI', 'PUBLIC-READBACK', 'FRESH-REPLAY'],
 };
-const liveCases = ['EXPERT-REAL', 'FRESH-REPLAY'];
+const realExpertCases = ['EXPERT-REAL', 'FRESH-REPLAY'];
+const simulatedCases = ['EXPERT-SIMULATED', 'FRESH-SIMULATED'];
 const artifactCases = ['DOCS-CI', 'PUBLIC-READBACK'];
-const deferredCases = ['CHANNEL-REAL'];
+const deferredCases = ['EXPERT-REAL', 'CHANNEL-REAL', 'FRESH-REPLAY'];
 const recoveryCases = ['LIFECYCLE-RECONNECT','LIFECYCLE-UNKNOWN-OUTCOME','LIFECYCLE-APPROVED-RETRY',
   'LIFECYCLE-RECOVERY-GUARDS','LIFECYCLE-CANDIDATE-HANDOFF','LIFECYCLE-SQLITE-UPGRADE'];
 const recoveryContract = 'docs/architecture/runtime-v010-lifecycle-recovery.md';
+const expertContract = 'docs/architecture/runtime-v010-simulated-expert.md';
 const revisedContracts = [
   'governance/acceptance-v010.json',
   'docs/runtime-v010-preview-plan.md',
@@ -33,7 +35,7 @@ const revisionPaths = [
   'tests/e2e/release-gate-v090.test.mjs',
   'tests/e2e/token-usage-evidence-v090.test.mjs',
 ];
-const verification = id => liveCases.includes(id) ? 'CODEX_DESKTOP_E2E' :
+const verification = id => simulatedCases.includes(id) ? 'CODEX_EXPERT_SIMULATED' :
   artifactCases.includes(id) ? 'RELEASE_ARTIFACT' : deferredCases.includes(id) ? 'DEFERRED' : 'LOCAL_AUTOMATED';
 
 function privateJSON(ref) {
@@ -72,6 +74,14 @@ export function evaluateV010(root, request) {
     const integration = roadmap.releaseIntegration;
     const acceptanceRevision = roadmap.acceptanceRevision;
     const recovery = roadmap.lifecycleRecoveryAmendment;
+    const expert = roadmap.expertSimulationAmendment;
+    assert.equal(expert.contract, expertContract);
+    assert.match(expert.previousTargetDigest, /^[a-f0-9]{64}$/);
+    assert.match(expert.reviewDigest, /^[a-f0-9]{64}$/);
+    assert(Object.hasOwn(target.pins, expertContract));
+    assert.deepEqual(expert.paths, {M6:[expertContract]});
+    assert.deepEqual(expert.acceptedSimulatedCases, simulatedCases);
+    assert.deepEqual(expert.deferredRealCases, realExpertCases);
     assert.equal(recovery.contract, recoveryContract);
     assert.match(recovery.previousTargetDigest, /^[a-f0-9]{64}$/);
     assert(Object.hasOwn(target.pins, recoveryContract));
@@ -80,7 +90,8 @@ export function evaluateV010(root, request) {
     assert.deepEqual(Object.keys(recovery.paths), ['M5', 'M6']);
     for (const [milestone, paths] of Object.entries(recovery.paths)) {
       assert(Array.isArray(paths) && paths.length > 0 && new Set(paths).size === paths.length);
-      assert.deepEqual(target.workPackets[milestone].paths.slice(-paths.length), paths);
+      const additions = [...paths, ...(expert.paths[milestone] ?? [])];
+      assert.deepEqual(target.workPackets[milestone].paths.slice(-additions.length), additions);
     }
     assert.match(acceptanceRevision.previousTargetDigest, /^[a-f0-9]{64}$/);
     assert.deepEqual(acceptanceRevision.paths, revisionPaths);
@@ -91,7 +102,12 @@ export function evaluateV010(root, request) {
       assert(Array.isArray(integration.paths) && new Set(integration.paths).size===integration.paths.length);
       for (const file of integration.paths) assert(target.workPackets.M6.paths.includes(file));
     }
-    const fullInventory = { ...required, M5: [...required.M5, ...recoveryCases] };
+    const fullInventory = {
+      ...required,
+      M1:['EXPERT-REAL','EXPERT-SIMULATED','DASH-01'],
+      M5:[...required.M5, ...recoveryCases],
+      M6:[...required.M6, 'FRESH-SIMULATED'],
+    };
     assert.deepEqual(inventory.cases.map(entry => entry.id), Object.values(fullInventory).flat());
     for (const [milestone, ids] of Object.entries(fullInventory)) {
       assert.deepEqual(inventory.cases.filter(entry => entry.milestone === milestone).map(entry => entry.id), ids);
@@ -100,15 +116,21 @@ export function evaluateV010(root, request) {
     for (const entry of inventory.cases) {
       assert.equal(entry.verification, verification(entry.id), 'Evidence mode changed for ' + entry.id);
       const phase = deferredCases.includes(entry.id) ? 'deferred' :
-        ['PUBLIC-READBACK','FRESH-REPLAY'].includes(entry.id) ? 'post' : 'pre';
+        ['PUBLIC-READBACK','FRESH-SIMULATED'].includes(entry.id) ? 'post' : 'pre';
       assert.equal(entry.phase, phase, 'Acceptance phase changed for ' + entry.id);
+      if (realExpertCases.includes(entry.id)) {
+        assert.equal(entry.originalVerification,'CODEX_DESKTOP_E2E');
+        assert.equal(entry.originalPhase,entry.id==='EXPERT-REAL'?'pre':'post');
+      }
     }
     assert.deepEqual(inventory.cases.filter(entry => entry.phase === 'deferred').map(entry => entry.id), deferredCases);
     assert.deepEqual(roadmap.acceptanceBoundary.deferred, deferredCases);
     assert.equal(roadmap.acceptanceBoundary.liveEntry, 'codex-expert');
-    assert.deepEqual(roadmap.acceptanceBoundary.liveE2E, liveCases);
+    assert.equal(roadmap.acceptanceBoundary.entryMode, 'SIMULATED_EXPERT');
+    assert.deepEqual(roadmap.acceptanceBoundary.liveE2E, []);
+    assert.deepEqual(roadmap.acceptanceBoundary.simulatedE2E, simulatedCases);
     assert.deepEqual(roadmap.acceptanceBoundary.externalLiveProvidersExcluded, ['Slack','Linear','Cursor Cloud Agents','GitHub App']);
-    assert.deepEqual(inventory.cases.filter(entry => entry.phase === 'post').map(entry => entry.id), ['PUBLIC-READBACK','FRESH-REPLAY']);
+    assert.deepEqual(inventory.cases.filter(entry => entry.phase === 'post').map(entry => entry.id), ['PUBLIC-READBACK','FRESH-SIMULATED']);
     assert.deepEqual(Object.keys(inventory.design).sort(), ['DASH-01', 'DASH-02']);
     for (const value of Object.values(inventory.design)) assert.match(value, /^[a-f0-9]{64}$/);
     if (request.mode === 'check') return check('VALID', 'Exact v0.10 scope and acceptance inventory are consistent.');
@@ -118,12 +140,39 @@ export function evaluateV010(root, request) {
     if (!match) return check('UNKNOWN', 'Use runtime-v0.10/Mn: concrete intent.');
     if (!request.authorization || !request.files?.length) return check('BLOCKED', 'Exact files and the private approval binding are required.');
     const approval = privateJSON(request.authorization);
-    assert.equal(approval.schema, 'runtime-v010-implementation-authorization/v4');
+    assert.equal(approval.schema, 'runtime-v010-implementation-authorization/v5');
     assert.equal(approval.decision, 'IMPLEMENT');
     assert.equal(approval.targetId, target.id);
     assert.equal(approval.targetDigest, digest(readFileSync(targetPath)));
     assert.equal(approval.releaseAuthorized, false);
     assert(approval.milestones.includes(match[1]), 'Milestone is outside the implementation grant');
+    const simulationApproval = approval.expertSimulationAmendment;
+    const preExpert = privateJSON(simulationApproval.previousTarget.ref);
+    assert.equal(digest(readFileSync(simulationApproval.previousTarget.ref)),expert.previousTargetDigest);
+    assert.equal(digest(readFileSync(simulationApproval.review.ref)),expert.reviewDigest);
+    const simulationDecision = privateJSON(simulationApproval.decision.ref);
+    assert.equal(digest(readFileSync(simulationApproval.decision.ref)),simulationApproval.decision.sha256);
+    assert.equal(simulationDecision.schema,'runtime-v010-expert-simulation-decision/v1');
+    assert.equal(simulationDecision.threadId,simulationApproval.threadId);
+    assert.equal(simulationDecision.questionId,simulationApproval.questionId);
+    assert.equal(simulationDecision.message.type,'userMessage');
+    assert.equal(simulationDecision.message.id,simulationApproval.messageId);
+    const reply = /^<send_user_message_question_reply>\s*([\s\S]+)\s*<\/send_user_message_question_reply>$/
+      .exec(simulationDecision.message.content.map(item=>item.text).join('').trim());
+    assert(reply);
+    const selected = JSON.parse(reply[1]).find(item=>
+      item.questionItemId===JSON.stringify(['request_user_input_async',simulationApproval.questionId,0]));
+    assert.equal(selected?.answer,'批准模拟验收修订，真实桌面延期');
+    assert(selected.question.includes(simulationApproval.review.ref));
+    for (const [milestone, packet] of Object.entries(preExpert.workPackets)) {
+      assert.deepEqual(target.workPackets[milestone].paths,[...packet.paths,...(expert.paths[milestone] ?? [])]);
+      assert.deepEqual(packet.acceptance,fullInventory[milestone].filter(id=>!simulatedCases.includes(id)));
+    }
+    for (const [file, pin] of Object.entries(preExpert.pins)) {
+      if (!['governance/roadmap-v010.json','governance/acceptance-v010.json','docs/runtime-v010-preview-plan.md'].includes(file)) {
+        assert.equal(target.pins[file],pin);
+      }
+    }
     const recoveryApproval = approval.lifecycleRecoveryAmendment;
     const preRecovery = privateJSON(recoveryApproval.previousTarget.ref);
     assert.equal(digest(readFileSync(recoveryApproval.previousTarget.ref)), recovery.previousTargetDigest);
@@ -139,13 +188,13 @@ export function evaluateV010(root, request) {
       assert(reviewedGoal.reviewText.includes(section), 'The approved review is missing ' + section);
     }
     for (const [milestone, packet] of Object.entries(preRecovery.workPackets)) {
-      assert.deepEqual(target.workPackets[milestone].paths, [...packet.paths, ...(recovery.paths[milestone] ?? [])]);
-      assert.deepEqual(target.workPackets[milestone].acceptance,
+      assert.deepEqual(preExpert.workPackets[milestone].paths, [...packet.paths, ...(recovery.paths[milestone] ?? [])]);
+      assert.deepEqual(preExpert.workPackets[milestone].acceptance,
         milestone === 'M5' ? [...packet.acceptance, ...recoveryCases] : packet.acceptance);
     }
     for (const [file, pin] of Object.entries(preRecovery.pins)) {
       if (!['governance/roadmap-v010.json','governance/acceptance-v010.json','docs/runtime-v010-preview-plan.md'].includes(file)) {
-        assert.equal(target.pins[file], pin);
+        assert.equal(preExpert.pins[file], pin);
       }
     }
     const origin = privateJSON(approval.reviewTurn.ref);

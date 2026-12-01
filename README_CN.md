@@ -2,7 +2,7 @@
 
 [English](README.md) | 简体中文
 
-本源码树说明 Runtime 0.10.0 Preview 的交付目标。真实端到端验收通过 Codex Desktop 中已安装的 Runtime Expert，经 HTTP MCP 连接到准确候选。外部适配器和 Dashboard 通过本地自动化检查验收。另行批准并发布后，下载文件将列在 [v0.10.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)。
+本源码树说明 Runtime 0.10.0 Preview 的交付目标。Expert 验收在隔离 Codex Host 中安装准确的 Runtime 制品与 Expert，通过实际 HTTP MCP 使用模拟项目和负责人证据。登录态 Codex Desktop、真实模型回合与真实 Slack 验收暂缓。外部适配器契约和 Dashboard 通过本地自动化测试验收。另行批准并发布后，下载文件将列在发布页面。 [v0.10.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
 
 Runtime 是独立生命周期服务，管理项目定义、目标、Target、实例、执行门禁、回执和审计。Codex 中的 Runtime Expert 通过 Streamable HTTP MCP 配置项目并读回状态。反馈闭环由 Cursor Cloud 执行编码。
 
@@ -49,7 +49,7 @@ npm run check
 npm test
 ```
 
-源码测试属于隔离技术证据，不能替代固定验收、真实 Host 流程、发布及安装验证。候选制品准备只使用已提交且无修改的源码。
+源码测试、准确制品的 Expert 安装验收、发布和下载制品读回各有对应门禁和证据。准备候选制品时使用已提交且无修改的源码。
 
 ## 内容等级与信任
 

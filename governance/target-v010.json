@@ -3,13 +3,14 @@
   "id": "runtime-v010-feedback-loop",
   "targetVersion": "0.10.0",
   "sourceBaseline": "81777f07e856ba5a3615b373de5f6709dc3b3e9b",
-  "roadmapDigest": "5dfa4c863fa1466933aaeb61ca4c04e9a5772cbd8f7690bdbedd40e5b0d9228b",
+  "roadmapDigest": "ee226916f8d677050e036a0fc98ec138acc7608f61eb784525c9f4b347d0e6d0",
   "pins": {
-    "governance/roadmap-v010.json": "5dfa4c863fa1466933aaeb61ca4c04e9a5772cbd8f7690bdbedd40e5b0d9228b",
-    "governance/acceptance-v010.json": "3858787f4b212d6c603dcfac5af548b48f43273503760c2d1cf170b79941cf48",
+    "governance/roadmap-v010.json": "ee226916f8d677050e036a0fc98ec138acc7608f61eb784525c9f4b347d0e6d0",
+    "governance/acceptance-v010.json": "5452279aa78d978c9ae069cdaca8e47ecff0e97f5c9e3a2c271643aeb8bfa50e",
     "docs/architecture/runtime-v010-feedback-loop.md": "f88336b63b9557374d43cd971b828025f7d39d715aa911e6e6aecb989720dde3",
-    "docs/runtime-v010-preview-plan.md": "61122edf4c7d9c23e24e930ab01e0f8be5360ff8b00c50cc7249998908c1fdd2",
-    "docs/architecture/runtime-v010-lifecycle-recovery.md": "92c5521bd4fd72107fd09d7570245acf0fb8e03b0915a8996f387f49e4f29cfe"
+    "docs/runtime-v010-preview-plan.md": "da47ea123d77ae6efbe3eeed8f60176a4de2f76ac26799e07eb8efec6b7de310",
+    "docs/architecture/runtime-v010-lifecycle-recovery.md": "92c5521bd4fd72107fd09d7570245acf0fb8e03b0915a8996f387f49e4f29cfe",
+    "docs/architecture/runtime-v010-simulated-expert.md": "d03bf9c71de8a961adb5d076801c663c7ea509fc9de658726475f39eb617533e"
   },
   "workPackets": {
     "M1": {
@@ -27,6 +28,7 @@
       ],
       "acceptance": [
         "EXPERT-REAL",
+        "EXPERT-SIMULATED",
         "DASH-01"
       ]
     },
@@ -155,12 +157,14 @@
         "tests/e2e/release-gate-v090.test.mjs",
         "tests/e2e/token-usage-evidence-v090.test.mjs",
         "docs/architecture/runtime-v010-lifecycle-recovery.md",
-        "docs/roadmap.md"
+        "docs/roadmap.md",
+        "docs/architecture/runtime-v010-simulated-expert.md"
       ],
       "acceptance": [
         "DOCS-CI",
         "PUBLIC-READBACK",
-        "FRESH-REPLAY"
+        "FRESH-REPLAY",
+        "FRESH-SIMULATED"
       ]
     }
   }

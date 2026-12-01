@@ -9,9 +9,18 @@
     {
       "id": "EXPERT-REAL",
       "milestone": "M1",
-      "phase": "pre",
+      "phase": "deferred",
       "observe": "In an actual signed-in Codex Desktop conversation, observe the real model invoke the installed Expert and Runtime HTTP MCP on the exact isolated package. Reject invalid input, save exact YAML, read its original receipt, then restart the service and read the same draft and receipt after reconnect. With protected test bindings, record the real named project owner decision and read back the exact feedback activation.",
-      "verification": "CODEX_DESKTOP_E2E"
+      "verification": "DEFERRED",
+      "originalVerification": "CODEX_DESKTOP_E2E",
+      "originalPhase": "pre"
+    },
+    {
+      "id": "EXPERT-SIMULATED",
+      "milestone": "M1",
+      "phase": "pre",
+      "observe": "Install the exact candidate Expert in an isolated Codex Host. Use its native HTTP MCP with synthetic inputs to check invalid YAML, exact save and receipt, restart and fresh connection, synthetic decision, and activation readback.",
+      "verification": "CODEX_EXPERT_SIMULATED"
     },
     {
       "id": "DASH-01",
@@ -149,9 +158,18 @@
     {
       "id": "FRESH-REPLAY",
       "milestone": "M6",
-      "phase": "post",
+      "phase": "deferred",
       "observe": "Reinstall the exact downloaded package into a fresh root and repeat EXPERT-REAL, including the native model turn, original HTTP receipts, Runtime restart and exact named-owner activation readback.",
-      "verification": "CODEX_DESKTOP_E2E"
+      "verification": "DEFERRED",
+      "originalVerification": "CODEX_DESKTOP_E2E",
+      "originalPhase": "post"
+    },
+    {
+      "id": "FRESH-SIMULATED",
+      "milestone": "M6",
+      "phase": "post",
+      "observe": "Install the exact anonymously downloaded candidate into a fresh private root and repeat the simulated Expert journey.",
+      "verification": "CODEX_EXPERT_SIMULATED"
     }
   ]
 }

@@ -2,7 +2,7 @@
 
 English | [简体中文](README_CN.md)
 
-This source tree documents the Runtime 0.10.0 Preview target. Live end-to-end acceptance uses the installed Runtime Expert in Codex Desktop and its HTTP MCP connection to the exact candidate. Provider and Dashboard behavior is checked in local automated tests. The [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0) is the intended location for downloads after a separately approved publication.
+This source tree documents the Runtime 0.10.0 Preview target. Expert acceptance uses the exact Runtime package and its installed Expert in an isolated Codex Host, with actual HTTP MCP and synthetic project and owner evidence. Signed-in Codex Desktop, real model turns and live Slack acceptance are deferred. Local automated tests cover provider contracts and the Dashboard. Downloads will appear on the Release page after separately approved publication. [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
 
 Runtime is an independent lifecycle service. It owns project definitions, goals, targets, instances, execution gates, receipts and audit. The Runtime Expert in Codex uses Streamable HTTP MCP for project configuration and readback. The feedback loop delegates coding to Cursor Cloud.
 
@@ -49,7 +49,7 @@ npm run check
 npm test
 ```
 
-Source tests are isolated technical evidence. They do not replace the fixed acceptance, real Host journeys, publication or installed verification. Candidate distribution preparation runs only from clean committed source.
+Keep source test, exact installed Expert acceptance, publication and downloaded-package readback evidence for their respective gates. Prepare candidate distributions from clean committed source.
 
 ## Content levels and trust
 
