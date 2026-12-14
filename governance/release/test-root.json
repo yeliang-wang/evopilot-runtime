@@ -1,0 +1,18 @@
+{
+  "schema": "runtime-test-root/v1",
+  "baseline": "4cb001fd242f7b1668414148618183401ce7be0f",
+  "priorTree": "cfbe37f388226ff43510851bfab3c42bf22af308",
+  "source": "tests",
+  "destination": "test",
+  "expected": 162,
+  "removed": [
+    "tests/fixtures/historical-runtime-v020.d.mts"
+  ],
+  "added": [
+    "test/ci/release-sandbox-layout.test.py"
+  ],
+  "compatibility": "Evidence is interpreted against its bound source commit. Legacy path identifiers stay immutable.",
+  "workflow": ".github/workflows/ci.yml",
+  "workflowPathChanges": 4,
+  "releaseAuthorized": false
+}

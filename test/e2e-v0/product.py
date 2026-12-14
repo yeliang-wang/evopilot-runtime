@@ -117,7 +117,7 @@ def exercise(group, c, distribution, output, github_get):
         source.write_text(json.dumps(review(c)))
         source.chmod(0o600)
     folder = output / 'journey'
-    node(output, 'tests/acceptance/v010/real-journey.mjs', '--post' if post else '--pre',
+    node(output, 'test/acceptance/v010/real-journey.mjs', '--post' if post else '--pre',
          source, folder, shutil.which('codex'), network=post)
     require(not (folder / 'isolated').exists(), 'Isolated profile retained')
     proof = read_json(folder / 'simulated-expert.json')

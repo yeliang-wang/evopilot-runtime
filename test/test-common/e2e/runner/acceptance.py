@@ -10,7 +10,7 @@ from common.sandbox import Observation, execute_cases, order_cases, read_json, r
 from common.store import RunStore, canonical_sha
 
 ROOT = Path(__file__).resolve().parents[4]
-BASE = ROOT / 'tests/e2e-v0'
+BASE = ROOT / 'test/e2e-v0'
 sys.path.insert(0, str(BASE))
 import product
 

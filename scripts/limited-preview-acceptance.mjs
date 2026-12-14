@@ -8,7 +8,7 @@ import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
-import { openBrowser } from '../tests/acceptance/v090/browser.mjs';
+import { openBrowser } from '../test/acceptance/v090/browser.mjs';
 
 const runCommand = promisify(execFile);
 const repo = realpathSync(fileURLToPath(new URL('../', import.meta.url)));

@@ -112,22 +112,22 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.runtime_request_id != '' && inputs.runtime_request_id != 'SOURCE_CHECKS' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: '"$RUNTIME_LC20_NODE" tests/acceptance/v090/correction.test.mjs --lc20-ci-producer resolve'
+        run: '"$RUNTIME_LC20_NODE" test/acceptance/v090/correction.test.mjs --lc20-ci-producer resolve'
       - name: Check the original implementation source
         if: ${{ steps.lc20.outputs.mode == 'IMPLEMENTATION' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: '"$RUNTIME_LC20_NODE" tests/acceptance/v090/correction.test.mjs --lc20-ci-producer IMPLEMENTATION'
+        run: '"$RUNTIME_LC20_NODE" test/acceptance/v090/correction.test.mjs --lc20-ci-producer IMPLEMENTATION'
       - name: Execute the original complete LC20 case
         if: ${{ steps.lc20.outputs.mode == 'EXECUTE' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: '"$RUNTIME_LC20_NODE" tests/acceptance/v090/correction.test.mjs --lc20-ci-producer EXECUTE'
+        run: '"$RUNTIME_LC20_NODE" test/acceptance/v090/correction.test.mjs --lc20-ci-producer EXECUTE'
       - name: Observe the original LC20 input inventory
         if: ${{ steps.lc20.outputs.mode == 'INVENTORY' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: '"$RUNTIME_LC20_NODE" tests/acceptance/v090/correction.test.mjs --lc20-ci-producer INVENTORY'
+        run: '"$RUNTIME_LC20_NODE" test/acceptance/v090/correction.test.mjs --lc20-ci-producer INVENTORY'
       - name: Retain the exact original Runtime CI archive
         if: ${{ success() && steps.lc20.outputs.mode != '' }}
         uses: actions/upload-artifact@v4

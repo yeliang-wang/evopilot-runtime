@@ -18,7 +18,7 @@ python3 -B tools/release/controller/index.py gate
 python3 -B tools/release/controller/index.py checks --state-dir "$PRIVATE/new-checks"
 python3 -B tools/release/controller/index.py readiness --state-dir "$PRIVATE/new-checks"
 python3 -B tools/release/controller/index.py e2e version-status
-e2e=tests/test-common/e2e/bin/e2e
+e2e=test/test-common/e2e/bin/e2e
 "$e2e" --run-root "$PRIVATE/runs" plan preview --version 0.10.0 --mode published --distribution "$DIST" --design-dir "$DESIGN"
 "$e2e" --run-root "$PRIVATE/runs" preflight preview
 "$e2e" --run-root "$PRIVATE/runs" run preview --step

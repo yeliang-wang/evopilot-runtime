@@ -6,9 +6,9 @@
 
 ## 每个版本的规划与验收
 
-每次制定方案或推进演进，都按[工程路线图](../../governance/release/roadmap.json)的顺序执行。先更新沙箱及其获批范围，再在同一套 [v0 验收套件](../../tests/e2e-v0/README.md)中补齐版本契约和用例变更。沙箱自检通过后才能开始产品实现。依次完成本地验证、源码 CI 和针对同一候选包的 S3 验收。正式发布前须取得独立发布决定，并通过与当前工具摘要匹配的真实私有 R12 演练。发布后匿名读回公开制品，执行全新隔离安装并核对双语文档。
+每次制定方案或推进演进，都按[工程路线图](../../governance/release/roadmap.json)的顺序执行。先更新沙箱及其获批范围，再在同一套 [v0 验收套件](../../test/e2e-v0/README.md)中补齐版本契约和用例变更。沙箱自检通过后才能开始产品实现。依次完成本地验证、源码 CI 和针对同一候选包的 S3 验收。正式发布前须取得独立发布决定，并通过与当前工具摘要匹配的真实私有 R12 演练。发布后匿名读回公开制品，执行全新隔离安装并核对双语文档。
 
-`python3 -B tools/release/controller/index.py e2e` 和 `tests/test-common/e2e/bin/e2e` 共用同一个 Python 执行器。`tests/e2e` 保留开发测试，`tests/ci` 保留工程检查。v0.9 仅作历史记录。v0.10.0 各模式的必检项逐级累加。
+`python3 -B tools/release/controller/index.py e2e` 和 `test/test-common/e2e/bin/e2e` 共用同一个 Python 执行器。`test/e2e` 保留开发测试，`test/ci` 保留工程检查。复核旧候选包时，在隔离检出目录中使用其绑定提交的目录结构。详见[测试根目录迁移决策](../architecture/runtime-test-root.md)。v0.9 仅作历史记录。v0.10.0 各模式的必检项逐级累加。
 
 | 模式 | 必检项数 | 范围 |
 | --- | ---: | --- |

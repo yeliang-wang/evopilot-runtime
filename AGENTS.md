@@ -12,12 +12,14 @@ Source, tests and CI provide technical evidence independently of acceptance and 
 
 ## Standing release order
 
+Use `test/` as the only Runtime test root. Follow the [migration ADR](docs/architecture/runtime-test-root.md) for isolated replay of earlier commits.
+
 Apply [the RS1 sequence](governance/release/roadmap.json) to every plan and
 evolution. Update the sandbox and its scope first, then the version contract
-and case changes in the [single v0 suite](tests/e2e-v0/README.md). Pass sandbox
-self-tests before product implementation. Keep `tests/e2e` for development and
-`tests/ci` for engineering checks. Use the same runner via
-`python3 -B tools/release/controller/index.py e2e` or `tests/test-common/e2e/bin/e2e`.
+and case changes in the [single v0 suite](test/e2e-v0/README.md). Pass sandbox
+self-tests before product implementation. Keep `test/e2e` for development and
+`test/ci` for engineering checks. Use the same runner via
+`python3 -B tools/release/controller/index.py e2e` or `test/test-common/e2e/bin/e2e`.
 
 After implementation run local validation, source CI and S3 candidate acceptance
 in order. Obtain a separate release decision and require live private R12

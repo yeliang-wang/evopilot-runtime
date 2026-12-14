@@ -21,7 +21,7 @@ Build removes only generated `dist`, compiles strict TypeScript and sets the CLI
 The release gate's focused tests are local and need no network:
 
 ```sh
-node --test tests/e2e/release-gate.test.mjs
+node --test test/e2e/release-gate.test.mjs
 ```
 
 Installed release tarballs omit development scripts/tests; run these commands in a source checkout. Runtime has no runtime dependencies. Do not move compiler dependencies into runtime dependencies or add a Runtime dependency-lock release asset.
@@ -36,7 +36,7 @@ Use your real Git identity, including your GitHub-provided noreply address when 
 
 ## Documentation consistency
 
-`npm run check` includes `scripts/check-documentation.mjs`. Keep the README, documentation index, current changelog section and default installation examples aligned with `package.json`; retain explicitly historical version records. Run `node --test tests/e2e/documentation.test.mjs` for the gate regression cases. Source documentation updates do not replace existing tags or release archives.
+`npm run check` includes `scripts/check-documentation.mjs`. Keep the README, documentation index, current changelog section and default installation examples aligned with `package.json`; retain explicitly historical version records. Run `node --test test/e2e/documentation.test.mjs` for the gate regression cases. Source documentation updates do not replace existing tags or release archives.
 
 ## Bilingual entry points
 

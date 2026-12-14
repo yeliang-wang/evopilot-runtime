@@ -83,7 +83,7 @@ export async function executeE08(callableContext) {
  async function independent(){
   const plan=read(path.join(run.selection.installedRoot,'installation-plan.json'));
   assert.equal(plan.codex,null);assert.equal(plan.integrationsRef,null,'Use a no-Agent/no-owner standalone service for the primary package journey');
-  for(const p of ['node_modules/typescript','node_modules/@playwright','scripts','tests'])assert(!fs.existsSync(path.join(root,p)),'Development dependency/source runner in installed package: '+p);
+  for(const p of ['node_modules/typescript','node_modules/@playwright','scripts','test','tests'])assert(!fs.existsSync(path.join(root,p)),'Development dependency/source runner in installed package: '+p);
   const before=await run.read('lifecycle.definition.inspect');
   const status=(await run.configurationEntry('cli','runtime.status')).result;assert.equal(status.version,'0.9.0');assert.equal(status.independentLlm,false);
   const base=(await run.configurationEntry('cli','lifecycle.base.inspect')).result;assert(base.fields.length>0);assert.equal(base.projectMutationAllowed,false);

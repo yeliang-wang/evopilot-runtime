@@ -50,7 +50,7 @@ const expected = {
   "scripts": {
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
-    "test": "node --test tests/e2e/*.test.mjs tests/governance.test.mjs"
+    "test": "node --test test/e2e/*.test.mjs test/governance.test.mjs"
   },
   "license": "Apache-2.0",
   "bin": {
@@ -64,10 +64,10 @@ const expected = {
   },
   "dependencies": {}
 };
-Object.assign(expected.scripts, {"roadmap:gate": "node scripts/roadmap.mjs --gate", "roadmap:check": "node scripts/roadmap.mjs --check", "roadmap:release": "node scripts/roadmap.mjs --release", "test:governance": "node --test tests/governance.test.mjs"});
+Object.assign(expected.scripts, {"roadmap:gate": "node scripts/roadmap.mjs --gate", "roadmap:check": "node scripts/roadmap.mjs --check", "roadmap:release": "node scripts/roadmap.mjs --release", "test:governance": "node --test test/governance.test.mjs"});
 Object.assign(expected.scripts, {
   'lint:correction': 'eslint --config eslint.correction.config.mjs src/lifecycle/correction.ts src/lifecycle/correction-contract.ts src/lifecycle/correction-planner.ts src/lifecycle/evidence-qualification.ts --max-warnings 0',
-  'test:correction:properties': 'node --test tests/e2e/lifecycle-correction-properties-v090.test.mjs',
+  'test:correction:properties': 'node --test test/e2e/lifecycle-correction-properties-v090.test.mjs',
   'pilot:correction:graph': 'node scripts/correction-tooling.mjs graph',
   'pilot:correction:mutation': 'node scripts/correction-tooling.mjs mutation',
   'lint:workflows': 'node scripts/correction-tooling.mjs actionlint',
@@ -105,7 +105,7 @@ export async function checkSource() {
   checkDashboard();
   const { loadPublisherBase } = await import('../dist/lifecycle/base.js');
   assert.equal(loadPublisherBase().base.fields.length,84);
-  for (const args of [['--noEmit'], ['--noEmit','--strict','--target','ES2023','--module','NodeNext','tests/types/contracts.ts']]) {
+  for (const args of [['--noEmit'], ['--noEmit','--strict','--target','ES2023','--module','NodeNext','test/types/contracts.ts']]) {
     const checked = spawnSync(process.execPath, [resolve(ROOT, 'node_modules/typescript/bin/tsc'), ...args], {cwd: ROOT, encoding: 'utf8'});
     assert.ifError(checked.error); assert.equal(checked.status, 0, checked.stdout + checked.stderr);
   }

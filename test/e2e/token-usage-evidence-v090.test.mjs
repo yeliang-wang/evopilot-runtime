@@ -136,7 +136,7 @@ test('source, archive and original 664 acceptance cannot be replaced by UT evide
 });
 
 test('usage collector import does not read selection or register an acceptance run',()=>{
- const module=join(repository,'tests/acceptance/v090/usage.test.mjs');
+ const module=join(repository,'test/acceptance/v090/usage.test.mjs');
  const output=execFileSync(process.execPath,['--input-type=module','-e','const m=await import(process.argv[1]); if(typeof m.executeUsageAcceptance!=="function") throw Error("missing callable entry"); process.stdout.write("import-only");',new URL('file://'+module).href],{encoding:'utf8',env:{...process.env,EVOPILOT_V090_USAGE_SELECTION:'/missing/must-not-read.json'},timeout:5000});
  assert.equal(output,'import-only');
 });

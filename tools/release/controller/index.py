@@ -24,7 +24,7 @@ from common import release_lifecycle as lifecycle, run as ci, release_learning a
 from common.release_lifecycle import Waiting, read, require, private_path
 from common.source_tree import file_digest
 from common.store import RunStore, canonical_sha
-sys.path.insert(0, str(ROOT / 'tests/test-common/e2e/runner'))
+sys.path.insert(0, str(ROOT / 'test/test-common/e2e/runner'))
 import acceptance
 from state import ReleaseState
 from verification import verify_candidate, verify_ci, verify_fresh
@@ -34,10 +34,10 @@ STAGES = (('checks', 'S1 本地检查与沙箱自检'), ('rc', 'S2 GitHub 来源
           ('site', 'S3 正式包隔离验收'), ('merge', 'S4 主干预检与独立决定'),
           ('promote', 'S5 原件晋级'), ('verify', 'S6 公开回读与 S7 安装、文档复验'))
 lifecycle.STAGES = STAGES
-CHECKS = tuple(ci.Check(name, 'tests/ci/release-sandbox' +
+CHECKS = tuple(ci.Check(name, 'test/ci/release-sandbox' +
                         ('' if name == 'candidate' else '-' + name) + '.test.py',
                         r'^Ran [1-9][0-9]* tests? in .+\n\nOK$')
-               for name in ('candidate', 'recovery', 'journey', 'controller', 'host', 'version'))
+               for name in ('candidate', 'recovery', 'journey', 'controller', 'host', 'version', 'layout'))
 ci.REPO = ROOT
 ci.CHECKS = CHECKS
 ci.REPORT_SCHEMA = 'runtime-ci-checks/v1'
@@ -71,6 +71,46 @@ def parity(upstream=None):
     return dict(commit=manifest['commit'], files=rows, upstreamCompared=bool(upstream))
 
 
+def validate_layout(root, prior, layout, workflow_before, workflow_after):
+    require(layout['releaseAuthorized'] is False and layout['source'] == 'tests' and
+            layout['destination'] == 'test' and layout['workflow'] == '.github/workflows/ci.yml' and
+            layout['removed'] == ['tests/fixtures/historical-runtime-v020.d.mts'] and
+            layout['added'] == ['test/ci/release-sandbox-layout.test.py'], 'Wrong layout boundary')
+    require(len(prior) == layout['expected'] == 162 and set(layout['removed']) <= prior, 'Prior tree drift')
+    old, new = root / 'tests', root / 'test'
+    require(not old.exists() and not old.is_symlink() and new.is_dir() and new.resolve() == new,
+            'Require one physical test root')
+    expected = {p.replace('tests/', 'test/', 1) for p in prior.difference(layout['removed'])}
+    expected.update(layout['added'])
+    for name in expected:
+        path = root / name
+        require(path.is_file() and path.resolve() == path, 'Missing or linked test: ' + name)
+    require(not (new / 'fixtures/historical-runtime-v020.d.mts').exists(), 'Unused declaration regenerated')
+    entry = b'tests/acceptance/v090/correction.test.mjs'
+    require(workflow_before.count(entry) == layout['workflowPathChanges'] == 4 and
+            workflow_after == workflow_before.replace(entry, b'test/acceptance/v090/correction.test.mjs'),
+            'Only the four LC20 source paths may change')
+    return expected
+
+
+def test_root(target):
+    require(file_digest(GOV / 'test-root.json').hexdigest() == target['layoutDigest'], 'Layout digest mismatch')
+    layout = read(GOV / 'test-root.json')
+    baseline = layout['baseline']
+    require(baseline == '4cb001fd242f7b1668414148618183401ce7be0f', 'Unreviewed test tree')
+    def git(*args):
+        return subprocess.check_output(['git', *args], cwd=ROOT)
+    git('merge-base', '--is-ancestor', baseline, 'HEAD')
+    require(git('rev-parse', baseline + ':tests').decode().strip() == layout['priorTree'], 'Source tree drift')
+    prior = set(git('ls-tree', '-r', '--name-only', baseline, '--', 'tests').decode().splitlines())
+    workflow = '.github/workflows/ci.yml'
+    expected = validate_layout(ROOT, prior, layout, git('show', baseline + ':' + workflow),
+                               (ROOT / workflow).read_bytes())
+    require(expected == {p for p in target['workPackets']['RS1']['paths'] if p.startswith('test/')},
+            'Incomplete test inventory')
+    return prior
+
+
 def gate():
     target = read(GOV / 'target.json')
     packet = target['workPackets']['RS1']
@@ -94,6 +134,8 @@ def gate():
     actual = set()
     for args in (['diff', '--name-only', '--no-renames', baseline], ['ls-files','--others','--exclude-standard']):
         actual.update(subprocess.check_output(['git', *args], cwd=ROOT, text=True).splitlines())
+    # Only exact deletions from the reviewed legacy tree are admitted.
+    actual.difference_update(test_root(target))
     paths = packet['paths']
     require(not actual.difference(paths), 'Files outside the sandbox Target: ' +
             ','.join(sorted(actual.difference(paths))))

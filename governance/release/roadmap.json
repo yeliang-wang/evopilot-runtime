@@ -17,25 +17,26 @@
     "public-readback",
     "isolated-replay",
     "documentation",
-    "version-acceptance"
+    "version-acceptance",
+    "single-test-root"
   ],
   "exclusions": [
     "candidate edits",
     "product gate changes",
     "production release authority",
-    "workflow or permissions changes",
+    "workflow changes except the four exact LC20 test entry paths, and all permission changes",
     "daily cutover",
     "public test repositories",
     "repository policy changes",
     "product publication via rehearsal"
   ],
-  "revision": "RS1-version-acceptance",
+  "revision": "RS1-test-root",
   "qualification": {
     "scope": "sandbox-only",
     "rehearsal": "private-authenticated",
     "productReadback": "public-anonymous-after-publish"
   },
-  "maintenance": "Publish the engineering sources on main, separate private host inputs, preserve the release tag and assets, validate a fresh clone and synchronize documentation. Planning text only for the subsequent milestone.",
+  "maintenance": "One Runtime test/ root. Preserve original source identities, release bytes, product gates and provider boundaries. Require a complete path inventory and revalidate the current tree separately.",
   "sequence": [
     "sandbox-delta",
     "version-contract-and-case-delta",

@@ -1647,7 +1647,7 @@ fallback and narrow layouts. It is separate from all 664 frozen exact-candidate
 acceptance instances and does not certify real owner/CI/Host integration, daily
 installation or release. Run it after build using
 `node node_modules/@playwright/test/cli.js test --config
-tests/browser/dashboard-v090.config.mjs`; optional `EVOPILOT_BROWSER_OUTPUT` keeps
+test/browser/dashboard-v090.config.mjs`; optional `EVOPILOT_BROWSER_OUTPUT` keeps
 screenshots/traces in a private evidence directory.
 
 ## User-requested v0.9 addendum: token usage and Base-stage reports

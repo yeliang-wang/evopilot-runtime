@@ -7,7 +7,7 @@ acceptance. The original catalog contains 64 requirement groups, 22 scenarios an
 664 instances (655 PRE, 9 POST). UT01–UT24 add 23 PRE and one POST; LC01–LC21
 add 20 PRE and one POST. Neither addendum replaces an original scenario. The
 678 PRE / 10 POST usage subtotal is not the final release denominator.
-The E03 collector, `tests/acceptance/v090/e03.test.mjs`, executes the 332
+The E03 collector, `test/acceptance/v090/e03.test.mjs`, executes the 332
 required-field HTTP instances, 48 fixed HTTP/MCP/CLI stage-entry instances and
 32 actual browser graph/YAML stage-entry instances and 16 actual Codex Expert
 stage-entry instances
@@ -288,7 +288,7 @@ service receipt are checked; timeout or a Host interruption is not a pass.
 
 ```sh
 EVOPILOT_V090_ACCEPTANCE_SELECTION=/absolute/private/selection.json \
-  node --test tests/acceptance/v090/e03.test.mjs
+  node --test test/acceptance/v090/e03.test.mjs
 ```
 
 Retain the selection, raw requests/responses, per-case assertions and report.
@@ -300,7 +300,7 @@ explicit isolated lifecycle selection separately permits its test-only execution
 chain and service restart; no collector changes daily Codex configuration or
 authorizes an EvoPilot product release.
 
-`tests/acceptance/v090/e09.test.mjs` collects all six fixed E09 protocol instances.
+`test/acceptance/v090/e09.test.mjs` collects all six fixed E09 protocol instances.
 It sends independent wire requests for both `2025-06-18` and `2025-11-25`, and
 uses the locked official SDK against the selected installed HTTP service. Raw
 traffic is retained without authentication values. The collector checks
@@ -437,7 +437,7 @@ retain their separate strict seven-step read profile.
 
 ## Additive usage collection
 
-`tests/acceptance/v090/usage.test.mjs` uses the selected installed package's
+`test/acceptance/v090/usage.test.mjs` uses the selected installed package's
 helpers, CLI and authenticated HTTP service. It never writes Runtime's database
 directly. Set `EVOPILOT_V090_USAGE_SELECTION` to a private
 `runtime-v090-usage-selection/v1` JSON object with `installedRoot`,
@@ -466,7 +466,7 @@ partial reports list every unexecuted pre-release UT ID and cannot qualify.
 
 ```sh
 EVOPILOT_V090_USAGE_SELECTION=/absolute/private/usage-selection.json \
-  node --test tests/acceptance/v090/usage.test.mjs
+  node --test test/acceptance/v090/usage.test.mjs
 ```
 
 `src/release/usage-evidence.ts` separately inspects all 23 pre-release UT records

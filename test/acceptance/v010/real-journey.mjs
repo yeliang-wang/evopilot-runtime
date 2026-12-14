@@ -377,7 +377,7 @@ async function simulateExpert(files, reportDir, codex, phase) {
 async function main(args) {
   const [phase, input, output, selectedCodex] = args;
   assert(args.length === 4 && ['--pre', '--post'].includes(phase),
-    'Usage: node tests/acceptance/v010/real-journey.mjs --pre CANDIDATE_DIR NEW_PRIVATE_OUTPUT CODEX_BINARY | --post PRIVATE_RELEASE_REVIEW NEW_PRIVATE_OUTPUT CODEX_BINARY');
+    'Usage: node test/acceptance/v010/real-journey.mjs --pre CANDIDATE_DIR NEW_PRIVATE_OUTPUT CODEX_BINARY | --post PRIVATE_RELEASE_REVIEW NEW_PRIVATE_OUTPUT CODEX_BINARY');
   assert(isAbsolute(output) && resolve(output) === output && realpathSync(dirname(output)) === dirname(output),
     'Canonical, new private output path required');
   assert(isAbsolute(selectedCodex), 'Explicit native Codex executable path required');

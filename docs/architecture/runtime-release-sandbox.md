@@ -15,7 +15,7 @@ The tag, installed package and release archives do not include it.
 
 Follow the [engineering sequence](../../governance/release/roadmap.json) for every
 plan and evolution. First update the sandbox and its approved scope. Then add
-the version contract and case changes to the single [v0 suite](../../tests/e2e-v0/README.md).
+the version contract and case changes to the single [v0 suite](../../test/e2e-v0/README.md).
 Pass sandbox self-tests before implementing product changes. Run local validation,
 source CI and S3 acceptance against the exact candidate. Promotion requires an
 independent release decision and a live private R12 rehearsal for the current
@@ -23,8 +23,10 @@ tool digest. After promotion, verify public downloads anonymously, perform a
 fresh isolated installation and check both language editions of the docs.
 
 `python3 -B tools/release/controller/index.py e2e` and
-`tests/test-common/e2e/bin/e2e` use the same Python runner.
-Keep development tests in `tests/e2e` and engineering checks in `tests/ci`.
+`test/test-common/e2e/bin/e2e` use the same Python runner.
+Keep development tests in `test/e2e` and engineering checks in `test/ci`.
+For older candidates, use the layout from the pinned commit in an isolated
+checkout. See the [test root migration ADR](runtime-test-root.md).
 The v0.9 record is historical only. For v0.10.0 the profiles are cumulative.
 
 | Profile | Required checks | Scope |

@@ -8,7 +8,7 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 
 const repo=fs.realpathSync(fileURLToPath(new URL('../',import.meta.url))),sha=bytes=>createHash('sha256').update(bytes).digest('hex');
-const profilePath='tests/fixtures/base-upgrade-v090/qualification-profile.json';
+const profilePath='test/fixtures/base-upgrade-v090/qualification-profile.json';
 const write=(ref,bytes)=>fs.writeFileSync(ref,typeof bytes==='string'||Buffer.isBuffer(bytes)?bytes:JSON.stringify(bytes,null,2)+'\n',{mode:0o600,flag:'wx'});
 function command(executable,args,cwd,logRef){
  const result=spawnSync(executable,args,{cwd,encoding:null,timeout:180000,maxBuffer:67108864,shell:false});

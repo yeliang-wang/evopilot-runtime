@@ -25,7 +25,7 @@ The original installation plan remains immutable. These commands verify installe
 bytes and current identity, do not register a plugin or dispatch business work,
 and do not replace final candidate acceptance.
 
-Import `createRuntimeService` from `@evopilot-next/runtime/service`. Construction and `capabilities()` do not initialize a Workspace. Call `initialize()` explicitly before operations, and `close()` when done. Node 24.14.0 or later is required. Source maintainers run `npm ci --ignore-scripts`, `npm run build`, `npm run check`, then `npm test`. Package exports include strict TypeScript declarations; installed distributions contain compiled code and omit development tests/scripts.
+Import `createRuntimeService` from `@evopilot-next/runtime/service`. Construction and `capabilities()` do not initialize a Workspace. Call `initialize()` explicitly before operations, and `close()` when done. Node 24.14.0 or later is required. Source maintainers run `npm ci --ignore-scripts`, `npm run build`, `npm run check`, then `npm test`. Package exports include strict TypeScript declarations; installed distributions contain compiled code and omit the development directories `test/` and `scripts/`.
 
 ## Workspace and trust
 

@@ -54,6 +54,6 @@ Provider 调用结果不确定时，检查留存的意图并与原 Provider 操�
 在准确候选对应的源码树中运行当前阶段的验收命令。依次传入候选目录或私有发布审阅目录、新建的私有证据输出目录，以及 Codex 可执行文件路径。
 
 ```sh
-node tests/acceptance/v010/real-journey.mjs --pre CANDIDATE_DIR NEW_PRIVATE_OUTPUT CODEX_BINARY
-node tests/acceptance/v010/real-journey.mjs --post PRIVATE_REVIEW NEW_PRIVATE_OUTPUT CODEX_BINARY
+node test/acceptance/v010/real-journey.mjs --pre CANDIDATE_DIR NEW_PRIVATE_OUTPUT CODEX_BINARY
+node test/acceptance/v010/real-journey.mjs --post PRIVATE_REVIEW NEW_PRIVATE_OUTPUT CODEX_BINARY
 ```

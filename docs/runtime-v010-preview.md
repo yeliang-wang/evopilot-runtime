@@ -54,6 +54,6 @@ Exact candidate GitHub CI and bilingual documentation are pre-publication checks
 From the source tree for the exact candidate, run the applicable acceptance command with the candidate or private release review directory, a new private evidence output directory, and the path to the Codex executable.
 
 ```sh
-node tests/acceptance/v010/real-journey.mjs --pre CANDIDATE_DIR NEW_PRIVATE_OUTPUT CODEX_BINARY
-node tests/acceptance/v010/real-journey.mjs --post PRIVATE_REVIEW NEW_PRIVATE_OUTPUT CODEX_BINARY
+node test/acceptance/v010/real-journey.mjs --pre CANDIDATE_DIR NEW_PRIVATE_OUTPUT CODEX_BINARY
+node test/acceptance/v010/real-journey.mjs --post PRIVATE_REVIEW NEW_PRIVATE_OUTPUT CODEX_BINARY
 ```

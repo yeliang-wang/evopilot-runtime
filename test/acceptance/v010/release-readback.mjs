@@ -100,7 +100,7 @@ export async function readBackV010Release(review,{signal=AbortSignal.timeout(120
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href===import.meta.url) {
   try {
     const [reviewPath,destination]=process.argv.slice(2);
-    assert.equal(process.argv.length,4,'Usage: node tests/acceptance/v010/release-readback.mjs PRIVATE_REVIEW NEW_PRIVATE_OUTPUT');
+    assert.equal(process.argv.length,4,'Usage: node test/acceptance/v010/release-readback.mjs PRIVATE_REVIEW NEW_PRIVATE_OUTPUT');
     assert(isAbsolute(reviewPath) && realpathSync(reviewPath)===reviewPath);
     const source=lstatSync(reviewPath);
     assert(source.isFile() && source.nlink===1 && source.uid===process.getuid() && (source.mode&0o077)===0 && source.size<1024*1024);

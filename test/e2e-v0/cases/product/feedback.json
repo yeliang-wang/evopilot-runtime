@@ -1,10 +1,10 @@
 {
   "nodeFiles": [
-    "tests/e2e/runtime-v010-agent.test.mjs",
-    "tests/e2e/runtime-v010-channel.test.mjs",
-    "tests/e2e/runtime-v010-lifecycle-recovery.test.mjs",
-    "tests/e2e/runtime-v010-recovery.test.mjs",
-    "tests/e2e/runtime-v010-review.test.mjs"
+    "test/e2e/runtime-v010-agent.test.mjs",
+    "test/e2e/runtime-v010-channel.test.mjs",
+    "test/e2e/runtime-v010-lifecycle-recovery.test.mjs",
+    "test/e2e/runtime-v010-recovery.test.mjs",
+    "test/e2e/runtime-v010-review.test.mjs"
   ],
   "nodeTests": {
     "CHANNEL-REFERENCE": [
