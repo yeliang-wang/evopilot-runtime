@@ -4,6 +4,8 @@ Start with the [v0.10.0 Preview quickstart](../README.md#quickstart) and [feedba
 
 English | [简体中文](zh-CN/README.md)
 
+Maintainers can use the [release sandbox architecture and operator guide](architecture/runtime-release-sandbox.md) for local checks and recovery boundaries. The sandbox is source-only on `main` and excluded from the published v0.10.0 tag and downloads.
+
 For the published v0.9.0 limited Preview, use the [installation guide](runtime-v090-preview.md) and [HTTP, MCP and CLI reference](runtime-v090-preview-api.md).
 
 For independent Runtime 0.9.0 Preview, use the

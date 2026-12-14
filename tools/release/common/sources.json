@@ -1,0 +1,210 @@
+{
+  "commit": "ca7f8e3be2ae81e24180228a697601cbc52456da",
+  "license": "Apache-2.0",
+  "files": {
+    "lifecycle_heartbeat.py": {
+      "source": "tools/gitlab/lifecycle_heartbeat.py",
+      "sourceSha256": "0729e01670e82669ce2f26e5652d3fd4e86f701c43f21c48fe80119e0c627873",
+      "sha256": "0729e01670e82669ce2f26e5652d3fd4e86f701c43f21c48fe80119e0c627873",
+      "segments": [
+        {
+          "lines": [
+            1,
+            111
+          ],
+          "offset": 0,
+          "length": 4477,
+          "sha256": "0729e01670e82669ce2f26e5652d3fd4e86f701c43f21c48fe80119e0c627873"
+        }
+      ]
+    },
+    "release_learning.py": {
+      "source": "tools/gitlab/release_learning.py",
+      "sourceSha256": "e338165e9f0d53c2c90c61aa99535fc31e49694b45e07d2c1f5064fd4ed6206c",
+      "sha256": "e338165e9f0d53c2c90c61aa99535fc31e49694b45e07d2c1f5064fd4ed6206c",
+      "segments": [
+        {
+          "lines": [
+            1,
+            183
+          ],
+          "offset": 0,
+          "length": 9107,
+          "sha256": "e338165e9f0d53c2c90c61aa99535fc31e49694b45e07d2c1f5064fd4ed6206c"
+        }
+      ]
+    },
+    "store.py": {
+      "source": "test/test-common/e2e/runner/store.py",
+      "sourceSha256": "a7fd1808a85c3de3bfbb2dbcbc6773987bcaec5a4b8199d6b6f98778470c281d",
+      "sha256": "a7fd1808a85c3de3bfbb2dbcbc6773987bcaec5a4b8199d6b6f98778470c281d",
+      "segments": [
+        {
+          "lines": [
+            1,
+            361
+          ],
+          "offset": 0,
+          "length": 14574,
+          "sha256": "a7fd1808a85c3de3bfbb2dbcbc6773987bcaec5a4b8199d6b6f98778470c281d"
+        }
+      ]
+    },
+    "source_tree.py": {
+      "source": "test/test-common/e2e/runner/source_tree.py",
+      "sourceSha256": "8ea72ccf37d871c1a1f196e8fd2a970b679c13f22d096fb51f1e453a31ff6686",
+      "sha256": "8ea72ccf37d871c1a1f196e8fd2a970b679c13f22d096fb51f1e453a31ff6686",
+      "segments": [
+        {
+          "lines": [
+            1,
+            32
+          ],
+          "offset": 0,
+          "length": 1128,
+          "sha256": "8ea72ccf37d871c1a1f196e8fd2a970b679c13f22d096fb51f1e453a31ff6686"
+        }
+      ]
+    },
+    "release_lifecycle.py": {
+      "source": "tools/gitlab/release_lifecycle.py",
+      "sourceSha256": "e66ec18a75801b2cca1b07eb4382c7df219a2d125851cb14619c8ed281a96ed8",
+      "sha256": "2f6523dfff5bf94fd7e7fb427fbcd90f550ea4070731dd1eefac34bc67ff1403",
+      "segments": [
+        {
+          "lines": [
+            4,
+            4
+          ],
+          "offset": 96,
+          "length": 35,
+          "sha256": "5384bfdb2df380b6557cc7a71d16891415bccaa87699406e236f752c6415389f"
+        },
+        {
+          "lines": [
+            11,
+            15
+          ],
+          "offset": 131,
+          "length": 72,
+          "sha256": "202593860463904355747b5175c78995665050222d15a19a0374defc4bd6c177"
+        },
+        {
+          "lines": [
+            17,
+            19
+          ],
+          "offset": 203,
+          "length": 45,
+          "sha256": "5b8dc7a3a5f66acdf3a860a2020796b66e430bfeb10f9d46f615a013c4a144fc"
+        },
+        {
+          "lines": [
+            39,
+            39
+          ],
+          "offset": 454,
+          "length": 52,
+          "sha256": "ff5016859b751039778464ec0889ba5d1901fac3af8dec4291318ef6c1d99052"
+        },
+        {
+          "lines": [
+            63,
+            127
+          ],
+          "offset": 506,
+          "length": 1997,
+          "sha256": "c2600cf20d7d74793e1f2d3762f56f5743e4c0552819f26e604727662896b123"
+        },
+        {
+          "lines": [
+            288,
+            327
+          ],
+          "offset": 2503,
+          "length": 1865,
+          "sha256": "06d500adf1780b10ab1573e6f08c0caa05e84a328026bae4704442ccb8c7d556"
+        },
+        {
+          "lines": [
+            913,
+            946
+          ],
+          "offset": 4368,
+          "length": 1727,
+          "sha256": "9c401ed65c46a65c2bdd67fb900dd083a962cb5edda4066a019722d68daff0e3"
+        },
+        {
+          "lines": [
+            1082,
+            1087
+          ],
+          "offset": 6095,
+          "length": 261,
+          "sha256": "059baca46a2e9dacb6b260d2460c4733533c6da36425d72fbd8b0eae4079c1b3"
+        },
+        {
+          "lines": [
+            1126,
+            1130
+          ],
+          "offset": 6356,
+          "length": 238,
+          "sha256": "62afbfef11e8002f13bed73281b52c870fca62dd52533f367af6a153762ec344"
+        }
+      ]
+    },
+    "run.py": {
+      "source": "test/ci/run.py",
+      "sourceSha256": "0ed765f9176860cb3dbf6a361f2877075c37835b7725a6f9895103b977a0460c",
+      "sha256": "58cdc8f2a02737729b77a5b55285d3189cf6b61733d4469ad0aa5ba7513da60e",
+      "segments": [
+        {
+          "lines": [
+            4,
+            16
+          ],
+          "offset": 92,
+          "length": 207,
+          "sha256": "d007058f801b4c0f0edafd3399df3fe9346ba82ee0e3b457c5747836ba5b5d4a"
+        },
+        {
+          "lines": [
+            26,
+            27
+          ],
+          "offset": 353,
+          "length": 78,
+          "sha256": "2497f89318ad561ec630772913e5ee47061b04055d3fd4c44bc7ef631a0df582"
+        },
+        {
+          "lines": [
+            29,
+            42
+          ],
+          "offset": 431,
+          "length": 217,
+          "sha256": "4dbe5b39abeca7f8f77a497fa709352b9607860bde9db00ef1e4565f1f04f790"
+        },
+        {
+          "lines": [
+            81,
+            125
+          ],
+          "offset": 648,
+          "length": 1674,
+          "sha256": "98f43abbb6c2d3e6b593c08032f9cd9f3675517d4f8c525f56fb0a3c75422944"
+        },
+        {
+          "lines": [
+            146,
+            249
+          ],
+          "offset": 2322,
+          "length": 4288,
+          "sha256": "986dd053eee48c3723fd1606cfda4757cbbedd2d7334ed9538a604ea2c07064d"
+        }
+      ]
+    }
+  }
+}

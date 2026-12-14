@@ -1,0 +1,141 @@
+# RS1 · Runtime release sandbox
+
+English | [简体中文](../zh-CN/runtime-release-sandbox.md)
+
+The [published v0.10.0 Preview](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
+passed 18 pre-publication checks under the simulated Expert scope and two
+post-publication checks, anonymous public readback and a fresh isolated
+installation with simulated Expert acceptance. Signed-in Desktop, real model
+turns and live Slack remain deferred. The [version contract](../../governance/release/versions/0.10.0.json)
+pins source `d5882b8`, the original CI run and six assets. Keep the tag and
+assets immutable. This engineering tool lives only in the `main` source tree.
+The tag, installed package and release archives do not include it.
+
+## Local checks from a full clone
+
+Use a POSIX host, Git, Python 3.9+ with the standard library, and Node 24.14.0 for the native proof checks. Start in a writable directory
+outside any checkout. Keep full history so the gate can verify ancestry.
+Run each step only after the previous step succeeds. The example creates a
+private parent (0700) beside the clone. Supply a new, nonexistent, canonical
+absolute child path for each check run. These checks require no live writes.
+
+```sh
+git clone --branch main https://github.com/yeliang-wang/evopilot-runtime.git
+cd evopilot-runtime
+umask 077
+PRIVATE_PARENT=$(mktemp -d "$(pwd -P)/../runtime-rs1.XXXXXXXX")
+PRIVATE_PARENT=$(cd "$PRIVATE_PARENT" && pwd -P)
+NEW_ABSOLUTE_DIR="$PRIVATE_PARENT/checks"
+python3 -B tools/release/controller/index.py gate
+python3 -B tools/release/controller/index.py parity
+python3 -B tools/release/controller/index.py checks --state-dir "$NEW_ABSOLUTE_DIR"
+```
+
+`gate` checks the [Target](../../governance/release/target.json), file scope
+and digests. `parity` verifies local pins. Add `--upstream "$DATARIG_SOURCE"`
+only for an independent comparison against the pinned Git objects.
+`checks` writes local logs and `result.json` in the new directory. Keep failed
+attempts. Passing these checks grants no live qualification or release authority.
+
+## Reuse boundary
+
+`tools/release/common/sources.json` records Apache-2.0 DataRig
+commit ca7f8e3be2ae81e24180228a697601cbc52456da. Store, source tree,
+heartbeat and recovery rules are complete copies. The orchestration and CI
+files retain exact source ranges. Their provider imports, product checks and
+configuration are deliberately outside the copied ranges. The host supplies
+the stage table, test inventory and identity. The unused GitLab exception
+branch matches no GitHub exceptions. Keep upstream names in copied code.
+Change host behavior under controller, never edit shared logic in place.
+To extract a package, move common as a unit and keep the same host bindings.
+No runtime dependency on a DataRig checkout or access to its workspaces.
+
+## Inspect an existing run
+
+Use the original private state directory and run ID in `STATE` and `RUN_ID`.
+A fresh clone lacks the private records. The checks directory cannot replace them.
+
+```sh
+controller=tools/release/controller/index.py
+python3 -B "$controller" status --state-dir "$STATE" --run-id "$RUN_ID"
+python3 -B "$controller" verify --state-dir "$STATE" --run-id "$RUN_ID"
+```
+
+`status` reads a journal snapshot. A closed delivery describes the recorded
+outcome. It does not replay the installation or check current GitHub state.
+`verify` requires the original tool digest, candidate checkout, private evidence,
+Node 24.14.0 product verifiers and authenticated GitHub CLI reads. It rechecks
+the original CI and protection facts. If the CI artifact expires, verification
+can block even for a closed release. Preserve the receipts. Never rerun
+`release.yml`, rebuild or substitute an artifact under that identity.
+Exit 2 signals a block and 3 a wait for external prerequisites.
+
+## Recovery and authority
+
+For a separately authorized run, `plan` binds the independent clean candidate
+and reviewed evidence via `--candidate` and `--evidence`. `start` also requires
+`--state-dir` and `--run-id`. Use canonical absolute paths outside the tool
+checkout and keep state separate from both inputs. Preserve the frozen plan,
+SQLite journal, initialization marker, lock and logs together. Use `resume`
+with the original state and ID only after reconciling uncertain effects.
+Recover an interrupted JSON mirror from the journal. Never overwrite the
+journal with an older copy or migrate daily data. Tool changes require review.
+
+The [engineering inventory](../../governance/release/acceptance.json) is separate
+from product acceptance. R11 enforces internal controller checks only.
+External writers can bypass them. No branch, tag or environment rules change.
+Live R12 requires independent authorization and an owner-only
+`rehearsal-binding.json` (0600) in `--state-dir` (0700), containing exactly
+`repository`, `repositoryId` and `source`. The canonical JSON SHA-256 must
+match R12 `bindingDigest`. Keep all private values out of source.
+
+`rehearse` writes a unique synthetic release to the pinned private fixture.
+In a separate process under the same account, `reconcile` reads it back with
+authentication, verifies the download and removes only the matching release
+and tag. Confirm asset absence and unchanged main. After download failure,
+`cleanup-rehearsal` can remove verified owned objects without qualification.
+Stop on identity drift. Never delete unknown objects. Simulations cannot
+qualify R12. A rehearsal receipt applies only to its tool digest.
+
+For v0.10 the promotion adapter verifies the six original bytes, reconciles
+tag, draft and uploads, then requires anonymous public readback. The host runs
+the pinned real-journey.mjs --post entry in an independent installation, returns
+original fresh proof and separately observed cleanup facts and reconciles a
+lost result before any retry. Only then may it authorize the reviewed atomic
+main update and verify bilingual docs. Product publication and main authority
+remain separate, even when reviewed together. A public object without a
+corresponding receipt is unmanaged. Preserve the tag on failure and stop
+before daily installation. Roll back the tool to read-only inspection.
+
+## Operator integration
+
+`tools/release/controller/host.py` contains the reusable host adapter. Keep the
+launcher in a private location outside the clone. The following is an integration
+sketch for an independently reviewed run. Local checks do not need a launcher.
+
+```python
+# Import from the reviewed tools/release/controller directory.
+import index as controller
+from host import Binding, FreshInstall, ReleaseHost
+
+pins = Binding(run_id, github_actor_id, reviewed_plan_digest, verified_rehearsal_digest)
+fresh = FreshInstall(new_private_path, node=node_path, codex=codex_path,
+                     observe_cleanup=observe_processes_directories_and_leases)
+host = ReleaseHost(pins, transport, native_ticket=verify_original_decision,
+                   authorize=permit_exact_operation, fresh=fresh)
+result = controller.execute("resume", state_directory, run_id, host=host)
+```
+
+Use canonical absolute `Path` values and a private umask of 077. Bind the
+reviewed plan with `common.store.canonical_sha` and the live rehearsal's
+`journalDigest`. The private verifier receives the binding and review digest
+and returns a current ticket from `verifyV010ReleaseDecision` in
+`scripts/release-gate-v010.mjs`. Revalidate the actual decision each time.
+The permit provider checks the exact scope and operation payload, including
+separate main authority. Supply an authenticated GitHub transport in memory.
+The standard transport expects the reviewed documentation commit to already
+exist on GitHub for atomic ref update. Do not force-push.
+The observer must inspect the isolated process tree, directories and leases
+and return the remaining entries under `processes`, `directories` and `leases`.
+Uncertainty blocks completion. Keep the same attempt directory on recovery.
+Do not copy identities, credentials, tickets or journals into source control.

@@ -8,6 +8,8 @@ Runtime is an independent lifecycle service. It owns project definitions, goals,
 
 [Feedback-loop guide](docs/runtime-v010-preview.md) · [Documentation](docs/README.md) · [Fixed acceptance](governance/acceptance-v010.json)
 
+**Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
+
 For Project Lifecycle CI, the Expert and read-only monitor can pick up the original pipeline after reconnect. Runtime resumes an authorized action that never reached dispatch and checks the original provider when dispatch is uncertain. See [CI recovery and candidate handoff](docs/runtime-v010-preview.md#resume-a-project-lifecycle).
 
 ## From feedback to PR merge

@@ -4,6 +4,8 @@
 
 从 [v0.10.0 Preview 快速开始](../../README_CN.md#快速开始)和[反馈闭环使用指南](runtime-v010-preview.md)进入。[已批准计划（英文）](../runtime-v010-preview-plan.md)记录交付范围，[固定清单](../../governance/acceptance-v010.json)记录验收须观察的结果。
 
+维护者可查阅[发布沙箱架构与操作指南](runtime-release-sandbox.md)，了解本地检查和恢复边界。沙箱仅在 `main` 源码中提供，已发布的 v0.10.0 标签和制品均不含该工具。
+
 ## v0.9.0 Preview 参考
 
 已发布的 v0.9.0 限定 Preview 请参阅[安装指南](runtime-v090-preview.md)与 [HTTP、MCP 和 CLI 参考](runtime-v090-preview-api.md)。

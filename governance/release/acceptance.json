@@ -1,0 +1,69 @@
+{
+  "schema": "runtime-sandbox-acceptance/v1",
+  "required": {
+    "R01": {
+      "scenario": "本地检查失败、漏用例、配置版本错配",
+      "expected": "无远程提交，无假通过",
+      "requiresLive": false
+    },
+    "R02": {
+      "scenario": "两个操作端同启、CI 受理后断线",
+      "expected": "一个候选生产请求，恢复原任务",
+      "requiresLive": false
+    },
+    "R03": {
+      "scenario": "同名换包、伪造清单、错误平台、错误 attempt",
+      "expected": "均拒绝晋级",
+      "requiresLive": false
+    },
+    "R04": {
+      "scenario": "误连日常服务、读取旧缓存、模拟冒充真实",
+      "expected": "无法形成合格证据",
+      "requiresLive": false
+    },
+    "R05": {
+      "scenario": "执行中重启、回执丢失、原证据被改",
+      "expected": "已完成动作不重做，异常证据阻断",
+      "requiresLive": false
+    },
+    "R06": {
+      "scenario": "main 漂移、审批错人、过期、越范围",
+      "expected": "关联写入被拒绝",
+      "requiresLive": false
+    },
+    "R07": {
+      "scenario": "部分上传、重复标签、公开响应超时",
+      "expected": "同一草稿恢复，无覆盖，无重复发布",
+      "requiresLive": false
+    },
+    "R08": {
+      "scenario": "下载内容不符、默认分支旧文档、链接失效",
+      "expected": "不得结案",
+      "requiresLive": false
+    },
+    "R09": {
+      "scenario": "旧版升级、重启、迁移失败和恢复",
+      "expected": "原始数据可恢复，日常环境未改变",
+      "requiresLive": false
+    },
+    "R10": {
+      "scenario": "公开后隔离安装失败、清理残留",
+      "expected": "如实报告部分完成并阻止切换",
+      "requiresLive": false
+    },
+    "R11": {
+      "scenario": "沙箱内部校验待发布对象、授权、主干身份及原始回执",
+      "expected": "拒绝未授权和未受管操作，不要求 GitHub 仓库级保护",
+      "requiresLive": false
+    },
+    "R12": {
+      "scenario": "在指定私有测试仓库完成合成预发布、跨进程恢复、认证下载及清理",
+      "expected": "同一预发布和附件身份，下载摘要一致，无新增残留；产品匿名回读仍由 PUBLIC-READBACK 验收",
+      "requiresLive": true,
+      "download": "authenticated",
+      "bindingDigest": "sha256:ca4551a6986521102fd55ba01c3a9258a4954834f331ba133b03c7a81f1c8de4"
+    }
+  },
+  "allowSkipped": false,
+  "productEvidenceIndependent": true
+}

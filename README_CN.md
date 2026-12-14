@@ -8,6 +8,8 @@ Runtime 是独立生命周期服务，管理项目定义、目标、Target、实
 
 [反馈闭环使用指南](docs/zh-CN/runtime-v010-preview.md) · [中文文档](docs/zh-CN/README.md) · [固定验收清单](governance/acceptance-v010.json)
 
+**v0.10.0 Preview 已发布。** 模拟 Expert 范围内，发布前 18 项、发布后 2 项均已通过。后两项为匿名公开读回和全新隔离安装后的模拟 Expert 验收。[发布沙箱指南](docs/zh-CN/runtime-release-sandbox.md)介绍仅在 `main` 源码中提供的维护工具。v0.10.0 标签与下载制品保持不变，均不包含该工具。
+
 Project Lifecycle 的 CI 中断后，Expert 和只读监控页可以找回原流水线。已获准且尚未派发的操作可以续做，派发结果不确定时先向原平台核对。见 [CI 续做与候选交接](docs/zh-CN/runtime-v010-preview.md#继续项目生命周期)。
 
 ## 从反馈到 PR 合并

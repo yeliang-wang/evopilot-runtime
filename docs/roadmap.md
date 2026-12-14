@@ -180,3 +180,42 @@ and the [versioned machine roadmap](../governance/roadmap-v010.json).
 The approved [Project Lifecycle recovery amendment](architecture/runtime-v010-lifecycle-recovery.md)
 adds restart-safe continuity for admitted CI requests and candidate handoff.
 Its six acceptance cases use a synthetic project and local simulated CI.
+
+## RS1 · Runtime release sandbox
+
+The [independent Python controller](architecture/runtime-release-sandbox.md)
+first served the published v0.10.0 Preview using its original CI candidate.
+The sandbox is source-only on `main`. The v0.10.0 tag and assets remain immutable. The [engineering roadmap](../governance/release/roadmap.json)
+and [Target](../governance/release/target.json) are independent of the product
+Target. Shared orchestration follows the pinned DataRig sources. Product checks,
+hosting, migration and authorization bindings stay outside that code. Each new
+version needs its own reviewed contract. Local rehearsal cannot establish live
+qualification, publication authority, installation authority or completion.
+
+Under RS1-source-closure, R11 enforces internal gates only. R12 exercises an
+existing private repository with synthetic data, authenticated download,
+recovery and cleanup. Product PUBLIC-READBACK remains anonymous and mandatory
+after publication. No repository protection or visibility changes are required.
+
+## v0.11.0 Preview — Autonomous Lifecycle Orchestration
+
+**Planning only (2026-12-14).** Design and implementation are NOT_STARTED. Acceptance is NOT_EVALUATED. This entry leaves the published Runtime v0.10.0 Preview and all existing gates unchanged. It grants no execution, installation or release authority.
+
+**Outcome.** After an authorized Goal enters through Codex Expert, Runtime can coordinate Codex agents through development, independent review, CI, recovery and release preparation even when Desktop disconnects. Stop at a real decision, unresolved outcome or budget limit. Record a retrospective after the run.
+
+| Milestone | Planned outcome |
+| --- | --- |
+| M1 | Role profiles with bounded permissions, tools, model and reasoning capabilities |
+| M2 | Runtime-initiated Codex CLI execution independent of Desktop |
+| M3 | Serial and parallel tasks, independent review and bounded rework |
+| M4 | Isolated local workspaces, conflict checks and safe cleanup |
+| M5 | Versioned project workflows and reusable subflows that preserve mandatory Base gates |
+| M6 | Pause, takeover, handback and selective recovery without duplicate dispatch or stale evidence |
+| M7 | Usage, concurrency and retry budgets with repeated-failure detection |
+| M8 | Run retrospectives and reviewable improvement proposals without automatic policy changes |
+| M9 | Extend only the existing lifecycle editor and read-only live monitor |
+| M10 | Pin published Ontology and Harness assets while preserving independent ownership |
+
+**Proposed acceptance baseline.** Use a dedicated test project. Keep applicable regressions. Plan 50 cases across execution (6), orchestration (6), recovery (7), configuration (5), intervention (5), budgets (5), retrospectives (4), Dashboard (4), asset governance (4) and delivery (4). Require real Codex execution and Desktop disconnection evidence. Label simulated faults separately. Plan 49 checks before separate release approval and one fresh download, installation and verification after publication.
+
+**Deferred.** Other agent vendors, distributed workers, scheduling, a standalone LLM gateway and a new chat workbench remain outside this milestone. No DataRig production runs or sibling upgrades. Detailed design, a scoped Target and execution await a separate request.

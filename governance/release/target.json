@@ -1,0 +1,62 @@
+{
+  "schema": "evopilot-evolution-target/v1",
+  "id": "runtime-sandbox-RS1",
+  "targetVersion": "0.10.0",
+  "sourceBaseline": "d5882b8b9b94a015f624a789bb164f833d59789a",
+  "roadmapDigest": "d0fdf74b9fd9c845187ef17bc58e78b82f7b3359a2973af47afd29aa28a8d141",
+  "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
+  "contractDigest": "76937d6466d3c4f6f3518d1450ad02c580a00d7a1315e208b92cd0cec1bb2844",
+  "workPackets": {
+    "RS1": {
+      "paths": [
+        "docs/roadmap.md",
+        "docs/architecture/runtime-release-sandbox.md",
+        "governance/release/roadmap.json",
+        "governance/release/target.json",
+        "governance/release/acceptance.json",
+        "governance/release/versions/0.10.0.json",
+        "tools/release/controller/index.py",
+        "tools/release/controller/state.py",
+        "tools/release/controller/verification.py",
+        "tools/release/controller/github.py",
+        "tests/ci/release-sandbox.test.py",
+        "tests/ci/release-sandbox-recovery.test.py",
+        "tests/ci/release-sandbox-journey.test.py",
+        "tests/ci/release-sandbox-controller.test.py",
+        "tools/release/common/lifecycle_heartbeat.py",
+        "tools/release/common/release_lifecycle.py",
+        "tools/release/common/release_learning.py",
+        "tools/release/common/store.py",
+        "tools/release/common/source_tree.py",
+        "tools/release/common/run.py",
+        "tools/release/common/NOTICE",
+        "tools/release/common/sources.json",
+        "README.md",
+        "README_CN.md",
+        "docs/README.md",
+        "docs/zh-CN/README.md",
+        "docs/zh-CN/runtime-release-sandbox.md",
+        "tools/release/controller/host.py",
+        "tests/ci/release-sandbox-host.test.py"
+      ],
+      "acceptance": [
+        "R01",
+        "R02",
+        "R03",
+        "R04",
+        "R05",
+        "R06",
+        "R07",
+        "R08",
+        "R09",
+        "R10",
+        "R11",
+        "R12"
+      ]
+    }
+  },
+  "releaseAuthorized": false,
+  "sharedSourceDigest": "3e92f72e4215a61a96a29984cba792cb2f0371becc7c605ac90fb3e7bec2e18d",
+  "previousToolDigest": "sha256:1fa719a40481393063333a28168f33175b7782eb9a80f737fb9bdc21150fb22b",
+  "engineeringBaseline": "a9f00ea1a55134a791e1746ea802739f72693fd8"
+}

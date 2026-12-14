@@ -1,0 +1,77 @@
+{
+  "version": "0.10.0",
+  "repository": "yeliang-wang/evopilot-runtime",
+  "repositoryId": 1416265295,
+  "tag": "v0.10.0",
+  "sourceCommit": "d5882b8b9b94a015f624a789bb164f833d59789a",
+  "reviewDigest": "sha256:4e3eee2f0938f3e57039667bd0ab855b5e3434318c3bc2a6c02bd4ece7273f52",
+  "targetDigest": "f074a077187a967a1f1d8644f88f59e8263d061d37d08eb7071218b6f6d74234",
+  "files": {
+    "SHA256SUMS": {
+      "sha256": "34d0293306cd9c236d9f655332b67a9f7f13f1b322ac214f5d17aad848a03f4e",
+      "bytes": 483
+    },
+    "distribution-manifest.json": {
+      "sha256": "2d1598120d4ec01f407eb598a9960b0afeb7bdf4dc56ef44692cfdaf758667a2",
+      "bytes": 1016521
+    },
+    "evopilot-next-runtime-0.10.0.tgz": {
+      "sha256": "2d868cf6785007aed4aa7d7b372a0f7434a0fbc819ba713d5cb57cc0e39b8f22",
+      "bytes": 2904735
+    },
+    "evopilot-runtime-0.10.0-darwin-arm64.tar.gz": {
+      "sha256": "3a9a26f06c4c616d6b455f8e9075c53f81e9c03213852e56f78a0a268cee3ee2",
+      "bytes": 8157690
+    },
+    "runtime-dependency-lock.json": {
+      "sha256": "4c887130b4044f480f75f96bf5652eaf7e8386507afb625b19ede176761a96b4",
+      "bytes": 208784
+    },
+    "source-revision.txt": {
+      "sha256": "0abc5b90ada3c3958fdb9ce8f820dc1d31ee8c44e6b81644553d8e8d7be34d41",
+      "bytes": 41
+    }
+  },
+  "notesSha256": "9e09dfde501fbd83a99b72d81bfe854723f4ab3516da5f52c2d9c8cc5486f17d",
+  "mainBefore": "2e69d60b46c8ecaf6cdddf0218cef60ce705a235",
+  "mainAfter": "a9f00ea1a55134a791e1746ea802739f72693fd8",
+  "runId": 46661485508,
+  "artifactId": 15497420625,
+  "artifactSha256": "8c36b78e36c30d691e2a8c4495fc096c72ae35290b4e9f0c7de1fbc89592c009",
+  "conclusion": "success",
+  "pre": [
+    "EXPERT-SIMULATED",
+    "DASH-01",
+    "CHANNEL-REFERENCE",
+    "NEEDS-INFO",
+    "AGENT-ACTUAL",
+    "VERIFY-REPAIR",
+    "TIMED-MERGE",
+    "VETO-RACE",
+    "UNKNOWN-RECOVERY",
+    "LOOP-INTEGRATED",
+    "DASH-02",
+    "LIFECYCLE-RECONNECT",
+    "LIFECYCLE-UNKNOWN-OUTCOME",
+    "LIFECYCLE-APPROVED-RETRY",
+    "LIFECYCLE-RECOVERY-GUARDS",
+    "LIFECYCLE-CANDIDATE-HANDOFF",
+    "LIFECYCLE-SQLITE-UPGRADE",
+    "DOCS-CI"
+  ],
+  "post": [
+    "PUBLIC-READBACK",
+    "FRESH-SIMULATED"
+  ],
+  "deferred": [
+    "EXPERT-REAL",
+    "CHANNEL-REAL",
+    "FRESH-REPLAY"
+  ],
+  "workflow": ".github/workflows/ci.yml",
+  "attempt": 1,
+  "branch": "codex/runtime-v010-preview",
+  "platform": "darwin-arm64",
+  "entryMode": "SIMULATED_EXPERT",
+  "mainSyncOrder": "after-fresh-install"
+}

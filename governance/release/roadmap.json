@@ -1,0 +1,38 @@
+{
+  "schema": "runtime-release-engineering/v1",
+  "owner": "runtime",
+  "milestone": "RS1",
+  "firstUse": "0.10.0",
+  "language": "Python",
+  "approvalBasis": "R2 section 8 with subsequent user amendments to Python and unmodified shared DataRig code; approved private rehearsal and sandbox-only publishing controls",
+  "reviewSha256": "6afe8e977d4ae051e64902439ef7c58a5ad74b38b4c821608d4c1fe610a91388",
+  "upstream": "ca7f8e3be2ae81e24180228a697601cbc52456da",
+  "scope": [
+    "controller",
+    "candidate-intake",
+    "ci",
+    "qualification",
+    "reconcile",
+    "promotion",
+    "public-readback",
+    "isolated-replay",
+    "documentation"
+  ],
+  "exclusions": [
+    "candidate edits",
+    "product gate changes",
+    "production release authority",
+    "workflow or permissions changes",
+    "daily cutover",
+    "public test repositories",
+    "repository policy changes",
+    "product publication via rehearsal"
+  ],
+  "revision": "RS1-source-closure",
+  "qualification": {
+    "scope": "sandbox-only",
+    "rehearsal": "private-authenticated",
+    "productReadback": "public-anonymous-after-publish"
+  },
+  "maintenance": "Publish the engineering sources on main, separate private host inputs, preserve the release tag and assets, validate a fresh clone and synchronize documentation. Planning text only for the subsequent milestone."
+}
