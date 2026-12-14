@@ -205,6 +205,103 @@
           "sha256": "986dd053eee48c3723fd1606cfda4757cbbedd2d7334ed9538a604ea2c07064d"
         }
       ]
+    },
+    "sandbox.py": {
+      "source": "test/test-common/e2e/runner/sandbox.py",
+      "sourceSha256": "928ebcb21799d6fcbf3bf718d7e0f1b3108ffd888a6f1308e5c55871e349f98d",
+      "sha256": "3aaa76f271e048fed45b167e9c048c1b1b1009f5d550e28055eb7fb259e090ba",
+      "segments": [
+        {
+          "lines": [
+            6,
+            6
+          ],
+          "offset": 0,
+          "length": 35,
+          "sha256": "5384bfdb2df380b6557cc7a71d16891415bccaa87699406e236f752c6415389f"
+        },
+        {
+          "lines": [
+            9,
+            10
+          ],
+          "offset": 36,
+          "length": 49,
+          "sha256": "d748eca43b50341442461f7287baa9e1add52455250b83f3db3d19c8096f65e8"
+        },
+        {
+          "lines": [
+            12,
+            12
+          ],
+          "offset": 86,
+          "length": 12,
+          "sha256": "261a9112a2918e2aba03e19a2f221a027ab4b6f9e946a6c39814f54e18e07dfc"
+        },
+        {
+          "lines": [
+            14,
+            15
+          ],
+          "offset": 99,
+          "length": 50,
+          "sha256": "aa7cc339478e9eba3dc6a430d89bcd60b1a246e53a2f659c78d5fee8ec3bdbc6"
+        },
+        {
+          "lines": [
+            21,
+            21
+          ],
+          "offset": 150,
+          "length": 38,
+          "sha256": "ee9f214992e03cd6f72bba7296309fdc6b03a26b4073bc399bfe7691bd68c266"
+        },
+        {
+          "lines": [
+            29,
+            30
+          ],
+          "offset": 189,
+          "length": 140,
+          "sha256": "5ef87e9e8a6f0aaa0a0048c3badecd297d7c06fcc9b6a4e67bc07e476644c392"
+        },
+        {
+          "lines": [
+            71,
+            72
+          ],
+          "offset": 330,
+          "length": 104,
+          "sha256": "9c3cfa8d1922a66fa5d7d2895ef50f6aac6c4abb51919d4ad3ee46887e32d029"
+        },
+        {
+          "lines": [
+            83,
+            108
+          ],
+          "offset": 435,
+          "length": 798,
+          "sha256": "61f6144969046d55544ff3ba019f5634426db2322337688cfcb6fb2ab20acb74"
+        },
+        {
+          "lines": [
+            129,
+            151
+          ],
+          "offset": 1234,
+          "length": 1128,
+          "sha256": "ca6d2990da27405d00e3fb54be927e4dd10c17e33b178b534bd1fbb76569e2e9"
+        },
+        {
+          "lines": [
+            392,
+            469
+          ],
+          "offset": 2363,
+          "length": 4114,
+          "sha256": "f31a422f7ea90c4f93ca45cfc3024e8ccebb1d4aaddf959cbc48eb582394b12d"
+        }
+      ]
     }
   }
 }

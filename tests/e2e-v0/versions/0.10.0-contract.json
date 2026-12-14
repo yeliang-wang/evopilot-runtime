@@ -1,0 +1,84 @@
+{
+  "version": "0.10.0",
+  "sourceCommit": "d5882b8b9b94a015f624a789bb164f833d59789a",
+  "pre": [
+    "EXPERT-SIMULATED",
+    "DASH-01",
+    "CHANNEL-REFERENCE",
+    "NEEDS-INFO",
+    "AGENT-ACTUAL",
+    "VERIFY-REPAIR",
+    "TIMED-MERGE",
+    "VETO-RACE",
+    "UNKNOWN-RECOVERY",
+    "LOOP-INTEGRATED",
+    "DASH-02",
+    "LIFECYCLE-RECONNECT",
+    "LIFECYCLE-UNKNOWN-OUTCOME",
+    "LIFECYCLE-APPROVED-RETRY",
+    "LIFECYCLE-RECOVERY-GUARDS",
+    "LIFECYCLE-CANDIDATE-HANDOFF",
+    "LIFECYCLE-SQLITE-UPGRADE",
+    "DOCS-CI"
+  ],
+  "post": [
+    "PUBLIC-READBACK",
+    "FRESH-SIMULATED"
+  ],
+  "deferred": [
+    "EXPERT-REAL",
+    "CHANNEL-REAL",
+    "FRESH-REPLAY"
+  ],
+  "previous": "0.9.0",
+  "carry": {
+    "LP03": [
+      "DASH-01"
+    ],
+    "LP07": [
+      "PUBLIC-READBACK"
+    ],
+    "LP08": [
+      "FRESH-SIMULATED"
+    ]
+  },
+  "change": {
+    "LP01": [
+      "DOCS-CI"
+    ],
+    "LP02": [
+      "EXPERT-SIMULATED"
+    ],
+    "LP04": [
+      "DASH-02"
+    ],
+    "LP06": [
+      "EXPERT-SIMULATED",
+      "DOCS-CI"
+    ]
+  },
+  "retire": {
+    "LP05": "Limited Preview prohibition matrix only"
+  },
+  "add": [
+    "CHANNEL-REFERENCE",
+    "NEEDS-INFO",
+    "AGENT-ACTUAL",
+    "VERIFY-REPAIR",
+    "TIMED-MERGE",
+    "VETO-RACE",
+    "UNKNOWN-RECOVERY",
+    "LOOP-INTEGRATED",
+    "LIFECYCLE-RECONNECT",
+    "LIFECYCLE-UNKNOWN-OUTCOME",
+    "LIFECYCLE-APPROVED-RETRY",
+    "LIFECYCLE-RECOVERY-GUARDS",
+    "LIFECYCLE-CANDIDATE-HANDOFF",
+    "LIFECYCLE-SQLITE-UPGRADE"
+  ],
+  "inputs": {
+    "governance/acceptance-v010.json": "5452279aa78d978c9ae069cdaca8e47ecff0e97f5c9e3a2c271643aeb8bfa50e",
+    "tests/e2e-v0/cases/product/feedback.json": "1bcc040c7ff9c805204b9812eeb910e6ed51a8242cb7b967d7cd3fd6da13ff07",
+    "tests/e2e-v0/profiles/acceptance.json": "ed831677bb90dff270f3de9651b80e473dab64c42861f47c356d80434fe26406"
+  }
+}

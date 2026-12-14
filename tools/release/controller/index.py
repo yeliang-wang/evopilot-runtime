@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import sqlite3
 import secrets
@@ -23,6 +24,8 @@ from common import release_lifecycle as lifecycle, run as ci, release_learning a
 from common.release_lifecycle import Waiting, read, require, private_path
 from common.source_tree import file_digest
 from common.store import RunStore, canonical_sha
+sys.path.insert(0, str(ROOT / 'tests/test-common/e2e/runner'))
+import acceptance
 from state import ReleaseState
 from verification import verify_candidate, verify_ci, verify_fresh
 from github import Promotion, Preview, GitHub, PrivateRehearsal, fixture
@@ -34,7 +37,7 @@ lifecycle.STAGES = STAGES
 CHECKS = tuple(ci.Check(name, 'tests/ci/release-sandbox' +
                         ('' if name == 'candidate' else '-' + name) + '.test.py',
                         r'^Ran [1-9][0-9]* tests? in .+\n\nOK$')
-               for name in ('candidate', 'recovery', 'journey', 'controller', 'host'))
+               for name in ('candidate', 'recovery', 'journey', 'controller', 'host', 'version'))
 ci.REPO = ROOT
 ci.CHECKS = CHECKS
 ci.REPORT_SCHEMA = 'runtime-ci-checks/v1'
@@ -79,6 +82,7 @@ def gate():
     require(c['sourceCommit'] == target['sourceBaseline'] and
             c['version'] == target['targetVersion'] and c['workflow'] == '.github/workflows/ci.yml',
             'Wrong candidate or workflow')
+    acceptance.registry(c, target, read(GOV / 'roadmap.json'))
     inventory = read(GOV / 'acceptance.json')['required']
     require(list(inventory) == packet['acceptance'] == ['R%02d' % n for n in range(1, 13)]
             and inventory['R12']['requiresLive'] is True
@@ -303,9 +307,33 @@ class RuntimeLifecycle(lifecycle.Lifecycle):
         heartbeat.set_activity('核对原候选', pipeline_id=self.c['runId'])
         return observe_ci(self.c)
 
+    def acceptance_root(self):
+        return self.directory / 'acceptance' / str(self.state.get('siteAttempt', 1))
+
+    def acceptance_binding(self):
+        return canonical_sha(dict(releasePlan=canonical_sha(self.plan), runId=self.run_id,
+                                  attempt=self.state['siteNonce'], sourceCI=self.state['stages']['rc']))
+
+    def retry_site(self):
+        require(self.state.get('activeStage') == 'site' and self.state['state'] == 'BLOCKED'
+                and 'site' not in self.state['stages'], 'No blocked S3 attempt')
+        failed = acceptance.candidate(self.acceptance_root(), self.run_id, self.c, self.plan['toolDigest'],
+                                      github_get, self.evidence, True, binding=self.acceptance_binding(), retry=True)
+        self.state.setdefault('failedSiteReceipts', []).append(failed)
+        self.state.update(siteAttempt=self.state.get('siteAttempt', 1) + 1, state='READY')
+        self.state.pop('siteNonce')
+        self.state.pop('detail', None)
+        self.save()
+
     def site(self, heartbeat):
         data = verify_candidate(self.c, self.repo, self.evidence)
-        return dict(sourceTests=data['sourceTests'], reviewDigest=data['review']['reviewDigest'],
+        if heartbeat is not None and 'siteNonce' not in self.state:
+            require(self.state['stages']['rc']['state'] == 'COMPLETE', 'Incomplete S2')
+            self.state['siteNonce'] = secrets.token_hex(32)
+            self.save()
+        binding = acceptance.candidate(self.acceptance_root(), self.run_id, self.c, self.plan['toolDigest'],
+                                       github_get, self.evidence, heartbeat is None, binding=self.acceptance_binding())
+        return dict(versionAcceptance=binding, sourceTests=data['sourceTests'], reviewDigest=data['review']['reviewDigest'],
                     pre=self.c['pre'], deferred=self.c['deferred'], mode=self.c['entryMode'])
 
     def preflight(self):
@@ -405,14 +433,17 @@ def execute(operation, directory, run_id, plan=None, host=None):
         new = record.frozen() is None
         if operation == 'start':
             require(plan is not None, 'Missing plan')
+            if new:
+                # Create S0 first. A crash before plan.json can resume with the
+                # same start request. Never recreate a missing active journal.
+                with closing(ReleaseState(str(directory))) as initial:
+                    initial.begin(run_id, plan)
+                    require(initial.status(run_id)['eventCount'] == 1, 'Lost active plan')
             record.initialize(plan)
         frozen = record.frozen()
         require(frozen is not None, 'No frozen plan')
         with closing(ReleaseState(str(directory), read_only=readonly)) as journal:
-            if new:
-                journal.begin(run_id, frozen)
-            else:
-                journal.check(run_id, frozen)
+            journal.check(run_id, frozen)
             status = journal.status(run_id)
             if operation == 'status':
                 if (status['latestState'] or {}).get('state') == 'PUBLISHED':
@@ -424,10 +455,20 @@ def execute(operation, directory, run_id, plan=None, host=None):
             c = frozen['contract']
             if operation == 'verify':
                 data = verify_candidate(c, product, evidence)
+                last = status['latestState'] or {}
+                stage = last.get('stages', {}).get('site', {})
+                acceptance_status = 'NOT_EVALUATED'
+                if stage.get('state') == 'COMPLETE':
+                    verifier = RuntimeLifecycle(frozen, record, journal, directory)
+                    verifier.state = last
+                    require(verifier.site(None) == {k: v for k, v in stage.items() if k != 'state'},
+                            'S3 receipt changed')
+                    acceptance_status = 'PASS'
                 return dict(reviewDigest=data['review']['reviewDigest'], ci=observe_ci(c),
+                            versionAcceptance=acceptance_status,
                             protections=protections(c), sourceTests=data['sourceTests'],
                             pre=len(data['report']['cases']), releaseAuthorized=False)
-            require(operation in ('start','resume'), 'Unknown lifecycle action')
+            require(operation in ('start','resume','retry-site'), 'Unknown lifecycle action')
             require(not directory.is_relative_to(product) and not directory.is_relative_to(evidence),
                     'Run database and inputs must be separate')
             if operation=='start' and not new:
@@ -439,6 +480,9 @@ def execute(operation, directory, run_id, plan=None, host=None):
                 require(last is not None, 'Unbound run-state mirror')
                 record.save_state(last)
             flow = RuntimeLifecycle(frozen, record, journal, directory, host)
+            if operation == 'retry-site':
+                flow.retry_site()
+                return dict(runId=run_id, state='READY', siteAttempt=flow.state['siteAttempt'])
             if flow.state['state'] != 'PUBLISHED':
                 flow.run_stages()
             result = flow.state.copy()
@@ -451,8 +495,11 @@ def execute(operation, directory, run_id, plan=None, host=None):
 
 
 def main():
+    if sys.argv[1:2] == ['e2e']:
+        os.umask(0o077)
+        return acceptance.cli(sys.argv[2:], *gate(), github_get)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('gate','plan','start','resume','status','verify','checks','parity','rehearse','reconcile','cleanup-rehearsal'))
+    parser.add_argument('operation', choices=('gate','plan','start','resume','retry-site','readiness','status','verify','checks','parity','rehearse','reconcile','cleanup-rehearsal'))
     parser.add_argument('--candidate', type=Path)
     parser.add_argument('--evidence', type=Path)
     parser.add_argument('--upstream', type=Path)
@@ -475,6 +522,15 @@ def main():
     require(not directory.is_relative_to(ROOT), 'Private root required')
     if args.operation in ('rehearse','reconcile','cleanup-rehearsal'):
         return rehearsal(directory,args.operation,gate()[1])
+    if args.operation == 'readiness':
+        report = read(directory / 'result.json')
+        binding = identity()
+        require(report['status'] == 'PASS' and ci.read_current_receipt(directory, report['runId'], binding) == report,
+                'Missing or stale sandbox self-tests')
+        for check in CHECKS:
+            require(re.search(check.assertion, (directory / (check.id + '.log')).read_text(), re.MULTILINE),
+                    'Missing self-test assertions')
+        return dict(state='READY', scope='sandbox-only', releaseAuthorized=False, **binding)
     if args.operation == 'checks':
         return checks(directory)
     require(args.run_id, 'Specify --run-id')

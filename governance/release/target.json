@@ -3,7 +3,7 @@
   "id": "runtime-sandbox-RS1",
   "targetVersion": "0.10.0",
   "sourceBaseline": "d5882b8b9b94a015f624a789bb164f833d59789a",
-  "roadmapDigest": "d0fdf74b9fd9c845187ef17bc58e78b82f7b3359a2973af47afd29aa28a8d141",
+  "roadmapDigest": "61383e41fa3e6c221cd02febcd560623354cce53879b7079e1dbf9c7237c0240",
   "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
   "contractDigest": "76937d6466d3c4f6f3518d1450ad02c580a00d7a1315e208b92cd0cec1bb2844",
   "workPackets": {
@@ -37,7 +37,21 @@
         "docs/zh-CN/README.md",
         "docs/zh-CN/runtime-release-sandbox.md",
         "tools/release/controller/host.py",
-        "tests/ci/release-sandbox-host.test.py"
+        "tests/ci/release-sandbox-host.test.py",
+        "AGENTS.md",
+        "tools/release/common/sandbox.py",
+        "tests/ci/release-sandbox-version.test.py",
+        "tests/test-common/e2e/bin/e2e",
+        "tests/test-common/e2e/runner/acceptance.py",
+        "tests/e2e-v0/README.md",
+        "tests/e2e-v0/cases/product/feedback.json",
+        "tests/e2e-v0/fixtures/dashboard.mjs",
+        "tests/e2e-v0/profiles/acceptance.json",
+        "tests/e2e-v0/product.py",
+        "tests/e2e-v0/versions/0.9.0.json",
+        "tests/e2e-v0/versions/0.9.0-contract.json",
+        "tests/e2e-v0/versions/0.10.0.json",
+        "tests/e2e-v0/versions/0.10.0-contract.json"
       ],
       "acceptance": [
         "R01",
@@ -56,7 +70,11 @@
     }
   },
   "releaseAuthorized": false,
-  "sharedSourceDigest": "3e92f72e4215a61a96a29984cba792cb2f0371becc7c605ac90fb3e7bec2e18d",
-  "previousToolDigest": "sha256:1fa719a40481393063333a28168f33175b7782eb9a80f737fb9bdc21150fb22b",
-  "engineeringBaseline": "a9f00ea1a55134a791e1746ea802739f72693fd8"
+  "sharedSourceDigest": "f86e7f13ef6dea8a1b9a531bcec38f503f3a72dfef30ae8dcd71effe54fa3095",
+  "previousToolDigest": "sha256:39dc47985cc1d6722e7c2b92bc8252a3cca65a4b75cee1e58538657af75f2903",
+  "engineeringBaseline": "a9f00ea1a55134a791e1746ea802739f72693fd8",
+  "versionRegistry": {
+    "0.9.0": "041003012b89795018be051503c0bae8a7e3d835924b823ab0f8d7c136f4c0ed",
+    "0.10.0": "26c2bdc4e6501834f7784874ee4f4fb3b7f434410265191bad095dbbe21eb297"
+  }
 }

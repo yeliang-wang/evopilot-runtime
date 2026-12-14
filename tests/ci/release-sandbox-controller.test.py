@@ -20,8 +20,8 @@ class ControllerTest(unittest.TestCase):
 
     def test_R01_shared_code_and_target(self):
         parity = rs.parity()
-        self.assertEqual(len(parity['files']), 6)
-        self.assertEqual(sum(parity['files'].values()), 18)
+        self.assertEqual(len(parity['files']), 7)
+        self.assertEqual(sum(parity['files'].values()), 28)
         self.assertTrue(rs.gate()[1].startswith('sha256:'))
 
     def test_R02_watch_only(self):

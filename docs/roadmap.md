@@ -192,6 +192,19 @@ hosting, migration and authorization bindings stay outside that code. Each new
 version needs its own reviewed contract. Local rehearsal cannot establish live
 qualification, publication authority, installation authority or completion.
 
+For every plan and evolution, follow the engineering roadmap's `sequence`.
+Update the sandbox and scope first. Add the version contract and case changes
+to the [single v0 suite](../tests/e2e-v0/README.md), then pass sandbox self-tests
+before product implementation. Follow local validation with source CI and S3
+candidate acceptance. Require an independent decision and live private R12
+qualification for the current tool before promotion. Complete anonymous public
+readback, fresh isolated installation and bilingual documentation checks.
+
+For v0.10.0, offline checks cover 16 cases. S3 requires 18. The read-only
+published recheck covers 20. Signed-in Desktop, real model turns and live
+Slack stay deferred. The v0.9 suite record is historical only. This engineering
+work grants no new product or publication authority.
+
 Under RS1-source-closure, R11 enforces internal gates only. R12 exercises an
 existing private repository with synthetic data, authenticated download,
 recovery and cleanup. Product PUBLIC-READBACK remains anonymous and mandatory

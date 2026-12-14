@@ -11,6 +11,31 @@ pins source `d5882b8`, the original CI run and six assets. Keep the tag and
 assets immutable. This engineering tool lives only in the `main` source tree.
 The tag, installed package and release archives do not include it.
 
+## Plan and verify each version
+
+Follow the [engineering sequence](../../governance/release/roadmap.json) for every
+plan and evolution. First update the sandbox and its approved scope. Then add
+the version contract and case changes to the single [v0 suite](../../tests/e2e-v0/README.md).
+Pass sandbox self-tests before implementing product changes. Run local validation,
+source CI and S3 acceptance against the exact candidate. Promotion requires an
+independent release decision and a live private R12 rehearsal for the current
+tool digest. After promotion, verify public downloads anonymously, perform a
+fresh isolated installation and check both language editions of the docs.
+
+`python3 -B tools/release/controller/index.py e2e` and
+`tests/test-common/e2e/bin/e2e` use the same Python runner.
+Keep development tests in `tests/e2e` and engineering checks in `tests/ci`.
+The v0.9 record is historical only. For v0.10.0 the profiles are cumulative.
+
+| Profile | Required checks | Scope |
+| --- | ---: | --- |
+| `offline` | 16 | 14 regressions and two Dashboard cases |
+| `candidate` | 18 | S3 requires all 16 plus simulated Expert and documentation/CI checks |
+| `published` | 20 | Read-only recheck including public readback and fresh isolated installation |
+
+The three deferred journeys stay outside these totals. Rechecking an existing
+release grants no new authority to publish, update main or change a daily installation.
+
 ## Local checks from a full clone
 
 Use a POSIX host, Git, Python 3.9+ with the standard library, and Node 24.14.0 for the native proof checks. Start in a writable directory
@@ -29,7 +54,10 @@ NEW_ABSOLUTE_DIR="$PRIVATE_PARENT/checks"
 python3 -B tools/release/controller/index.py gate
 python3 -B tools/release/controller/index.py parity
 python3 -B tools/release/controller/index.py checks --state-dir "$NEW_ABSOLUTE_DIR"
+python3 -B tools/release/controller/index.py readiness --state-dir "$NEW_ABSOLUTE_DIR"
 ```
+
+Use `readiness` with the same checks directory before implementation. It checks the current tool digest and log evidence. A release run binds its own S3 attempt after S2. Standalone reports cannot replace that receipt. Only a confirmed read-only regression or documentation command failure allows `retry-site` with the original state directory and run ID. That operation records a new attempt without running it. Use `resume` to continue. Stop on uncertain outcomes or unverified cleanup.
 
 `gate` checks the [Target](../../governance/release/target.json), file scope
 and digests. `parity` verifies local pins. Add `--upstream "$DATARIG_SOURCE"`

@@ -1,0 +1,67 @@
+{
+  "nodeFiles": [
+    "tests/e2e/runtime-v010-agent.test.mjs",
+    "tests/e2e/runtime-v010-channel.test.mjs",
+    "tests/e2e/runtime-v010-lifecycle-recovery.test.mjs",
+    "tests/e2e/runtime-v010-recovery.test.mjs",
+    "tests/e2e/runtime-v010-review.test.mjs"
+  ],
+  "nodeTests": {
+    "CHANNEL-REFERENCE": [
+      "signed reference callbacks retain feedback and veto through actual loopback HTTP",
+      "signed outbound reference delivery recovers the original message across both peer restarts",
+      "every scope component contributes to identity and must match the configured route",
+      "Slack Socket Mode posts protected app credentials and ACKs only after durable admission; reconnect redelivery keeps its identity"
+    ],
+    "NEEDS-INFO": [
+      "needs-info resumes the same Linear issue only from the original case supplement"
+    ],
+    "AGENT-ACTUAL": [
+      "Runtime owns the original Cursor reservation across restart and admits repair only on its existing PR",
+      "the registered feedback worker repairs the original PR and closes the original issue and thread"
+    ],
+    "VERIFY-REPAIR": [
+      "the registered feedback worker repairs the original PR and closes the original issue and thread",
+      "independent verifier reads the exact protected PR head even while CI has not passed"
+    ],
+    "TIMED-MERGE": [
+      "window lasts sixty full minutes and a retained claim requires reconciliation",
+      "the registered feedback worker repairs the original PR and closes the original issue and thread",
+      "Runtime commits the merge claim, retains the original GitHub operation and reads it back after restart"
+    ],
+    "VETO-RACE": [
+      "an authenticated veto recorded before cutoff blocks the original candidate",
+      "changed candidate, uncertain coverage, invalid authority or failed GitHub guards block merging",
+      "veto and merge share durable state; stale notification, duplicate delivery and restart are safe",
+      "GitHub changed refs, unrelated repositories and insufficient protection prevent a mutation",
+      "GitHub denial, already-merged state and competing request do not prove the original operation"
+    ],
+    "UNKNOWN-RECOVERY": [
+      "the feedback worker recovers the retained Linear issue after SQLite restart without redispatch",
+      "retains the original Cursor launch across a lost response and a new adapter instance",
+      "Runtime commits the merge claim, retains the original GitHub operation and reads it back after restart",
+      "GitHub lost response, expired receipt, another merger and changed rebase contents remain unresolved"
+    ],
+    "LOOP-INTEGRATED": [
+      "the registered feedback worker repairs the original PR and closes the original issue and thread"
+    ],
+    "LIFECYCLE-RECONNECT": [
+      "LIFECYCLE-RECONNECT preserves the original pipeline after fresh MCP connection and Runtime death"
+    ],
+    "LIFECYCLE-UNKNOWN-OUTCOME": [
+      "LIFECYCLE-UNKNOWN-OUTCOME requires exactly one original CI match after response loss"
+    ],
+    "LIFECYCLE-APPROVED-RETRY": [
+      "LIFECYCLE-APPROVED-RETRY recovers a committed retry once and retains both original attempts"
+    ],
+    "LIFECYCLE-RECOVERY-GUARDS": [
+      "LIFECYCLE-RECOVERY-GUARDS block revoked, expired or changed queued requests"
+    ],
+    "LIFECYCLE-CANDIDATE-HANDOFF": [
+      "LIFECYCLE-CANDIDATE-HANDOFF verifies exact artifact and stays at the verification gate"
+    ],
+    "LIFECYCLE-SQLITE-UPGRADE": [
+      "LIFECYCLE-SQLITE-UPGRADE reads old inquiries and restores the stopped snapshot without dispatch"
+    ]
+  }
+}

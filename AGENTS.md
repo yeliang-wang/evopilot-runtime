@@ -10,6 +10,26 @@ Runtime owns state, execution claims, decisions, receipts and audit. The standal
 
 Source, tests and CI provide technical evidence independently of acceptance and release authority. Publication follows the current explicit user authorization and requires exact source-CI/digest binding, accepted artifacts and the actual decision reference. Repository instructions do not grant remote-operation or daily-installation authority. See [the roadmap](docs/roadmap.md).
 
+## Standing release order
+
+Apply [the RS1 sequence](governance/release/roadmap.json) to every plan and
+evolution. Update the sandbox and its scope first, then the version contract
+and case changes in the [single v0 suite](tests/e2e-v0/README.md). Pass sandbox
+self-tests before product implementation. Keep `tests/e2e` for development and
+`tests/ci` for engineering checks. Use the same runner via
+`python3 -B tools/release/controller/index.py e2e` or `tests/test-common/e2e/bin/e2e`.
+
+After implementation run local validation, source CI and S3 candidate acceptance
+in order. Obtain a separate release decision and require live private R12
+qualification bound to the current tool digest before any promotion. Follow
+promotion with anonymous public readback, fresh isolated installation and
+bilingual documentation verification. See the [sandbox guide](docs/architecture/runtime-release-sandbox.md).
+
+The v0.10.0 engineering scope preserves the published tag and assets. Offline
+checks cover 16 cases, S3 requires 18 and the published read-only recheck covers
+20. Signed-in Desktop, real model turns and live Slack stay deferred. The v0.9
+record is historical only. No new product work or release is authorized here.
+
 ## Approved v0.2.0 evolution
 
 The approved Workspace v0.2.0 Target superseded the earlier repair-only scope for its bounded evolution. Implement only the owning workspace identity, relocation/snapshot APIs, exact component metadata, tests and documentation needed by that Target. Preserve immutable business records, frozen asset v1 specifications and compatibility/vendor bytes. Real-data cutover follows isolated migration verification. Existing project source and releases stay unchanged. The parent coordinates exact-candidate acceptance and conditional Preview release; tests alone confer no authority.

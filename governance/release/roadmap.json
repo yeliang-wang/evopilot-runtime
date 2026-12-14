@@ -16,7 +16,8 @@
     "promotion",
     "public-readback",
     "isolated-replay",
-    "documentation"
+    "documentation",
+    "version-acceptance"
   ],
   "exclusions": [
     "candidate edits",
@@ -28,11 +29,24 @@
     "repository policy changes",
     "product publication via rehearsal"
   ],
-  "revision": "RS1-source-closure",
+  "revision": "RS1-version-acceptance",
   "qualification": {
     "scope": "sandbox-only",
     "rehearsal": "private-authenticated",
     "productReadback": "public-anonymous-after-publish"
   },
-  "maintenance": "Publish the engineering sources on main, separate private host inputs, preserve the release tag and assets, validate a fresh clone and synchronize documentation. Planning text only for the subsequent milestone."
+  "maintenance": "Publish the engineering sources on main, separate private host inputs, preserve the release tag and assets, validate a fresh clone and synchronize documentation. Planning text only for the subsequent milestone.",
+  "sequence": [
+    "sandbox-delta",
+    "version-contract-and-case-delta",
+    "sandbox-self-tests",
+    "product-work",
+    "local-validation",
+    "source-ci",
+    "candidate-acceptance",
+    "independent-decision",
+    "promotion",
+    "public-readback",
+    "fresh-install-and-docs"
+  ]
 }

@@ -1,0 +1,28 @@
+{
+  "version": "0.9.0",
+  "sourceCommit": "81777f07e856ba5a3615b373de5f6709dc3b3e9b",
+  "profile": "limited-preview",
+  "source": "docs/acceptance-v090.md",
+  "pre": [
+    "LP01",
+    "LP02",
+    "LP03",
+    "LP04",
+    "LP05",
+    "LP06"
+  ],
+  "post": [
+    "LP07",
+    "LP08"
+  ],
+  "observations": {
+    "LP01": "Verify the candidate digest, manifest, archive and limited entry points.",
+    "LP02": "Install in an isolated root. Verify native status, stop/start and persisted local state.",
+    "LP03": "Observe YAML validation, exact draft persistence and graph preview through the installed Dashboard.",
+    "LP04": "Observe read-only monitor state and native event delivery without instance dispatch.",
+    "LP05": "Verify HTTP, MCP, Dashboard and installer refusal of prohibited operations.",
+    "LP06": "Verify installed plugin declarations and bilingual guidance against the effective profile.",
+    "LP07": "Read GitHub tag and prerelease status and verify independently downloaded checksums.",
+    "LP08": "Reinstall downloaded bytes in a new isolated root and verify service identity and readback."
+  }
+}

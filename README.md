@@ -10,6 +10,8 @@ Runtime is an independent lifecycle service. It owns project definitions, goals,
 
 **Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
 
+**For maintainers.** Start each plan by updating the sandbox and its scope. Then update the version contract and cases in the [v0 acceptance suite](tests/e2e-v0/README.md). Pass sandbox self-tests before product work. The suite separates offline checks, S3 candidate acceptance and read-only verification of a published release.
+
 For Project Lifecycle CI, the Expert and read-only monitor can pick up the original pipeline after reconnect. Runtime resumes an authorized action that never reached dispatch and checks the original provider when dispatch is uncertain. See [CI recovery and candidate handoff](docs/runtime-v010-preview.md#resume-a-project-lifecycle).
 
 ## From feedback to PR merge

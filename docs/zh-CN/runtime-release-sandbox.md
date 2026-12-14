@@ -4,6 +4,20 @@
 
 [已发布的 v0.10.0 Preview](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0) 在模拟 Expert 范围内通过发布前 18 项检查，以及发布后的匿名公开读回和全新隔离安装后的模拟 Expert 验收 2 项检查。登录态 Desktop、真实模型回合与真实 Slack 验收暂缓。[版本契约](../../governance/release/versions/0.10.0.json)固定源码提交 `d5882b8`、原始 CI 运行和六个制品。标签和制品保持不可变。沙箱仅在 `main` 源码中提供，标签、安装包和发布归档均不含该工具。
 
+## 每个版本的规划与验收
+
+每次制定方案或推进演进，都按[工程路线图](../../governance/release/roadmap.json)的顺序执行。先更新沙箱及其获批范围，再在同一套 [v0 验收套件](../../tests/e2e-v0/README.md)中补齐版本契约和用例变更。沙箱自检通过后才能开始产品实现。依次完成本地验证、源码 CI 和针对同一候选包的 S3 验收。正式发布前须取得独立发布决定，并通过与当前工具摘要匹配的真实私有 R12 演练。发布后匿名读回公开制品，执行全新隔离安装并核对双语文档。
+
+`python3 -B tools/release/controller/index.py e2e` 和 `tests/test-common/e2e/bin/e2e` 共用同一个 Python 执行器。`tests/e2e` 保留开发测试，`tests/ci` 保留工程检查。v0.9 仅作历史记录。v0.10.0 各模式的必检项逐级累加。
+
+| 模式 | 必检项数 | 范围 |
+| --- | ---: | --- |
+| `offline` | 16 | 14 项回归与 2 项 Dashboard 检查 |
+| `candidate` | 18 | S3 要求前 16 项、模拟 Expert 和文档与 CI 检查全部通过 |
+| `published` | 20 | 对已发布版本进行只读复核，另含匿名公开读回和全新隔离安装 |
+
+三项暂缓验收均不计入上述总数。复核既有发布不会授予新的发布、主干更新或日常安装权限。
+
 ## 从完整克隆执行本地检查
 
 在支持 POSIX 文件锁的环境准备 Git、Python 3.9+ 标准库和 Node 24.14.0，Node 用于校验证据。在仓库外的可写目录中开始，保留完整历史供门禁检查祖先关系。每步成功后再执行下一步。示例在克隆目录旁新建权限为 0700 的私有父目录。每次检查都要指定尚不存在的子目录，使用规范化的绝对路径。以下命令无需线上写入。
@@ -18,7 +32,10 @@ NEW_ABSOLUTE_DIR="$PRIVATE_PARENT/checks"
 python3 -B tools/release/controller/index.py gate
 python3 -B tools/release/controller/index.py parity
 python3 -B tools/release/controller/index.py checks --state-dir "$NEW_ABSOLUTE_DIR"
+python3 -B tools/release/controller/index.py readiness --state-dir "$NEW_ABSOLUTE_DIR"
 ```
+
+实现前用 `readiness` 复查同一目录中的工具摘要和自检日志。发布运行在 S2 后独立绑定 S3 尝试，不能复用单独执行的报告。只有只读回归或文档命令已确认退出失败时，才能用原状态目录和原运行 ID 执行 `retry-site`。该操作只登记下一次尝试，后续用 `resume` 继续。结果不明或清理未证实时必须停止核对。
 
 `gate` 检查 [Target](../../governance/release/target.json)、文件范围和摘要。`parity` 检查本地固定摘要。如需与上游固定的 Git 对象逐字节对比，再加 `--upstream "$DATARIG_SOURCE"`。`checks` 在新目录写入日志和 `result.json`。保留失败记录。本地通过不能取得线上演练资格或发布授权。
 

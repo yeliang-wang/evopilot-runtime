@@ -1,0 +1,51 @@
+{
+  "groups": {
+    "regression": [
+      "CHANNEL-REFERENCE",
+      "NEEDS-INFO",
+      "AGENT-ACTUAL",
+      "VERIFY-REPAIR",
+      "TIMED-MERGE",
+      "VETO-RACE",
+      "UNKNOWN-RECOVERY",
+      "LOOP-INTEGRATED",
+      "LIFECYCLE-RECONNECT",
+      "LIFECYCLE-UNKNOWN-OUTCOME",
+      "LIFECYCLE-APPROVED-RETRY",
+      "LIFECYCLE-RECOVERY-GUARDS",
+      "LIFECYCLE-CANDIDATE-HANDOFF",
+      "LIFECYCLE-SQLITE-UPGRADE"
+    ],
+    "dashboard": [
+      "DASH-01",
+      "DASH-02"
+    ],
+    "expert": [
+      "EXPERT-SIMULATED"
+    ],
+    "documentation": [
+      "DOCS-CI"
+    ],
+    "download": [
+      "PUBLIC-READBACK",
+      "FRESH-SIMULATED"
+    ]
+  },
+  "offline": [
+    "regression",
+    "dashboard"
+  ],
+  "candidate": [
+    "regression",
+    "dashboard",
+    "expert",
+    "documentation"
+  ],
+  "published": [
+    "regression",
+    "dashboard",
+    "expert",
+    "documentation",
+    "download"
+  ]
+}
