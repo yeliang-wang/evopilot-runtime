@@ -18,7 +18,8 @@
     "isolated-replay",
     "documentation",
     "version-acceptance",
-    "single-test-root"
+    "single-test-root",
+    "development-regression-directory"
   ],
   "exclusions": [
     "candidate edits",
@@ -30,13 +31,13 @@
     "repository policy changes",
     "product publication via rehearsal"
   ],
-  "revision": "RS1-test-root",
+  "revision": "RS1-regression-directory",
   "qualification": {
     "scope": "sandbox-only",
     "rehearsal": "private-authenticated",
     "productReadback": "public-anonymous-after-publish"
   },
-  "maintenance": "One Runtime test/ root. Preserve original source identities, release bytes, product gates and provider boundaries. Require a complete path inventory and revalidate the current tree separately.",
+  "maintenance": "Keep development regressions under test/regression/ and version acceptance under test/e2e-v0/. Preserve original source identities, release bytes, product gates and provider boundaries. Require a complete path inventory and revalidate the current tree separately.",
   "sequence": [
     "sandbox-delta",
     "version-contract-and-case-delta",

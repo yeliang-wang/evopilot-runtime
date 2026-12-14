@@ -14,5 +14,10 @@
   "compatibility": "Evidence is interpreted against its bound source commit. Legacy path identifiers stay immutable.",
   "workflow": ".github/workflows/ci.yml",
   "workflowPathChanges": 4,
-  "releaseAuthorized": false
+  "releaseAuthorized": false,
+  "regression": {
+    "source": "test/e2e",
+    "destination": "test/regression",
+    "count": 89
+  }
 }

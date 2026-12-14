@@ -17,7 +17,7 @@ Use `test/` as the only Runtime test root. Follow the [migration ADR](docs/archi
 Apply [the RS1 sequence](governance/release/roadmap.json) to every plan and
 evolution. Update the sandbox and its scope first, then the version contract
 and case changes in the [single v0 suite](test/e2e-v0/README.md). Pass sandbox
-self-tests before product implementation. Keep `test/e2e` for development and
+self-tests before product implementation. Keep `test/regression` for development and
 `test/ci` for engineering checks. Use the same runner via
 `python3 -B tools/release/controller/index.py e2e` or `test/test-common/e2e/bin/e2e`.
 

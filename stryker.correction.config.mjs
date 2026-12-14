@@ -23,7 +23,7 @@ export default {
   // Only the one !== comparison is mutated in this first known-kill pilot.
   mutator: { excludedMutations: ['ArithmeticOperator', 'ArrayDeclaration', 'ArrowFunction', 'AssignmentOperator', 'BlockStatement', 'BooleanLiteral', 'CallExpression', 'ConditionalExpression', 'LogicalOperator', 'MethodExpression', 'ObjectLiteral', 'OptionalChaining', 'Regex', 'StringLiteral', 'UnaryOperator', 'UpdateOperator'] },
   tap: {
-    testFiles: ['test/e2e/lifecycle-correction-planner-v090.test.mjs'],
+    testFiles: ['test/regression/lifecycle-correction-planner-v090.test.mjs'],
     // Each TAP file already has its own process; keep the hook and tests together.
     // Keep this pilot on the three original comparison/mapping regressions;
     // full collector integration runs in the ordinary source suite.

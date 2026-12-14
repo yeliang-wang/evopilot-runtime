@@ -17,7 +17,7 @@ and publication policy unchanged.
 | Directory under `test/` | Purpose |
 | --- | --- |
 | `ci` | Engineering checks and layout guard |
-| `e2e` | Development regressions |
+| `regression` | Development regressions run by `npm test` |
 | `e2e-v0` | Version contracts and cases for the v0 suite |
 | `test-common/e2e` | Shared runner |
 | `acceptance` | Version-specific collectors |
@@ -29,6 +29,14 @@ Use the source commit bound to each candidate to resolve paths in an isolated
 checkout. Preserve historical path keys, Targets, receipts and digests exactly.
 Reject mixed layouts and evidence from another digest. Leave sibling projects,
 product APIs, published tags, archives and daily installations unchanged.
+
+## Regression directory follow-up
+
+At `f98a19f`, the 89 development tests were under `test/e2e/`. Move them
+unchanged to `test/regression/` without an alias. Keep the version contracts
+in `test/e2e-v0/`. The v0.10 feedback case selects five regression files from
+their new location. Preserve all case IDs and the shared runner. The original
+root migration below remains the baseline for the combined inventory.
 
 ## Migration and recovery
 

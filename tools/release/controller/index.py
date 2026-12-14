@@ -80,7 +80,17 @@ def validate_layout(root, prior, layout, workflow_before, workflow_after):
     old, new = root / 'tests', root / 'test'
     require(not old.exists() and not old.is_symlink() and new.is_dir() and new.resolve() == new,
             'Require one physical test root')
-    expected = {p.replace('tests/', 'test/', 1) for p in prior.difference(layout['removed'])}
+    move = layout['regression']
+    require(move == {'source': 'test/e2e', 'destination': 'test/regression', 'count': 89},
+            'Wrong regression boundary')
+    legacy = root / move['source']
+    require(not legacy.exists() and not legacy.is_symlink(), 'Legacy development directory or alias')
+    mapped = {p.replace('tests/', 'test/', 1) for p in prior.difference(layout['removed'])}
+    prefix = move['source'] + '/'
+    regressions = {p for p in mapped if p.startswith(prefix)}
+    require(len(regressions) == move['count'], 'Regression inventory drift')
+    expected = mapped - regressions
+    expected.update(move['destination'] + '/' + p[len(prefix):] for p in regressions)
     expected.update(layout['added'])
     for name in expected:
         path = root / name

@@ -64,7 +64,7 @@ async function graph() {
 async function mutation(dryOnly) {
   await identity('@stryker-mutator/core'); await identity('@stryker-mutator/tap-runner'); await identity('typescript');
   const sandbox = join(result.artifactDirectory, 'pilot'); await mkdir(sandbox);
-  const files = ['package.json', 'tsconfig.json', 'tsconfig.correction-pilot.json', 'stryker.correction.config.mjs', 'src/lifecycle/correction-planner.ts', 'src/server/errors.ts', 'test/e2e/lifecycle-correction-planner-v090.test.mjs', 'test/acceptance/v090/preflight.mjs'];
+  const files = ['package.json', 'tsconfig.json', 'tsconfig.correction-pilot.json', 'stryker.correction.config.mjs', 'src/lifecycle/correction-planner.ts', 'src/server/errors.ts', 'test/regression/lifecycle-correction-planner-v090.test.mjs', 'test/acceptance/v090/preflight.mjs'];
   for (const file of files) { const target = join(sandbox, file); await mkdir(dirname(target), { recursive: true }); await copyFile(join(root, file), target); }
   await symlink(join(root, 'node_modules'), join(sandbox, 'node_modules'), 'dir');
   const launcher = join(root, 'node_modules/@stryker-mutator/core/bin/stryker.js');
@@ -107,7 +107,7 @@ try {
   const command = process.argv[2], mode = process.argv[3];
   if (!['graph', 'mutation', 'actionlint'].includes(command) || process.argv.length > 4 || (mode && !(command === 'mutation' && mode === '--dry-run'))) fail('Usage: correction-tooling.mjs graph|mutation [--dry-run]|actionlint');
   result.artifactDirectory = await mkdtemp(join(tmpdir(), 'runtime-correction-tooling-'));
-  const sourcePaths = [...modules, 'package-lock.json', 'eslint.correction.config.mjs', 'dependency-cruiser.correction.config.cjs', 'stryker.correction.config.mjs', 'tsconfig.correction-pilot.json', 'scripts/correction-tooling.mjs', 'test/e2e/lifecycle-correction-planner-v090.test.mjs', 'test/e2e/lifecycle-correction-properties-v090.test.mjs', 'test/acceptance/v090/preflight.mjs'];
+  const sourcePaths = [...modules, 'package-lock.json', 'eslint.correction.config.mjs', 'dependency-cruiser.correction.config.cjs', 'stryker.correction.config.mjs', 'tsconfig.correction-pilot.json', 'scripts/correction-tooling.mjs', 'test/regression/lifecycle-correction-planner-v090.test.mjs', 'test/regression/lifecycle-correction-properties-v090.test.mjs', 'test/acceptance/v090/preflight.mjs'];
   if (command === 'actionlint') sourcePaths.push('.github/workflows/ci.yml', '.github/workflows/release.yml');
   for (const file of sourcePaths) result.sourceHashes[file] = hash(await readFile(resolve(root, file)));
   result.toolIdentity.node = process.version;

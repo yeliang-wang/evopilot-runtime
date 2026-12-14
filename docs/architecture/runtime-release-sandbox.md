@@ -24,7 +24,7 @@ fresh isolated installation and check both language editions of the docs.
 
 `python3 -B tools/release/controller/index.py e2e` and
 `test/test-common/e2e/bin/e2e` use the same Python runner.
-Keep development tests in `test/e2e` and engineering checks in `test/ci`.
+Keep development tests in `test/regression` and engineering checks in `test/ci`.
 For older candidates, use the layout from the pinned commit in an isolated
 checkout. See the [test root migration ADR](runtime-test-root.md).
 The v0.9 record is historical only. For v0.10.0 the profiles are cumulative.
