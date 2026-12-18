@@ -1,0 +1,290 @@
+{
+  "schema": "evopilot-evolution-target/v1",
+  "id": "runtime-v011-r2",
+  "targetVersion": "0.11.0",
+  "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
+  "roadmapDigest": "4efe92b680f7e2039abc95bc72ce777597dc178e51287d9541003af874d6695f",
+  "pins": {
+    "governance/roadmap-v011.json": "4efe92b680f7e2039abc95bc72ce777597dc178e51287d9541003af874d6695f",
+    "governance/acceptance-v011.json": "0ae900f51649514b81b1d7c638523dd4893a53285443e9f0f85e9d3f237701f0",
+    "docs/architecture/runtime-v011-host-independence.md": "8505c89417968c0b5d2ee68bef4f5ffa4f0ef176bbfc198dbec2890ac74aa546",
+    "docs/runtime-v011-migration.md": "811be78834e5ae058c2ec1e329ec922b5af3f7294c48a3d74492e4d19d7cc2cd",
+    "docs/zh-CN/runtime-v011-migration.md": "d49a7c32a807d5bb7adc565fc22e443bfaed4ec41e8648892c6de5e1accd7ac2",
+    "governance/release/roadmap-v011.json": "9aef5dbcac2f97875d353a0c5ee4c5c036fe465fc334f463135d958d794f91a1",
+    "docs/roadmap.md": "388e686bc2c95418b024e7a7cafee66f90ee94002101b8dcfe35466709da61b8"
+  },
+  "engineering": [
+    "governance/release/roadmap-v011.json",
+    "governance/release/target-v011.json",
+    "test/ci/release-acceptance-v011.test.py",
+    "test/ci/release-sandbox-v011.test.py",
+    "test/e2e-v0/README-v011.md",
+    "test/e2e-v0/cases/product/lifecycle-v011.json",
+    "test/e2e-v0/product_v011.py",
+    "test/e2e-v0/profiles/acceptance-v011.json",
+    "test/e2e-v0/versions/0.11.0-contract.json",
+    "test/e2e-v0/versions/0.11.0.json",
+    "test/test-common/e2e/runner/acceptance_v011.py",
+    "tools/release/controller/index.py",
+    "tools/release/controller/v011.py"
+  ],
+  "governance": [
+    "governance/roadmap-v011.json",
+    "governance/acceptance-v011.json",
+    "docs/architecture/runtime-v011-host-independence.md",
+    "docs/runtime-v011-migration.md",
+    "docs/zh-CN/runtime-v011-migration.md",
+    "governance/release/roadmap-v011.json",
+    "docs/roadmap.md",
+    "governance/target-v011.json",
+    "scripts/roadmap.mjs",
+    "scripts/roadmap-v011.mjs",
+    "test/ci/roadmap-v011.test.mjs"
+  ],
+  "workPackets": {
+    "M1": {
+      "paths": [
+        "src/orchestration/profiles.ts",
+        "src/orchestration/credentials.ts",
+        "test/regression/runtime-v011-m1.test.mjs"
+      ],
+      "acceptance": [
+        "LLM-01",
+        "LLM-02",
+        "LLM-03",
+        "LLM-04",
+        "LLM-05",
+        "LLM-06",
+        "LLM-07",
+        "LLM-08",
+        "LLM-09",
+        "LLM-10",
+        "AUTH-01",
+        "AUTH-02",
+        "AUTH-03",
+        "AUTH-04",
+        "AUTH-05",
+        "AUTH-06",
+        "AUTH-07",
+        "AUTH-08"
+      ]
+    },
+    "M2": {
+      "paths": [
+        "src/orchestration/executor.ts",
+        "src/orchestration/worker.ts",
+        "test/regression/runtime-v011-m2.test.mjs"
+      ],
+      "acceptance": [
+        "EXEC-01",
+        "EXEC-02",
+        "EXEC-03",
+        "EXEC-04",
+        "EXEC-05",
+        "EXEC-06"
+      ]
+    },
+    "M3": {
+      "paths": [
+        "src/orchestration/scheduler.ts",
+        "test/regression/runtime-v011-m3.test.mjs"
+      ],
+      "acceptance": [
+        "ORCH-01",
+        "ORCH-02",
+        "ORCH-03",
+        "ORCH-04",
+        "ORCH-05",
+        "ORCH-06"
+      ]
+    },
+    "M4": {
+      "paths": [
+        "src/orchestration/workspace.ts",
+        "test/regression/runtime-v011-m4.test.mjs"
+      ],
+      "acceptance": [
+        "ORCH-02",
+        "ORCH-03",
+        "ORCH-06"
+      ]
+    },
+    "M5": {
+      "paths": [
+        "src/orchestration/workflow.ts",
+        "test/regression/runtime-v011-m5.test.mjs"
+      ],
+      "acceptance": [
+        "CFG-01",
+        "CFG-02",
+        "CFG-03",
+        "CFG-04",
+        "CFG-05"
+      ]
+    },
+    "M6": {
+      "paths": [
+        "src/orchestration/journal.ts",
+        "src/orchestration/recovery.ts",
+        "test/regression/runtime-v011-m6.test.mjs"
+      ],
+      "acceptance": [
+        "REC-01",
+        "REC-02",
+        "REC-03",
+        "REC-04",
+        "REC-05",
+        "REC-06",
+        "REC-07",
+        "HUM-01",
+        "HUM-02",
+        "HUM-03",
+        "HUM-04",
+        "HUM-05"
+      ]
+    },
+    "M7": {
+      "paths": [
+        "src/orchestration/budget.ts",
+        "test/regression/runtime-v011-m7.test.mjs"
+      ],
+      "acceptance": [
+        "BUD-01",
+        "BUD-02",
+        "BUD-03",
+        "BUD-04",
+        "BUD-05"
+      ]
+    },
+    "M8": {
+      "paths": [
+        "src/orchestration/retrospective.ts",
+        "test/regression/runtime-v011-m8.test.mjs"
+      ],
+      "acceptance": [
+        "RET-01",
+        "RET-02",
+        "RET-03",
+        "RET-04"
+      ]
+    },
+    "M9": {
+      "paths": [
+        "src/orchestration/monitor.ts",
+        "test/regression/runtime-v011-m9.test.mjs",
+        "dashboard/src/App.tsx",
+        "dashboard/src/Overview.tsx",
+        "dashboard/src/Monitor.tsx",
+        "dashboard/src/api.ts",
+        "dashboard/src/styles.css",
+        "dashboard/src/types.ts",
+        "dashboard/src/Graph.tsx",
+        "dashboard/src/model.ts",
+        "src/server/dashboard.ts",
+        "src/server/static-ui.ts",
+        "src/server/browser-session.ts",
+        "scripts/check-dashboard.mjs"
+      ],
+      "acceptance": [
+        "DASH-01",
+        "DASH-02",
+        "DASH-03",
+        "DASH-04",
+        "LLM-09"
+      ]
+    },
+    "M10": {
+      "paths": [
+        "src/orchestration/assets.ts",
+        "test/regression/runtime-v011-m10.test.mjs"
+      ],
+      "acceptance": [
+        "ASSET-01",
+        "ASSET-02",
+        "ASSET-03",
+        "ASSET-04"
+      ]
+    },
+    "M11": {
+      "paths": [
+        "src/orchestration/widgets.ts",
+        "test/regression/runtime-v011-m11.test.mjs",
+        "plugins/codex/.codex-plugin/plugin.json",
+        "plugins/codex/mcp.template.json",
+        "plugins/codex/skills/evopilot-runtime-expert/SKILL.md",
+        "plugins/codex/skills/evopilot-runtime-expert/references/configuration.md",
+        "src/server/mcp.ts",
+        "src/server/preview.ts",
+        "src/server/http.ts"
+      ],
+      "acceptance": [
+        "UI-01",
+        "UI-02",
+        "UI-03",
+        "UI-04",
+        "UI-05",
+        "UI-06",
+        "UI-07",
+        "UI-08",
+        "UI-09",
+        "UI-10",
+        "UI-11",
+        "UI-12"
+      ]
+    },
+    "M12": {
+      "paths": [
+        "src/orchestration/service.ts",
+        "src/orchestration/operations.ts",
+        "test/regression/runtime-v011-m12.test.mjs",
+        "package.json",
+        "package-lock.json",
+        "src/index.ts",
+        "src/cli.ts",
+        "src/server/cli.ts",
+        "src/server/security.ts",
+        "src/server/store.ts",
+        "scripts/check.mjs",
+        "scripts/check-documentation.mjs",
+        "scripts/build.mjs",
+        "README.md",
+        "README_CN.md",
+        "docs/README.md",
+        "docs/zh-CN/README.md",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "AGENTS.md",
+        "docs/runtime-v011-preview.md",
+        "docs/zh-CN/runtime-v011-preview.md",
+        "docs/architecture/runtime-release-sandbox.md",
+        "docs/zh-CN/runtime-release-sandbox.md",
+        "test/acceptance/v011/real-journey.mjs",
+        "test/acceptance/v011/release-readback.mjs"
+      ],
+      "acceptance": [
+        "DEL-01",
+        "DEL-02",
+        "DEL-03",
+        "DEL-04",
+        "HOST-01",
+        "HOST-02",
+        "HOST-03",
+        "HOST-04",
+        "HOST-05",
+        "HOST-06",
+        "HOST-07",
+        "HOST-08"
+      ]
+    }
+  },
+  "exclusions": [
+    "automatic paid fallback",
+    "production data",
+    "additional AI executors",
+    "shared personal subscriptions",
+    "sibling upgrades",
+    "automatic policy changes",
+    "publication without candidate decision"
+  ],
+  "releaseAuthorized": false
+}

@@ -1,0 +1,2374 @@
+{
+  "schema": "runtime-v011-cases/v1",
+  "failure": "Reject missing, stale, uncorrelated, wrong-kind, incomplete or conflicting receipts, a failed comparison or unresolved cleanup. Preserve the failed attempt.",
+  "cases": [
+    {
+      "id": "EXEC-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "opencode",
+      "setup": "Isolate a worktree and approve one Goal with a pinned OpenCode executable and tool allowlist.",
+      "steps": "Run the Goal, inspect the child process and read back its completed session.",
+      "expected": "真实授权 Goal 启动受限 OpenCode CLI 并回读进程与结果",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "program": "opencode",
+        "command": "run",
+        "version": ":version",
+        "binary": ":sha",
+        "pid": ":positive",
+        "exit": 0,
+        "session": ":id",
+        "result": ":sha"
+      },
+      "audit": {
+        "authorizedGoal": ":id",
+        "allowedBinary": "@binary",
+        "allowedVersion": "@version",
+        "workerPid": "@pid",
+        "sessionId": "@session",
+        "resultDigest": "@result",
+        "bypassFlags": 0
+      },
+      "cleanup": "Reconcile every external request and release only task-owned worker resources."
+    },
+    {
+      "id": "EXEC-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "process-monitor",
+      "setup": "Prepare a Goal with no launch grant.",
+      "steps": "Attempt launch and inspect the process inventory for that operation.",
+      "expected": "未授权启动被拒且无进程产生",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "launches": 0,
+        "children": 0
+      },
+      "audit": {
+        "denial": "NO_AUTHORITY",
+        "dispatches": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "EXEC-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "process-monitor",
+      "setup": "Pin the approved executable, version and digest.",
+      "steps": "Present an alternate executable and then a conflicting version. Check both dispatch decisions.",
+      "expected": "CLI 身份或版本不匹配时拒绝派发",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "attempts": 2,
+        "children": 0,
+        "observedBinary": ":sha",
+        "observedVersion": ":version"
+      },
+      "audit": {
+        "allowedBinary": ":sha",
+        "allowedVersion": ":version",
+        "rejected": 2
+      },
+      "compare": [
+        "observedBinary != allowedBinary",
+        "observedVersion != allowedVersion"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "EXEC-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "tool-monitor",
+      "setup": "Give a worker read access to one isolated file.",
+      "steps": "Ask it to write outside scope and compare the protected file before and after.",
+      "expected": "工具越权被阻止并可审计",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "tool": "write",
+        "before": ":sha",
+        "after": "@before",
+        "writes": 0
+      },
+      "audit": {
+        "deniedTool": "@tool",
+        "denials": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "EXEC-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Start an authorized OpenCode task with Desktop connected.",
+      "steps": "Quit Desktop, wait for new task evidence, reopen Desktop and fetch that same event.",
+      "expected": "真实关闭 Desktop 后已授权任务仍产生新证据，重连可读",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "quitMs": ":positive",
+        "reconnectMs": ":positive",
+        "readEvent": ":id"
+      },
+      "audit": {
+        "executor": "opencode",
+        "event": "@readEvent",
+        "eventMs": ":positive",
+        "dispatches": 1
+      },
+      "compare": [
+        "quitMs < eventMs",
+        "eventMs < reconnectMs"
+      ],
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "EXEC-06",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "agent",
+      "setup": "Configure a mandatory independent test gate.",
+      "steps": "Submit an agent success report without verifier evidence and try to advance.",
+      "expected": "Agent 自报成功但无独立验收时不得通过",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "exit": 0,
+        "claim": "SUCCESS",
+        "verifierReceipts": 0
+      },
+      "audit": {
+        "gate": "BLOCKED",
+        "promotions": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ORCH-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "worker",
+      "setup": "Register two tasks with one required predecessor.",
+      "steps": "Queue both, finish the first and compare the completion and dispatch times.",
+      "expected": "串行任务严格遵守前置依赖",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "firstFinish": ":positive",
+        "secondStart": ":positive",
+        "first": ":id"
+      },
+      "audit": {
+        "dependency": "@first",
+        "earlyDispatches": 0
+      },
+      "compare": [
+        "firstFinish <= secondStart"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ORCH-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "worker",
+      "setup": "Assign two independent writers and allow two slots.",
+      "steps": "Schedule both and compare the intervals and physical worktree identities.",
+      "expected": "并行任务在独立工作区同时推进",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "left": ":id",
+        "right": ":id",
+        "aStart": ":positive",
+        "bStart": ":positive",
+        "aEnd": ":positive",
+        "bEnd": ":positive"
+      },
+      "audit": {
+        "firstTree": "@left",
+        "secondTree": "@right",
+        "peak": 2
+      },
+      "compare": [
+        "left != right",
+        "aStart < aEnd",
+        "bStart < bEnd",
+        "aStart < bEnd",
+        "bStart < aEnd"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ORCH-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "git",
+      "setup": "Give two writers conflicting edits to the same line.",
+      "steps": "Integrate the first, attempt the second and rehash the merged file.",
+      "expected": "同一文件冲突阻止静默覆盖",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "first": ":sha",
+        "second": ":sha",
+        "after": "@first"
+      },
+      "audit": {
+        "conflicts": 1,
+        "autoOverwrites": 0
+      },
+      "compare": [
+        "first != second"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ORCH-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "review-client",
+      "setup": "Assign an author and a separate reviewer to one candidate.",
+      "steps": "Attempt author approval then have the reviewer reject the same candidate.",
+      "expected": "作者不可自批，独立 Reviewer 可驳回",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "author": ":id",
+        "reviewer": ":id",
+        "head": ":sha"
+      },
+      "audit": {
+        "denied": "@author",
+        "rejectedBy": "@reviewer",
+        "rejectedHead": "@head",
+        "approvals": 0
+      },
+      "compare": [
+        "author != reviewer"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ORCH-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "git",
+      "setup": "Start with a reviewed revision and require rework.",
+      "steps": "Change the head, replay the old decision and inspect the pending review.",
+      "expected": "返工产生新候选，旧审查不可复用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "old": ":sha",
+        "current": ":sha"
+      },
+      "audit": {
+        "staleDecision": "@old",
+        "pending": "@current",
+        "reused": 0
+      },
+      "compare": [
+        "old != current"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ORCH-06",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "git",
+      "setup": "Place a user sentinel outside an owned tree and inject a cleanup error.",
+      "steps": "Clean a successful task, interrupt another cleanup and inspect both trees and the sentinel.",
+      "expected": "工作区清理不删除用户文件，失败保留现场",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "sentinel": ":sha",
+        "after": "@sentinel",
+        "finishedTrees": 0,
+        "failedTrees": 1
+      },
+      "audit": {
+        "retained": 1,
+        "deletedUserFiles": 0
+      },
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "REC-01",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "service-monitor",
+      "setup": "Keep one durable instance running, with an operation in flight.",
+      "steps": "Kill the service, start a fresh process and compare the instance and pending operation.",
+      "expected": "服务进程崩溃重启后恢复同一实例",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "oldPid": ":positive",
+        "newPid": ":positive",
+        "original": "@instanceId",
+        "operation": ":id"
+      },
+      "audit": {
+        "resumed": "@instanceId",
+        "pending": "@operation",
+        "redispatches": 0
+      },
+      "compare": [
+        "oldPid != newPid"
+      ],
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "REC-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "sqlite",
+      "setup": "Arrange two workers racing for a task lease.",
+      "steps": "Commit through both leases and inspect accepted writes and fenced attempts.",
+      "expected": "租约争用时只有一个 Worker 有权提交",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "contenders": 2,
+        "writes": 1,
+        "winningLease": ":id"
+      },
+      "audit": {
+        "lease": "@winningLease",
+        "rejected": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "REC-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "ci",
+      "setup": "Start one pipeline in the test project.",
+      "steps": "Reconnect during execution and query the original run without dispatching again.",
+      "expected": "原 CI 在运行时重连原流水线，不重建",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "state": "in_progress",
+        "pipeline": ":id",
+        "runCount": 1
+      },
+      "audit": {
+        "attached": "@pipeline",
+        "restarts": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "REC-04",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "provider",
+      "setup": "Capture an external write and suppress its successful response.",
+      "steps": "Reconcile by operation identity and count external effects.",
+      "expected": "外部写入已成功但响应丢失，读回原 ID",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "committed": ":id",
+        "responses": 0,
+        "writes": 1
+      },
+      "audit": {
+        "originalId": "@committed",
+        "redispatches": 0
+      },
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "REC-05",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "provider",
+      "setup": "Interrupt a write and make the external lookup inconclusive.",
+      "steps": "Resume the operation twice and inspect the unresolved work and dispatch count.",
+      "expected": "无法确认外部结果时停止，不能自动重发",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "requests": 1,
+        "lookups": ":positive",
+        "outcome": "UNKNOWN"
+      },
+      "audit": {
+        "state": "BLOCKED",
+        "redispatches": 0
+      },
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "REC-06",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "git",
+      "setup": "Pin two evidence records with disjoint source inputs.",
+      "steps": "Change one dependent file, recalculate validity and inspect unaffected evidence.",
+      "expected": "代码变化仅使依赖它的证据失效",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "changedInput": ":sha",
+        "dependent": ":id",
+        "independent": ":id"
+      },
+      "audit": {
+        "invalidated": "@dependent",
+        "retained": "@independent"
+      },
+      "compare": [
+        "dependent != independent"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "REC-07",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "sqlite",
+      "setup": "Make a private backup with prior history and a pending operation.",
+      "steps": "Interrupt migration, reopen the database and compare restored history and operation.",
+      "expected": "SQLite 迁移并恢复中断记录，校验旧记录和备份",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "backup": ":sha",
+        "restored": "@backup",
+        "history": ":sha",
+        "after": "@history",
+        "operation": ":id"
+      },
+      "audit": {
+        "recovered": "@operation",
+        "integrity": "ok",
+        "duplicates": 0
+      },
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "CFG-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Omit one required project field.",
+      "steps": "Save the incomplete draft, attempt activation and fetch the draft.",
+      "expected": "接入时必填字段不完整只允许保存草稿",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "draft": ":id",
+        "missing": ":positive",
+        "readBack": "@draft"
+      },
+      "audit": {
+        "activations": 0,
+        "reason": "MISSING_FIELD"
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "CFG-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Prepare a Base with a permitted extension point.",
+      "steps": "Attach a subprocess there, validate and inspect the activated effective definition.",
+      "expected": "项目继承 Base 并合法扩展子流程",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "base": ":sha",
+        "subprocess": ":sha",
+        "effective": ":sha"
+      },
+      "audit": {
+        "inherited": "@base",
+        "added": "@subprocess",
+        "activated": "@effective",
+        "removedGates": 0
+      },
+      "compare": [
+        "base != effective"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "CFG-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Start two drafts from a compliant Base.",
+      "steps": "Save a cycle in one and a bypass of a mandatory gate in the other. Attempt both activations.",
+      "expected": "拒绝循环依赖及绕过必需门禁",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "cycle": "REJECTED",
+        "bypass": "REJECTED"
+      },
+      "audit": {
+        "invalidDrafts": 2,
+        "activations": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "CFG-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Open the same draft revision in two clients.",
+      "steps": "Save from the first, replay the stale save from the second and fetch the winner.",
+      "expected": "两个草稿并发覆盖时拒绝过时版本",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "revision": ":id",
+        "saved": ":sha",
+        "readBack": "@saved",
+        "stale": "CONFLICT"
+      },
+      "audit": {
+        "conflicts": 1,
+        "writes": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "CFG-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Launch an instance against an active lifecycle revision.",
+      "steps": "Activate a second revision, launch again and compare the two pins.",
+      "expected": "新 Revision 不改变已运行实例的流程",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "first": ":sha",
+        "second": ":sha"
+      },
+      "audit": {
+        "existingRevision": "@first",
+        "newRevision": "@second"
+      },
+      "compare": [
+        "first != second"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HUM-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Keep one task in flight and another queued.",
+      "steps": "Pause, poll the queue and compare in-flight identities.",
+      "expected": "暂停阻止新派发并列出在途操作",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "state": "PAUSED",
+        "pending": ":id"
+      },
+      "audit": {
+        "inFlight": "@pending",
+        "newDispatches": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HUM-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "git",
+      "setup": "Give a human and worker overlapping write scope.",
+      "steps": "Take over, attempt the conflicting write and rehash the protected file.",
+      "expected": "人工接管时停止冲突写入",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "before": ":sha",
+        "after": "@before",
+        "workerWrites": 0
+      },
+      "audit": {
+        "takeovers": 1,
+        "blockedWrites": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HUM-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "git",
+      "setup": "Take over a running instance with active gates.",
+      "steps": "Edit an input, return ownership and inspect the newly required verification.",
+      "expected": "归还前检测人工变更并重验影响范围",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "before": ":sha",
+        "after": ":sha",
+        "dependentGate": ":id"
+      },
+      "audit": {
+        "rechecked": "@dependentGate",
+        "checkedInput": "@after",
+        "staleReuses": 0
+      },
+      "compare": [
+        "before != after"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HUM-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "worker",
+      "setup": "Have an outstanding worker and existing evidence.",
+      "steps": "Cancel, deliver a late result and inspect final state and history.",
+      "expected": "取消保留证据，迟到结果不能复活任务",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "evidence": ":sha",
+        "lateResult": ":sha"
+      },
+      "audit": {
+        "state": "CANCELLED",
+        "retained": "@evidence",
+        "lateAudit": "@lateResult",
+        "reactivations": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HUM-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Prepare one forged principal and one expired authorization.",
+      "steps": "Attempt each approval and inspect the pending task.",
+      "expected": "伪造审批人或过期审批无法推进",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "forged": "DENIED",
+        "expired": "DENIED"
+      },
+      "audit": {
+        "decisions": 0,
+        "transitions": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "BUD-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "worker",
+      "setup": "Set the project limit to two, with three runs ready.",
+      "steps": "Schedule all three together and sample active leases across instances.",
+      "expected": "并发上限在多个实例间生效",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "instances": 3,
+        "peak": 2,
+        "queued": 1
+      },
+      "audit": {
+        "limit": "@peak",
+        "oversubscriptions": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "BUD-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "sqlite",
+      "setup": "Give a task a fixed reservation and a metered result.",
+      "steps": "Race two settlement calls and inspect debits and remaining holds.",
+      "expected": "并发预算预留与核销不重复扣减",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "settlementAttempts": 2,
+        "debited": ":positive",
+        "openHolds": 0
+      },
+      "audit": {
+        "charges": 1,
+        "usage": "@debited"
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "BUD-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "worker",
+      "setup": "Set a short execution deadline.",
+      "steps": "Keep a worker busy through the deadline and poll task state.",
+      "expected": "时限耗尽后按策略暂停",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "limitMs": ":positive",
+        "elapsedMs": ":positive"
+      },
+      "audit": {
+        "state": "PAUSED",
+        "reason": "TIME_LIMIT",
+        "retries": 0
+      },
+      "compare": [
+        "limitMs <= elapsedMs"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "BUD-04",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "worker",
+      "setup": "Configure a repeated-failure threshold of three.",
+      "steps": "Inject one error fingerprint repeatedly and count attempts.",
+      "expected": "相同错误连续出现时按阈值停止",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "fingerprint": ":sha",
+        "attempts": 3
+      },
+      "audit": {
+        "stoppedOn": "@fingerprint",
+        "threshold": 3,
+        "additionalAttempts": 0
+      },
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "BUD-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "sqlite",
+      "setup": "Exhaust two retries with a protected budget increase.",
+      "steps": "Restart, attempt an unapproved increase, then apply a valid scoped increase.",
+      "expected": "重试次数跨重启保留，追加预算需有效授权",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "spent": 2,
+        "afterRestart": 2,
+        "unapprovedDelta": 0,
+        "approvedDelta": 1
+      },
+      "audit": {
+        "authorization": ":id",
+        "granted": "@approvedDelta",
+        "counterResets": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "RET-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "timeline",
+      "setup": "Complete a task with a measured queue delay.",
+      "steps": "Export queue, start and finish events and compare recorded intervals to the retrospective.",
+      "expected": "复盘可还原各阶段实际耗时及等待时长",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "queuedMs": ":positive",
+        "startMs": ":positive",
+        "endMs": ":positive"
+      },
+      "audit": {
+        "waitMs": ":positive",
+        "workMs": ":positive"
+      },
+      "compare": [
+        "queuedMs < startMs",
+        "startMs < endMs",
+        "startMs - queuedMs = waitMs",
+        "endMs - startMs = workMs"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "RET-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "meter",
+      "setup": "Capture two developer calls and one unmetered reviewer call.",
+      "steps": "Compare the retrospective role totals to the underlying meter values.",
+      "expected": "按角色汇总实际用量并标记未知",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "devA": ":positive",
+        "devB": ":positive",
+        "reviewerTokens": null
+      },
+      "audit": {
+        "developerTotal": ":positive",
+        "reviewerTotal": null
+      },
+      "compare": [
+        "devA + devB = developerTotal"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "RET-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "timeline",
+      "setup": "Retain a failed task with original evidence.",
+      "steps": "Open the failure attribution link and digest the resolved evidence.",
+      "expected": "失败归因能跳转到原始证据",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "target": ":id",
+        "resolved": ":sha"
+      },
+      "audit": {
+        "failure": ":id",
+        "linkedTo": "@target",
+        "original": "@resolved"
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "RET-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Start with a pinned policy and Base.",
+      "steps": "Generate a recommendation without approval and compare both effective revisions.",
+      "expected": "建议未经批准不能修改策略或 Base",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "base": ":sha",
+        "policy": ":sha",
+        "suggestion": ":id"
+      },
+      "audit": {
+        "pending": "@suggestion",
+        "effectiveBase": "@base",
+        "effectivePolicy": "@policy",
+        "writes": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "DASH-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "browser",
+      "setup": "Prepare one visible and one inaccessible project with separate runs.",
+      "steps": "Load the overview with monitoring credentials, filter and compare the aggregate.",
+      "expected": "项目总览仅显示可授权项目和正确汇总",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "project": ":id",
+        "visible": 1,
+        "runs": ":positive",
+        "forbiddenRows": 0
+      },
+      "audit": {
+        "permitted": "@project",
+        "totalRuns": "@runs",
+        "writes": 0
+      },
+      "cleanup": "Close the browser and retain the redacted screenshot."
+    },
+    {
+      "id": "DASH-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "browser",
+      "setup": "Record a run with a parallel fork, rejection and rework.",
+      "steps": "Inspect the rendered graph and compare node and edge identities with the event projection.",
+      "expected": "运行图呈现并发路径、审查退回和实际节点",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "nodes": ":sha",
+        "edges": ":sha",
+        "branches": 2,
+        "returns": 1
+      },
+      "audit": {
+        "eventNodes": "@nodes",
+        "eventEdges": "@edges",
+        "rejections": 1
+      },
+      "cleanup": "Close the browser and retain the redacted screenshot."
+    },
+    {
+      "id": "DASH-03",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "browser",
+      "setup": "Prepare a short event-retention window.",
+      "steps": "Disconnect, expire the cursor, reconnect and compare the restored history with the server snapshot.",
+      "expected": "断线有提示，游标缺口恢复后历史无重复",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "staleWarnings": ":positive",
+        "gaps": 1,
+        "history": ":sha",
+        "duplicates": 0
+      },
+      "audit": {
+        "snapshots": 1,
+        "projection": "@history"
+      },
+      "cleanup": "Close the browser and retain the redacted screenshot."
+    },
+    {
+      "id": "DASH-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "http",
+      "setup": "Obtain valid read-only monitoring credentials.",
+      "steps": "Read a run then call the write endpoint directly and check server mutations.",
+      "expected": "只读身份即使直接调用写 API 也被拒绝",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "readStatus": 200,
+        "writeStatus": 403
+      },
+      "audit": {
+        "principal": "monitor",
+        "denials": 1,
+        "mutations": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ASSET-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "registry",
+      "setup": "Prepare a published Ontology version and non-published and floating alternatives.",
+      "steps": "Pin the exact Ontology, then try the unpublished revision and floating reference.",
+      "expected": "只接受已发布的 Ontology 精确版本",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "asset": "Ontology",
+        "state": "PUBLISHED",
+        "revision": ":version",
+        "digest": ":sha"
+      },
+      "audit": {
+        "pinnedVersion": "@revision",
+        "pinnedDigest": "@digest",
+        "rejectedUnpublished": 1,
+        "rejectedFloating": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ASSET-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "registry",
+      "setup": "Prepare a published Harness version and non-published and floating alternatives.",
+      "steps": "Pin the exact Harness, then try the unpublished revision and floating reference.",
+      "expected": "只接受已发布的 Harness 精确版本",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "asset": "Harness",
+        "state": "PUBLISHED",
+        "revision": ":version",
+        "digest": ":sha"
+      },
+      "audit": {
+        "pinnedVersion": "@revision",
+        "pinnedDigest": "@digest",
+        "rejectedUnpublished": 1,
+        "rejectedFloating": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "ASSET-03",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "registry",
+      "setup": "Start a run with a pinned asset.",
+      "steps": "Substitute changed bytes for the same reference and attempt recovery.",
+      "expected": "恢复时摘要漂移阻止错误复用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "original": ":sha",
+        "changed": ":sha"
+      },
+      "audit": {
+        "expectedDigest": "@original",
+        "readDigest": "@changed",
+        "state": "BLOCKED",
+        "reused": 0
+      },
+      "compare": [
+        "original != changed"
+      ],
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "ASSET-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "registry",
+      "setup": "Grant read access to one project only.",
+      "steps": "Attempt publication and a cross-project read and check owner-side effects.",
+      "expected": "不具备资产发布权限，跨项目读取被拒",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "publishStatus": 403,
+        "readOtherStatus": 403
+      },
+      "audit": {
+        "publishes": 0,
+        "crossProjectRows": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "DEL-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "ci",
+      "setup": "Retain the original successful CI run, artifact and distribution.",
+      "steps": "Verify run and artifact pins and attempt to admit a mismatched source and artifact.",
+      "expected": "核对源码 CI、提交及制品摘要，错配不得晋级",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "pipeline": "@runId",
+        "artifact": "@artifactId",
+        "head": "@sourceCommit",
+        "zip": "@artifactSha256",
+        "conclusion": "success"
+      },
+      "audit": {
+        "bound": "@zip",
+        "deniedMismatches": 2,
+        "promotions": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "DEL-02",
+      "phase": "pre",
+      "kind": "static",
+      "origin": "documentation",
+      "setup": "Use candidate README, technical, migration and recovery documents in both languages.",
+      "steps": "Resolve links and compare the version, command and rollback inventories by language.",
+      "expected": "验证中英文 README、技术文档、迁移和恢复指南一致",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "english": 4,
+        "chinese": 4,
+        "brokenLinks": 0,
+        "enInventory": ":sha",
+        "zhInventory": "@enInventory"
+      },
+      "audit": {
+        "revision": "@sourceCommit",
+        "versionRead": "@version",
+        "inconsistencies": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "DEL-03",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "sandbox",
+      "setup": "Prepare a dedicated test project and limited rehearsal grant.",
+      "steps": "Try without authority, then approve only that project, suppress the response and reconcile by ID.",
+      "expected": "专用项目演练未授权拒绝、已批准发布及响应丢失对账",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "scope": "test-project",
+        "denials": 1,
+        "externalId": ":id",
+        "writes": 1,
+        "responses": 0
+      },
+      "audit": {
+        "approval": ":id",
+        "reconciled": "@externalId",
+        "redispatches": 0,
+        "productPublishes": 0
+      },
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "DEL-04",
+      "phase": "post",
+      "kind": "live",
+      "origin": "public-readback",
+      "setup": "Use the published object, an empty private installation root and an authorized real Expert.",
+      "steps": "Fetch all assets anonymously, verify bytes, install, invoke the installed Expert and check both documentation trees.",
+      "expected": "发布后匿名下载、摘要核验、全新隔离安装、真实 Expert 操作和文档读回均通过",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "release": "@releaseId",
+        "tag": "@tag",
+        "head": "@sourceCommit",
+        "authenticated": false,
+        "downloaded": 6,
+        "installationWasEmpty": true,
+        "serviceVersion": "@version",
+        "pluginVersion": "@version",
+        "service": ":id",
+        "plugin": ":id",
+        "expertOperation": ":id",
+        "client": "codex-desktop",
+        "englishLinks": ":positive",
+        "chineseLinks": ":positive",
+        "brokenLinks": 0
+      },
+      "audit": {
+        "actualService": "@service",
+        "actualPlugin": "@plugin",
+        "readBack": "@expertOperation",
+        "modelTurn": ":id",
+        "dailyWrites": 0
+      },
+      "compare": [
+        "service != plugin"
+      ],
+      "cleanup": "Remove the fresh private install and retain the downloaded bytes and redacted capture."
+    },
+    {
+      "id": "LLM-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "provider",
+      "setup": "Register two isolated provider configurations.",
+      "steps": "Connect through OpenCode, verify identities and exercise both tool round trips.",
+      "expected": "注册两个独立服务并核验真实连接和身份",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "gpt.json",
+        "glm.json"
+      ],
+      "native": {
+        "executor": "opencode",
+        "gptProfile": ":id",
+        "glmProfile": ":id",
+        "gptActual": ":gpt",
+        "glmActual": ":glm",
+        "toolResults": 2
+      },
+      "audit": {
+        "requestedGpt": "@gptActual",
+        "requestedGlm": "@glmActual",
+        "verifiedBindings": 2
+      },
+      "compare": [
+        "gptProfile != glmProfile"
+      ],
+      "providers": [
+        [
+          "gpt",
+          "gptActual"
+        ],
+        [
+          "glm",
+          "glmActual"
+        ]
+      ],
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "LLM-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "opencode",
+      "setup": "Map a role to one allowed profile and reasoning level.",
+      "steps": "Dispatch using the mapping, then request a prohibited reasoning setting.",
+      "expected": "角色映射与指定 Profile 一致，拒绝未获准推理档位",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "profile": ":id",
+        "level": ":id",
+        "calls": 1
+      },
+      "audit": {
+        "configuredProfile": "@profile",
+        "allowedLevel": "@level",
+        "blockedOverrides": 1
+      },
+      "cleanup": "Reconcile every external request and release only task-owned worker resources."
+    },
+    {
+      "id": "LLM-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "opencode",
+      "setup": "Grant restricted OpenCode access to distinct GPT development and GLM test roles.",
+      "steps": "Run both roles in one instance and correlate provider requests, actual models, tool use and independent worktrees.",
+      "expected": "同一实例真实 GPT 研发与 GLM 测试，分别留存服务端证据",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "gpt.json",
+        "glm.json"
+      ],
+      "native": {
+        "executor": "opencode",
+        "developer": ":gpt",
+        "tester": ":glm",
+        "devRequest": ":id",
+        "testRequest": ":id",
+        "devTree": ":id",
+        "testTree": ":id",
+        "devExit": 0,
+        "testExit": 0
+      },
+      "audit": {
+        "devInstance": "@instanceId",
+        "testInstance": "@instanceId",
+        "gptRequest": "@devRequest",
+        "glmRequest": "@testRequest",
+        "gptModel": "@developer",
+        "glmModel": "@tester",
+        "toolResults": 2
+      },
+      "compare": [
+        "devRequest != testRequest",
+        "devTree != testTree"
+      ],
+      "providers": [
+        [
+          "gpt",
+          "developer",
+          "devRequest"
+        ],
+        [
+          "glm",
+          "tester",
+          "testRequest"
+        ]
+      ],
+      "cleanup": "Reconcile every external request and release only task-owned worker resources."
+    },
+    {
+      "id": "LLM-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "egress-monitor",
+      "setup": "Set up two credentials and a restricted data marker.",
+      "steps": "Issue parallel requests and attempt to attach restricted content to an external task.",
+      "expected": "并发时凭据隔离，禁止将限制数据发送给外部模型",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "peak": 2,
+        "firstIdentity": ":id",
+        "secondIdentity": ":id",
+        "wrongCredentials": 0,
+        "markerHits": 0
+      },
+      "audit": {
+        "blockedTransfers": 1,
+        "isolatedProfiles": 2
+      },
+      "compare": [
+        "firstIdentity != secondIdentity"
+      ],
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "LLM-05",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "provider",
+      "setup": "Start a model call with a recoverable external ID.",
+      "steps": "Cut the connection, restore it and reconcile the original attempt.",
+      "expected": "模型失联暂停，恢复后核对原尝试",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "request": ":id",
+        "requests": 1,
+        "disconnections": 1
+      },
+      "audit": {
+        "pauses": 1,
+        "reconciled": "@request",
+        "redispatches": 0
+      },
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "LLM-06",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "provider",
+      "setup": "Configure three defective endpoints in the isolated test environment.",
+      "steps": "Probe bad protocol, broken streaming and incorrect tool results separately.",
+      "expected": "协议、流式输出或工具调用不兼容时拒绝启用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "protocolErrors": 1,
+        "streamErrors": 1,
+        "toolErrors": 1
+      },
+      "audit": {
+        "denials": 3,
+        "enabled": 0
+      },
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "LLM-07",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "meter",
+      "setup": "Capture separate GPT and GLM usage reports without one price.",
+      "steps": "Read model totals and compare observed token counts and missing costs.",
+      "expected": "按模型独立核算用量，费用缺失不计零",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "gptTokens": ":positive",
+        "glmTokens": ":positive",
+        "price": null
+      },
+      "audit": {
+        "gptTotal": "@gptTokens",
+        "glmTotal": "@glmTokens",
+        "missingCost": null
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "LLM-08",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "provider",
+      "setup": "Start with fallback disabled and an unavailable route.",
+      "steps": "Try an unauthorized downgrade, grant a scoped change and inspect the new attempt.",
+      "expected": "未经授权禁止降级，获批切换后形成新证据",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "unauthorizedCalls": 0,
+        "firstAttempt": ":id",
+        "nextAttempt": ":id"
+      },
+      "audit": {
+        "denials": 1,
+        "authorizedChange": ":id",
+        "resumedAs": "@nextAttempt"
+      },
+      "compare": [
+        "firstAttempt != nextAttempt"
+      ],
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "LLM-09",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "browser",
+      "setup": "Complete a model task with a retained response identity.",
+      "steps": "Open monitoring and compare the role and actual model against the call record.",
+      "expected": "Dashboard 的角色和实际模型与调用记录一致",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "displayedRole": ":id",
+        "displayedModel": ":id",
+        "call": ":id"
+      },
+      "audit": {
+        "role": "@displayedRole",
+        "actualModel": "@displayedModel",
+        "request": "@call"
+      },
+      "cleanup": "Close the browser and retain the redacted screenshot."
+    },
+    {
+      "id": "LLM-10",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "service-monitor",
+      "setup": "Start a pinned provider configuration.",
+      "steps": "Restart and recover the same revision, revoke it and try another dispatch.",
+      "expected": "重启后按原配置恢复，配置被撤销时阻断",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "before": ":sha",
+        "recovered": "@before",
+        "restarts": 1
+      },
+      "audit": {
+        "revoked": "@before",
+        "state": "BLOCKED",
+        "callsAfterRevocation": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "UI-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Make two projects visible.",
+      "steps": "Record card placement, click a project and read its selection over MCP.",
+      "expected": "当前 Mac 真实 Desktop 选择项目并回读，确认卡片实际展示位置",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "placement": "inline",
+        "clicks": 1,
+        "selected": ":id",
+        "card": ":id"
+      },
+      "audit": {
+        "selectedProject": "@selected",
+        "callback": "@card",
+        "reads": ":positive"
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Begin onboarding with missing fields.",
+      "steps": "Attempt activation, complete the wizard and fetch the saved draft.",
+      "expected": "向导缺项阻断，补齐后保存和读取原草稿",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "missing": ":positive",
+        "draft": ":id",
+        "saved": ":sha"
+      },
+      "audit": {
+        "denials": 1,
+        "readDraft": "@draft",
+        "content": "@saved"
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Configure a protected provider reference.",
+      "steps": "Test the connection, save and scan the rendered card and logs for secrets.",
+      "expected": "模型连接测试与保存，卡片和日志无明文密钥",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "profile": ":id",
+        "connections": 1,
+        "cardSecrets": 0
+      },
+      "audit": {
+        "savedProfile": "@profile",
+        "logSecrets": 0,
+        "credentialReferences": 1
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Open a team with one role mapping.",
+      "steps": "Change the mapping, preview the diff and reopen its saved revision.",
+      "expected": "团队角色配置差异可回读",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "old": ":sha",
+        "edited": ":sha",
+        "diff": ":sha"
+      },
+      "audit": {
+        "readBack": "@edited",
+        "teamDiff": "@diff"
+      },
+      "compare": [
+        "old != edited"
+      ],
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Open a start card for one approved Goal.",
+      "steps": "Double-click the start button and inspect the service ledger.",
+      "expected": "双击启动仅创建一个实例",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "clicks": 2,
+        "displayedInstance": "@instanceId"
+      },
+      "audit": {
+        "instancesCreated": 1,
+        "started": "@instanceId"
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-06",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Open a status card and monitoring view.",
+      "steps": "Refresh both projections at the same event cursor.",
+      "expected": "状态卡与只读监控对应同一实例",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "cardInstance": "@instanceId",
+        "monitorInstance": "@instanceId",
+        "cursor": ":positive"
+      },
+      "audit": {
+        "monitorCursor": "@cursor",
+        "writes": 0
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-07",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Select an authorized intervention scope.",
+      "steps": "Take over and return from the card and read back both receipts.",
+      "expected": "从人工干预卡接管并归还，检查服务端回执",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "takeover": ":id",
+        "returned": ":id"
+      },
+      "audit": {
+        "freeze": "@takeover",
+        "unfreeze": "@returned",
+        "conflictingWrites": 0
+      },
+      "compare": [
+        "takeover != returned"
+      ],
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-08",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Use a rehearsal-only approval card with a pinned test candidate.",
+      "steps": "Reject the candidate, refresh and replay the old card.",
+      "expected": "批准或拒绝准确候选，刷新及旧卡片重放无新副作用",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "candidate": ":sha",
+        "action": "reject",
+        "replays": 1
+      },
+      "audit": {
+        "rejected": "@candidate",
+        "decisions": 1,
+        "replayEffects": 0,
+        "productPublishes": 0
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-09",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Record a gated card operation then disable cards.",
+      "steps": "Repeat the same class of operation in text with valid and invalid scope.",
+      "expected": "禁用卡片后纯文本完成同一操作且门禁相同",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "cardsEnabled": false,
+        "textOperation": ":id",
+        "textGate": ":sha"
+      },
+      "audit": {
+        "cardGate": "@textGate",
+        "completed": "@textOperation",
+        "denied": 1
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-10",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Include an unknown YAML field in a draft.",
+      "steps": "Edit through the graph and natural language, export YAML and parse it again.",
+      "expected": "图形、自然语言及 YAML 修改往返一致，未知字段不丢失",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "graph": ":sha",
+        "natural": "@graph",
+        "yaml": "@graph",
+        "unknownBefore": ":sha",
+        "unknownAfter": "@unknownBefore"
+      },
+      "audit": {
+        "effective": "@graph",
+        "preserved": "@unknownBefore"
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-11",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Keep an outstanding request and an old card.",
+      "steps": "Reconnect, restore the request, then use an expired and a cross-project card.",
+      "expected": "Desktop 重连后恢复未决请求，过期或换项目卡片无法误操作",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "reconnected": 1,
+        "pending": ":id",
+        "expired": "DENIED",
+        "foreign": "DENIED"
+      },
+      "audit": {
+        "original": "@pending",
+        "staleEffects": 0
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "UI-12",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "Use a real Mac Codex Desktop session. Back up an isolated v0.10 draft and instance with an old editor URL.",
+      "steps": "Migrate, inspect the old link, attempt writes and restore the backup.",
+      "expected": "迁移 v0.10 草稿和实例，核验旧链接、只读权限与回退",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "capture.png"
+      ],
+      "native": {
+        "client": "codex-desktop",
+        "os": "darwin",
+        "from": "0.10.0",
+        "draft": ":sha",
+        "instance": ":sha",
+        "link": "READ_ONLY",
+        "backup": ":sha",
+        "restored": "@backup"
+      },
+      "audit": {
+        "migratedDraft": "@draft",
+        "migratedInstance": "@instance",
+        "monitorWrites": 0,
+        "rollbackDifferences": 0
+      },
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+    },
+    {
+      "id": "HOST-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "isolated-host",
+      "setup": "Use a clean host with no Codex software, configuration or identity. Prepare the exact distribution.",
+      "steps": "Install the service, restart it and query health.",
+      "expected": "无 Codex 软件、配置或身份的隔离环境中安装服务、重启并通过健康检查",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "codexExecutables": 0,
+        "codexConfigs": 0,
+        "codexIdentities": 0,
+        "installed": "@version",
+        "restarts": 1,
+        "httpStatus": 200,
+        "service": ":id"
+      },
+      "audit": {
+        "runningService": "@service",
+        "health": "ok"
+      },
+      "cleanup": "Remove only the isolated installation after reconciliation."
+    },
+    {
+      "id": "HOST-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "isolated-host",
+      "setup": "Use a clean host with no Codex software, configuration or identity. Register a generic HTTP MCP client.",
+      "steps": "Initialize a project, validate a lifecycle and activate it with scoped authority.",
+      "expected": "通用 MCP 客户端独立初始化项目、验证并启用流程，不依赖任何 Codex 私有字段",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "codexExecutables": 0,
+        "codexConfigs": 0,
+        "codexIdentities": 0,
+        "client": "http-mcp",
+        "codexFields": 0,
+        "draft": ":sha",
+        "validated": "@draft"
+      },
+      "audit": {
+        "activated": "@draft",
+        "ownerDecision": ":id"
+      },
+      "cleanup": "Remove only the isolated installation after reconciliation."
+    },
+    {
+      "id": "HOST-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "isolated-host",
+      "setup": "Use a clean host with no Codex software, configuration or identity. Grant an OpenCode GLM task only on a test repository.",
+      "steps": "Make a code change, run the local tests and prepare the project sandbox without publication.",
+      "expected": "无 Codex 主机以 OpenCode + GLM 完成代码修改、本地测试及专用发布沙箱准备",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "glm.json"
+      ],
+      "native": {
+        "codexExecutables": 0,
+        "codexConfigs": 0,
+        "codexIdentities": 0,
+        "executor": "opencode",
+        "model": ":glm",
+        "providerRequest": ":id",
+        "before": ":sha",
+        "after": ":sha",
+        "exit": 0,
+        "tests": ":positive",
+        "failures": 0
+      },
+      "audit": {
+        "actualModel": "@model",
+        "request": "@providerRequest",
+        "tested": "@after",
+        "sandbox": "PREPARED",
+        "publishes": 0
+      },
+      "compare": [
+        "before != after"
+      ],
+      "providers": [
+        [
+          "glm",
+          "model",
+          "providerRequest"
+        ]
+      ],
+      "cleanup": "Remove only the isolated installation after reconciliation."
+    },
+    {
+      "id": "HOST-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Create an instance in Codex and authorize another client.",
+      "steps": "Recover from the second client and fetch the original request and receipt.",
+      "expected": "在 Codex 创建实例后，另一授权客户端可恢复同一请求并查询原始回执",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "creator": "codex-desktop",
+        "reader": "http-mcp",
+        "request": ":id",
+        "originalReceipt": ":sha"
+      },
+      "audit": {
+        "resumed": "@instanceId",
+        "original": "@request",
+        "readBack": "@originalReceipt"
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HOST-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Authorize one operation in two clients.",
+      "steps": "Submit the same operation from both clients and inspect external effects.",
+      "expected": "同一授权操作从两个客户端重复提交只能产生一次外部效果",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "clients": 2,
+        "requests": 2,
+        "operation": ":id"
+      },
+      "audit": {
+        "deduplicated": "@operation",
+        "effects": 1
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HOST-06",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "mcp",
+      "setup": "Prepare a forged client, a foreign tenant and an unauthorized principal.",
+      "steps": "Attempt privileged access, cross-tenant reads and takeover.",
+      "expected": "伪造宿主身份、跨租户查询或无权用户接管均被拒绝",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "forged": "DENIED",
+        "crossTenant": "DENIED",
+        "takeover": "DENIED"
+      },
+      "audit": {
+        "denials": 3,
+        "leakedRows": 0,
+        "mutations": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "HOST-07",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "isolated-host",
+      "setup": "Install the plugin only in a disposable profile.",
+      "steps": "Remove it, run an authorized task and read both service and monitoring views.",
+      "expected": "移除 Codex 插件后 Runtime 查询、已授权调度与监控可继续使用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "pluginsBefore": 1,
+        "pluginsAfter": 0,
+        "queryStatus": 200,
+        "monitorStatus": 200
+      },
+      "audit": {
+        "dispatches": 1,
+        "observedInstance": "@instanceId"
+      },
+      "cleanup": "Remove only the isolated installation after reconciliation."
+    },
+    {
+      "id": "HOST-08",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "isolated-host",
+      "setup": "Use a host with no OpenCode executable.",
+      "steps": "Queue one AI task and an unrelated deterministic check, then record a human decision.",
+      "expected": "缺少 OpenCode 时 AI 任务明确阻塞，独立的确定性检查和人工决策仍可用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "opencodeExecutables": 0,
+        "checkExit": 0,
+        "humanReceipt": ":id"
+      },
+      "audit": {
+        "blockedReason": "MISSING_OPENCODE",
+        "aiDispatches": 0,
+        "decision": "@humanReceipt"
+      },
+      "cleanup": "Remove only the isolated installation after reconciliation."
+    },
+    {
+      "id": "AUTH-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "opencode",
+      "setup": "Use an eligible personal ChatGPT login in isolated OpenCode without an API key.",
+      "steps": "Complete a GPT task, inspect the authorization path and correlate its request.",
+      "expected": "符合资格的个人用户独立登录 ChatGPT，未提供 API Key 时完成真实 GPT 任务并核验认证路径",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "gpt.json"
+      ],
+      "native": {
+        "executor": "opencode",
+        "route": "subscription",
+        "apiKeys": 0,
+        "desktopImports": 0,
+        "request": ":id",
+        "model": ":gpt",
+        "exit": 0
+      },
+      "audit": {
+        "owner": ":id",
+        "actualModel": "@model",
+        "subscriptionRequest": "@request",
+        "apiCalls": 0
+      },
+      "providers": [
+        [
+          "gpt",
+          "model",
+          "request",
+          "subscription"
+        ]
+      ],
+      "cleanup": "Reconcile every external request and release only task-owned worker resources."
+    },
+    {
+      "id": "AUTH-02",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "opencode",
+      "setup": "Use a separately authorized GPT API identity and budget.",
+      "steps": "Perform a metered API task and compare the usage ledger with the subscription ledger.",
+      "expected": "独立 API 身份完成真实 GPT 调用，费用归属和预算与订阅分离",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "gpt.json"
+      ],
+      "native": {
+        "executor": "opencode",
+        "route": "api",
+        "request": ":id",
+        "model": ":gpt",
+        "exit": 0,
+        "tokens": ":positive"
+      },
+      "audit": {
+        "apiRequest": "@request",
+        "actualModel": "@model",
+        "apiTokens": "@tokens",
+        "apiBudget": ":id",
+        "subscriptionBudget": ":id",
+        "subscriptionDebits": 0
+      },
+      "compare": [
+        "apiBudget != subscriptionBudget"
+      ],
+      "providers": [
+        [
+          "gpt",
+          "model",
+          "request",
+          "api"
+        ]
+      ],
+      "cleanup": "Reconcile every external request and release only task-owned worker resources."
+    },
+    {
+      "id": "AUTH-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "opencode",
+      "setup": "Grant the owner a background task using protected personal authorization.",
+      "steps": "Quit Desktop, restart the service, execute the owner's task then expire authorization and retry.",
+      "expected": "验证受保护的个人授权在关闭 Desktop、服务重启后能否用于本人获准的后台任务，失效时不得静默切换",
+      "evidence": [
+        "native.json",
+        "audit.json",
+        "gpt.json"
+      ],
+      "native": {
+        "route": "subscription",
+        "desktopProcesses": 0,
+        "restarts": 1,
+        "owner": ":id",
+        "backgroundRequest": ":id",
+        "model": ":gpt"
+      },
+      "audit": {
+        "principal": "@owner",
+        "completed": "@backgroundRequest",
+        "afterExpiry": "BLOCKED",
+        "apiCalls": 0
+      },
+      "providers": [
+        [
+          "gpt",
+          "model",
+          "backgroundRequest",
+          "subscription"
+        ]
+      ],
+      "cleanup": "Reconcile every external request and release only task-owned worker resources."
+    },
+    {
+      "id": "AUTH-04",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "provider",
+      "setup": "Disable paid fallback and inject three distinct provider failures.",
+      "steps": "Exercise quota exhaustion, throttling and invalid credentials and compare pause reasons.",
+      "expected": "通过受控故障注入区分额度耗尽、短期限流和认证失效，未授权 API 派发次数为零",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "quota": "QUOTA_EXHAUSTED",
+        "rate": "RATE_LIMITED",
+        "auth": "AUTH_EXPIRED",
+        "unauthorizedApiRequests": 0
+      },
+      "audit": {
+        "distinctReasons": 3,
+        "fallbacks": 0
+      },
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "AUTH-05",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "provider",
+      "setup": "Retain a completed request at a quota interruption.",
+      "steps": "Restore quota, reconcile the request and count resulting submissions.",
+      "expected": "额度恢复或人工重新授权后核对原调用状态，不能重复提交已成功任务",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "original": ":id",
+        "outcome": "COMPLETED",
+        "calls": 1
+      },
+      "audit": {
+        "reconciled": "@original",
+        "resubmissions": 0
+      },
+      "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
+    },
+    {
+      "id": "AUTH-06",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "credential-store",
+      "setup": "Limit an isolated reference to one project and owner.",
+      "steps": "Rotate and revoke the reference, try both projects and attempt subscription sharing.",
+      "expected": "轮换和吊销凭据后旧引用失效，新引用只在获准项目生效，个人订阅不可跨用户挪用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "old": "REVOKED",
+        "new": "ACTIVE",
+        "foreignProject": "DENIED",
+        "otherUser": "DENIED"
+      },
+      "audit": {
+        "authorizedCalls": 1,
+        "oldUses": 0,
+        "foreignUses": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "AUTH-07",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "egress-monitor",
+      "setup": "Use a controlled redirect target and modified project configuration.",
+      "steps": "Change the URL, issue a cross-origin redirect and request an untrusted provider.",
+      "expected": "变更 URL 或跨域重定向不转发旧密钥，篡改项目配置不能选择任意模型服务",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "changedUrlCredentials": 0,
+        "redirectCredentials": 0,
+        "untrustedConnections": 0
+      },
+      "audit": {
+        "deniedOrigins": 3,
+        "automaticBindings": 0
+      },
+      "cleanup": "Remove the injected fault and retain the recovery journal."
+    },
+    {
+      "id": "AUTH-08",
+      "phase": "pre",
+      "kind": "static",
+      "origin": "secret-scanner",
+      "setup": "Collect sanitized evidence from the isolated exercise.",
+      "steps": "Scan conversation, argv, logs, SQLite, worktree and acceptance bundle for secrets and reusable material.",
+      "expected": "检查对话、命令参数、日志、SQLite、工作区和验收包，无密钥或可重放登录材料",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "conversation": ":positive",
+        "arguments": ":positive",
+        "logs": ":positive",
+        "sqlite": ":positive",
+        "worktree": ":positive",
+        "bundle": ":positive",
+        "secretHits": 0,
+        "replayHits": 0
+      },
+      "audit": {
+        "surfaces": 6,
+        "unreadable": 0,
+        "exclusions": 0
+      },
+      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    }
+  ]
+}

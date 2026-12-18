@@ -1,0 +1,335 @@
+"""R2 version adapter for the common Python runner. Only anonymous readback may use the network."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+from http.client import HTTPException
+from pathlib import Path
+import re
+import sys
+
+from common.sandbox import Observation, execute_cases, order_cases, read_json, require, sha256
+from common.store import RunStore, canonical_sha
+from controller.github import GitHub
+
+ROOT = Path(__file__).resolve().parents[4]
+BASE = ROOT / 'test/e2e-v0'
+sys.path.insert(0, str(BASE))
+import product_v011 as product
+
+VERSION = product.VERSION
+SCENARIOS = BASE / 'cases/product/lifecycle-v011.json'
+PROFILE = BASE / 'profiles/acceptance-v011.json'
+SOURCE = ROOT / 'governance/acceptance-v011.json'
+PHASE = {'candidate': 'pre', 'published': 'post'}
+FILES = {'evopilot-runtime-0.11.0-darwin-arm64.tar.gz', 'evopilot-next-runtime-0.11.0.tgz',
+         'distribution-manifest.json', 'runtime-dependency-lock.json', 'SHA256SUMS', 'source-revision.txt'}
+PINS = ('version', 'tag', 'repository', 'repositoryId', 'workflow', 'sourceCommit', 'runId', 'attempt',
+        'artifactId', 'artifactSha256', 'files', 'conclusion', 'pre', 'post', 'deferred')
+
+
+def registry():
+    versions = BASE / 'versions'
+    path = versions / (VERSION + '-contract.json')
+    registration = versions / (VERSION + '.json')
+    require(path.resolve() == path and registration.resolve() == registration and read_json(registration) ==
+            dict(version=VERSION, status='active', contract=path.name, sha256=sha256(path)[7:]),
+            'R2 registration drift')
+    c = read_json(path)
+    previous = versions / '0.10.0-contract.json'
+    required = (SOURCE, SCENARIOS, PROFILE, previous)
+    require(c['version'] == VERSION and c['sourceBinding'] == 'exact-source-ci-candidate'
+            and c['previous'] == '0.10.0' and c['deferred'] == []
+            and all(p.resolve() == p for p in required)
+            and c['inputs'] == {str(p.relative_to(ROOT)): sha256(p)[7:] for p in required},
+            'Version or input drift')
+    official, catalog, profiles = read_json(SOURCE), read_json(SCENARIOS), read_json(PROFILE)
+    rows = catalog['cases']
+    require(official['version'] == VERSION and catalog['schema'] == 'runtime-v011-cases/v1'
+            and profiles['schema'] == 'runtime-v011-phases/v1' and catalog['failure']
+            and official['cases'] == [dict(id=x['id'], phase=x['phase'], observe=x['expected']) for x in rows]
+            and len({x['id'] for x in rows}) == len(rows) == 88 and len(c['pre']) == 87
+            and c['post'] == ['DEL-04'], 'R2 scenario drift')
+    for mode, phase in PHASE.items():
+        require(c[phase] == [x['id'] for x in rows if x['phase'] == phase]
+                and profiles[mode] == dict(phase=phase, cases=c[phase],
+                    requires=[] if phase == 'pre' else ['candidate', 'public-readback']), 'Phase drift')
+    for row in rows:
+        require(all(row[k] for k in ('setup', 'steps', 'expected', 'origin', 'native', 'audit', 'cleanup'))
+                and row['kind'] in ('live', 'fault', 'static')
+                and row['evidence'][:2] == ['native.json', 'audit.json'], 'Incomplete case: ' + row['id'])
+    old = read_json(previous)
+    history = [k for change in ('carry', 'change', 'retire') for k in c[change]]
+    mapped = {k for change in ('carry', 'change') for group in c[change].values() for k in group}
+    require(sorted(history) == sorted(old['pre'] + old['post']) and
+            sorted([*mapped, *c['add']]) == sorted(c['pre'] + c['post']), 'Incomplete v0.10 delta')
+    return c
+
+
+def verify_distribution(c, directory):
+    contract = registry()
+    require(c['version'] == VERSION and c['tag'] == 'v' + VERSION
+            and c['repository'] == 'yeliang-wang/evopilot-runtime' and c['repositoryId'] == 1416265295
+            and c['workflow'] == '.github/workflows/ci.yml' and c['conclusion'] == 'success'
+            and re.fullmatch('[0-9a-f]{40}', c['sourceCommit'])
+            and re.fullmatch('[0-9a-f]{64}', c['artifactSha256'])
+            and all(type(c[k]) is int and c[k] > 0 for k in ('runId', 'artifactId', 'attempt'))
+            and all(c[k] == contract[k] for k in ('pre', 'post', 'deferred')), 'Candidate mismatch')
+    require(directory.is_absolute() and directory.resolve() == directory and not directory.is_relative_to(ROOT)
+            and directory.is_dir() and set(c['files']) == FILES == {p.name for p in directory.iterdir()},
+            'Distribution inventory mismatch')
+    for name in FILES:
+        pin, path = c['files'][name], directory / name
+        require(path.is_file() and path.resolve() == path and path.stat().st_nlink == 1
+                and type(pin['bytes']) is int and 0 < pin['bytes'] == path.stat().st_size
+                and sha256(path)[7:] == pin['sha256'], 'Distribution drift: ' + name)
+    require((directory / 'source-revision.txt').read_bytes() == (c['sourceCommit'] + '\n').encode(),
+            'Source revision drift')
+    return canonical_sha(c['files'])
+
+
+def _published_identity(c):
+    ids = c.get('assetIds')
+    require(type(c.get('releaseId')) is int and c['releaseId'] > 0
+            and isinstance(ids, dict) and set(ids) == FILES
+            and all(type(i) is int and i > 0 for i in ids.values())
+            and len(set(ids.values())) == len(FILES), 'Expected original publication and asset IDs')
+
+
+def public_readback(c):
+    """Read from the fixed public origin without consulting credentials or a local distribution."""
+    _published_identity(c)
+    require(c['repository'] == 'yeliang-wang/evopilot-runtime' and c['repositoryId'] == 1416265295
+            and c['tag'] == 'v' + VERSION and re.fullmatch('[0-9a-f]{40}', c['sourceCommit'])
+            and set(c['files']) == FILES, 'Unexpected public readback subject')
+    remote = GitHub('')
+    base, tag, head = '/repos/' + c['repository'], c['tag'], c['sourceCommit']
+    page = 'https://github.com/' + c['repository'] + '/releases/'
+
+    def identity():
+        repo = remote.api(base, public=True)
+        require(repo['full_name'] == c['repository'] and repo['id'] == c['repositoryId']
+                and repo['private'] is False, 'Wrong public repository')
+        ref = remote.api(base + '/git/ref/tags/' + tag, public=True)
+        require(ref['ref'] == 'refs/tags/' + tag and ref['object']['type'] == 'commit'
+                and ref['object']['sha'] == head, 'Wrong public tag')
+        release = remote.api(base + '/releases/tags/' + tag, public=True)
+        require(type(release['id']) is int and release['id'] == c['releaseId']
+                and release['tag_name'] == tag and release['target_commitish'] == head
+                and release['html_url'] == page + 'tag/' + tag and release['draft'] is False
+                and release['prerelease'] is True and isinstance(release['assets'], list)
+                and len(release['assets']) == len(FILES), 'Wrong published release')
+        seen = set()
+        for asset in release['assets']:
+            name = asset['name']
+            require(name in FILES and name not in seen and asset['state'] == 'uploaded'
+                    and type(asset['id']) is int and asset['id'] == c['assetIds'][name]
+                    and type(asset['size']) is int and asset['size'] == c['files'][name]['bytes']
+                    and asset['digest'] == 'sha256:' + c['files'][name]['sha256']
+                    and asset['browser_download_url'] == page + 'download/' + tag + '/' + name,
+                    'Wrong public asset')
+            seen.add(name)
+
+    try:
+        identity()
+        commit = remote.api(base + '/commits/' + head, public=True)
+        require(commit['sha'] == head, 'Public commit mismatch')
+        files = {}
+        for name in sorted(FILES):
+            data = remote.anonymous(page + 'download/' + tag + '/' + name)
+            observed = dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+            require(observed == c['files'][name], 'Public asset bytes differ: ' + name)
+            files[name] = dict(observed, id=c['assetIds'][name])
+        identity()  # Reject replacement of an object while reading its assets.
+    except (HTTPException, OSError, KeyError, TypeError) as error:
+        raise ValueError('Incomplete anonymous release readback') from error
+    return dict(repository=c['repository'], repositoryId=c['repositoryId'], tag=tag,
+                releaseId=c['releaseId'], sourceCommit=head, assets=files)
+
+
+def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
+    require(mode in PHASE and re.fullmatch('sha256:[a-f0-9]{64}', tool), 'Unknown profile or tool')
+    if binding is not None:
+        expected = dict(runId=run_id, version=VERSION, sourceCommit=c['sourceCommit'], toolDigest=tool,
+                        artifactSha256=c['artifactSha256'], attempt=c['attempt'], ciRunId=c['runId'],
+                        artifactId=c['artifactId'], siteNonce=binding['siteNonce'])
+        require(re.fullmatch('[a-f0-9]{64}', binding['siteNonce'])
+                and canonical_sha(binding) == canonical_sha(expected), 'Wrong release attempt')
+    phase = PHASE[mode]
+    source = evidence / ('source-ci-%d' % c['runId']) / 'distribution'
+    digest = verify_distribution(c, source)
+    product.private(evidence, folder=True)
+    folder = product.private(evidence / 'acceptance-v011' / phase, folder=True)
+    ids = c[phase]
+    files = set(ids)
+    if phase == 'post':
+        _published_identity(c)
+        require(prerequisite and verify_distribution(c, folder / 'distribution') == digest,
+                'Missing retained distribution')
+        files.add('distribution')
+    require({p.name for p in folder.iterdir()} == files, 'Missing or foreign scenario')
+    cases = {x['id']: x for x in read_json(SCENARIOS)['cases']}
+    inputs = {k: canonical_sha(product.inventory(folder / k, cases[k])) for k in ids}
+    pins = {k: c[k] for k in PINS}
+    if phase == 'post':
+        pins.update(releaseId=c['releaseId'], assetIds=c['assetIds'])
+    return dict(schema='runtime-v011-e2e/v1', version=VERSION, mode=mode, runId=run_id, toolDigest=tool,
+                sourceCommit=c['sourceCommit'], candidate=pins, distribution=digest, evidence=str(evidence),
+                prerequisite=prerequisite, releaseAttempt=binding, contractDigest=canonical_sha(registry()),
+                inputs=inputs)
+
+
+class Verifier:
+    def __init__(self, plan):
+        self.plan = plan
+        self.public = None
+        self.base = Path(plan['evidence']) / 'acceptance-v011' / PHASE[plan['mode']]
+        self.cases = {x['id']: x for x in read_json(SCENARIOS)['cases']}
+
+    def read(self, key):
+        observed = product.verify(self.cases[key], self.plan['candidate'], self.base / key)
+        require(observed['digest'] == self.plan['inputs'][key], 'Observation drift')
+        if key == 'DEL-04':
+            # Re-read for each invocation, including report, but only once within its lock.
+            if self.public is None:
+                self.public = public_readback(self.plan['candidate'])
+            observed['publicReadback'] = self.public
+        return observed
+
+    def start(self, case, operation_id):
+        try:
+            return Observation(operation_id, 'PASS', self.read(case['id']), True)
+        except (ValueError, RuntimeError, KeyError, TypeError, OSError, OverflowError):
+            return Observation(operation_id, 'FAIL', dict(caseId=case['id'], reason='INVALID_EVIDENCE'))
+
+    def observe(self, operation_id):
+        return Observation(operation_id, 'UNKNOWN', dict(reason='UNCONFIRMED_OPERATION'))
+
+
+def summarize(record, verifier):
+    plan = verifier.plan
+    phase = PHASE[plan['mode']]
+    ids = plan['candidate'][phase]
+    rows = (record.state() or {}).get('cases', {})
+    require(set(rows) <= {'runtime:' + key for key in ids}, 'Unregistered ledger entries')
+    states, receipts, seen = {}, {}, set()
+    for key in ids:
+        name = 'runtime:' + key
+        row = rows.get(name, {})
+        status = row.get('status', 'PENDING')
+        states[key] = status
+        if status == 'PASS':
+            op = row['evidenceId']
+            intent = dict(case=name, operationId=op)
+            saved = record.evidence(op)
+            raw = verifier.read(key)
+            require(record.intent(op) == intent and saved == dict(
+                intent=intent, state='PASS', cleanupVerified=True, raw=raw), 'Receipt changed: ' + key)
+            refs = {raw['operation'], *raw['receipts']}
+            require(not seen.intersection(refs), 'Reused operation or receipt')
+            seen.update(refs)
+            receipts[key] = canonical_sha(saved)
+    passed = len(receipts)
+    decision = 'PASS' if passed == len(ids) else 'INCOMPLETE'
+    if set(states.values()) - {'PASS', 'PENDING'}:
+        decision = 'FAIL'
+    if record.pending_writes() or record.pending_intents():
+        decision = 'BLOCKED'
+    return dict(runId=record.run_id, version=VERSION, mode=plan['mode'], phase=phase,
+                sourceCommit=plan['sourceCommit'], planDigest=canonical_sha(plan),
+                releaseBound=plan['releaseAttempt'] is not None, releaseAuthorized=False,
+                required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[])
+
+
+def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, binding=None, step=False):
+    require(directory and directory.is_absolute() and directory.resolve() == directory
+            and not directory.is_relative_to(ROOT), 'Private run root required')
+    require(mode in PHASE and action in ('plan', 'run', 'resume', 'status', 'preflight', 'report'), 'Unknown operation')
+    create = action == 'plan'
+    with RunStore(directory / PHASE[mode], create=create).lock(run_id, create=create) as record:
+        if not create:
+            retained = record.frozen()
+            if c is None:
+                c, evidence = retained['candidate'], Path(retained['evidence'])
+        require(c and evidence and not evidence.is_relative_to(directory)
+                and not directory.is_relative_to(evidence), 'Keep private state and evidence separate')
+        prerequisite = None
+        if mode == 'published':
+            previous = dispatch(directory, run_id, 'report', 'candidate', tool, c=c, evidence=evidence, binding=binding)
+            require(previous['decision'] == 'PASS', 'Missing completed candidate acceptance')
+            prerequisite = canonical_sha(previous)
+        plan = freeze(run_id, mode, c, tool, evidence, binding, prerequisite)
+        if create:
+            record.initialize(plan)
+        require(record.frozen() == plan, 'Wrong attempt or stale plan')
+        verifier = Verifier(plan)
+        if action in ('run', 'resume'):
+            if action == 'run':
+                require(record.state() is None and not record.pending_intents(), 'Use resume')
+            before = summarize(record, verifier)
+            require(before['decision'] != 'FAIL', 'Preserve the failed run and plan a new attempt')
+            if before['decision'] == 'BLOCKED':
+                return before  # Uncertain intent or incomplete write. Do not seal or redispatch.
+            ids = c[PHASE[mode]]
+            cases = order_cases([dict(id=key, dependsOn=ids[i - 1:i] if i else []) for i, key in enumerate(ids)])
+            recovering = action == 'resume'
+            for case in cases:
+                if case['id'] in before['receipts']:
+                    continue
+                state = execute_cases(record, 'runtime', [case], verifier)
+                if step or state['decision'] != 'PASS':
+                    break
+                if recovering:
+                    # A crash may leave an immutable receipt one step ahead of the ledger.
+                    # Recheck that receipt against its native inputs before advancing.
+                    require(case['id'] in summarize(record, verifier)['receipts'], 'Unconfirmed recovery')
+                    recovering = False
+            require(plan == freeze(run_id, mode, c, tool, evidence, binding, prerequisite), 'Inputs changed')
+        return summarize(record, verifier)
+
+
+def _release(mode, directory, run_id, c, tool, github_get, evidence, readonly, *, binding):
+    require(binding is not None, 'Controller attempt required')
+    args = dict(directory=directory, run_id=run_id, mode=mode, tool=tool, c=c, evidence=evidence, binding=binding)
+    # initialize() checks the exact retained plan, including the controller's original nonce.
+    # An initial intent can precede the plan. Completed or blocked attempts never resume.
+    report = dispatch(action='report' if readonly else 'plan', **args)
+    if not readonly and report['decision'] == 'INCOMPLETE':
+        report = dispatch(action='resume', **args)
+    require(report['decision'] == 'PASS' and report['releaseBound'], 'Incomplete ' + mode + ' evidence')
+    return canonical_sha(report)
+
+
+def candidate(*args, **kwargs):
+    return _release('candidate', *args, **kwargs)
+
+
+def published(*args, **kwargs):
+    return _release('published', *args, **kwargs)
+
+
+def cli(argv, tool_digest):
+    parser = argparse.ArgumentParser(prog='e2e', allow_abbrev=False)
+    parser.add_argument('--version', choices=[VERSION], required=True)
+    parser.add_argument('--run-root', type=Path)
+    parser.add_argument('action', choices=['version-status', 'plan', 'run', 'resume', 'status', 'preflight', 'report'])
+    parser.add_argument('run_id', nargs='?')
+    parser.add_argument('--mode', choices=list(PHASE), default='candidate')
+    parser.add_argument('--binding', type=Path)
+    parser.add_argument('--evidence-dir', type=Path)
+    parser.add_argument('--step', action='store_true')
+    args = parser.parse_args(argv)
+    contract = registry()
+    if args.action == 'version-status':
+        return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
+                    deferred=[], releaseAuthorized=False, productAcceptance='NOT_EVALUATED')
+    require(args.run_id and args.run_root, 'Specify --run-root and run ID')
+    require(not args.step or args.action in ('run', 'resume'), 'Step only during run or resume')
+    require(bool(args.binding) == bool(args.evidence_dir) == (args.action == 'plan'),
+            'Specify --binding and --evidence-dir only for plan')
+    c = read_json(product.private(args.binding)) if args.binding else None
+    result = dispatch(args.run_root, args.run_id, args.action, args.mode, tool_digest,
+                      c=c, evidence=args.evidence_dir, step=args.step)
+    if result['decision'] in ('FAIL', 'BLOCKED') or (args.action == 'report' and result['decision'] != 'PASS'):
+        result['state'] = 'BLOCKED'
+    return result

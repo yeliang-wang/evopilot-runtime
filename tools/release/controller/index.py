@@ -2,11 +2,9 @@
 """Runtime bindings for the DataRig release lifecycle. No model or chat dependency."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
-import re
 from pathlib import Path
 import sqlite3
 import secrets
@@ -321,6 +319,17 @@ def rehearsal(directory, operation, tool, remote=None):
 
 
 def preview(c, repo, evidence, actor):
+    if c.get('version') == '0.11.0':
+        require(c['tag'] == 'v0.11.0', 'Unexpected version')
+        docs = {name: sha(subprocess.check_output(['git', 'show', c['sourceCommit'] + ':' + name], cwd=repo))
+                for name in ('README.md', 'README_CN.md', 'docs/runtime-v011-preview.md',
+                             'docs/zh-CN/runtime-v011-preview.md')}
+        notes = (evidence / 'RELEASE-NOTES.md').read_bytes()
+        require(sha(notes) == c['notesSha256'], 'Release notes changed')
+        return Preview(c['repository'], c['repositoryId'], c['tag'], c['sourceCommit'],
+                       c['mainBefore'], c['sourceCommit'], actor, 'EvoPilot Runtime v0.11.0 Preview',
+                       notes.decode(), {k:v['sha256'] for k,v in c['files'].items()}, docs,
+                       ('https://github.com/'+c['repository']+'/releases/tag/'+c['tag'],))
     docs = {}
     for path in ('README.md', 'README_CN.md', 'docs/runtime-v010-preview.md',
                  'docs/zh-CN/runtime-v010-preview.md'):
@@ -546,50 +555,78 @@ def execute(operation, directory, run_id, plan=None, host=None):
             return result
 
 
+def deliver_v011(directory, run_id, candidate, evidence, *, host):
+    """Trusted operator entry. The CLI has no authority to construct a host or a ticket."""
+    import v011
+    import acceptance_v011
+    rs = sys.modules[__name__]
+    if host is None:
+        raise Waiting('Independent release host required')
+    v011._private(directory, directory=True)
+    with RunStore(directory, create=False).lock(run_id, create=False) as record, \
+            closing(ReleaseState(directory)) as journal:
+        def review():
+            original = v011._candidate(rs, directory, candidate, evidence)
+            require(record.frozen() == original, 'Candidate changed after site acceptance')
+            journal.check(run_id, original)
+            checked = v011._site(rs, journal, run_id, directory, original, readonly=True, delivery=True)
+            c = checked['contract']
+            require(c['sourceCommit'] != c['mainBefore'], 'Distinct R2 candidate required')
+            synced = journal.has_intent(run_id, 'github.sync') and \
+                github_get(c, 'branches/main')['commit']['sha'] == c['sourceCommit']
+            v011._qualify(rs, directory, run_id, checked, host, synced=synced)
+            return checked
+
+        plan = review()
+        c = plan['contract']
+        repo, base = Path(plan['candidate']), Path(plan['evidence'])
+        def authorize(scope, binding):
+            if scope == 'main' and not journal.receipt(run_id, 'fresh'):
+                return False
+            require(review() == plan, 'Release inputs changed')
+            return host.permit(scope, binding, plan) is True
+
+        pub = Promotion(journal, run_id, preview(c, repo, base, host.actor_id), host.transport, authorize)
+        prior = journal.receipt(run_id, 'github.publish')
+        if prior:
+            rid = prior['id']
+        else:
+            assets = base / ('source-ci-%d' % c['runId']) / 'distribution'
+            rid = pub.publish({name: (assets / name).read_bytes() for name in c['files']})
+        pub.readback(rid)
+        receipt = journal.receipt(run_id, 'github.publish')
+        require(receipt and receipt['id'] == rid and set(receipt['assets']) == set(c['files']),
+                'Missing original publication')
+        binding = journal.intent(run_id, 'S3')['binding']
+        key, first = claim_fresh(journal, run_id, rid, c['reviewDigest'],
+                                 dict(site=plan['site'], assetIds=receipt['assets']))
+        # The trusted provider must reconcile the same attempt after a lost response.
+        # It must neither run the legacy simulation nor write to the daily installation.
+        release = dict(c, releaseId=rid, assetIds=receipt['assets'])
+        attestation = host.fresh_or_reconcile(plan, key[-1], first)
+        require(isinstance(attestation, dict) and attestation.get('attempt') == key[-1]['attempt']
+                and attestation.get('releaseId') == rid and attestation.get('sourceCommit') == c['sourceCommit']
+                and attestation.get('reviewDigest') == c['reviewDigest']
+                and attestation.get('cleaned') is True and attestation.get('realDesktop') is True,
+                'Fresh installation unverified')
+        post = acceptance_v011.published(directory / 'acceptance-v011', run_id, release,
+                                          plan['toolDigest'], github_get, base, False, binding=binding)
+        audit = base / 'acceptance-v011/post/DEL-04/audit.json'
+        require(attestation.get('auditDigest') == file_digest(audit).hexdigest(),
+                'Unbound post-release verification')
+        journal.reconcile(*key, dict(reportDigest=post, hostDigest=canonical_sha(attestation)))
+        pub.sync_main()
+        docs = pub.verify_docs()
+        require(not journal.status(run_id)['pending'], 'Unresolved delivery operations')
+        return dict(state='PUBLIC_VERIFIED', releaseId=rid, sourceCommit=c['sourceCommit'],
+                    post=post, documents=docs, dailyInstallation='NOT_EVALUATED')
+
+
 def main():
-    if sys.argv[1:2] == ['e2e']:
-        os.umask(0o077)
-        return acceptance.cli(sys.argv[2:], *gate(), github_get)
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation', choices=('gate','plan','start','resume','retry-site','readiness','status','verify','checks','parity','rehearse','reconcile','cleanup-rehearsal'))
-    parser.add_argument('--candidate', type=Path)
-    parser.add_argument('--evidence', type=Path)
-    parser.add_argument('--upstream', type=Path)
-    parser.add_argument('--state-dir', type=Path)
-    parser.add_argument('--run-id')
-    args = parser.parse_args()
+    """A historical run must use its pinned controller in a separate checkout."""
     os.umask(0o077)
-    if args.operation == 'parity':
-        return parity(args.upstream)
-    if args.operation == 'gate':
-        return dict(status='ALIGNED',toolDigest=gate()[1],releaseAuthorized=False)
-    plan = None
-    if args.operation in ('start','plan'):
-        require(args.candidate and args.evidence, 'Specify --candidate and --evidence')
-        plan = make_plan(args.candidate,args.evidence)
-        if args.operation == 'plan':
-            return plan
-    require(args.state_dir, 'Specify --state-dir')
-    directory = private_path(args.state_dir)
-    require(not directory.is_relative_to(ROOT), 'Private root required')
-    if args.operation in ('rehearse','reconcile','cleanup-rehearsal'):
-        return rehearsal(directory,args.operation,gate()[1])
-    if args.operation == 'readiness':
-        report = read(directory / 'result.json')
-        binding = identity()
-        require(report['status'] == 'PASS' and ci.read_current_receipt(directory, report['runId'], binding) == report,
-                'Missing or stale sandbox self-tests')
-        for check in CHECKS:
-            require(re.search(check.assertion, (directory / (check.id + '.log')).read_text(), re.MULTILINE),
-                    'Missing self-test assertions')
-        return dict(state='READY', scope='sandbox-only', releaseAuthorized=False, **binding)
-    if args.operation == 'checks':
-        return checks(directory)
-    require(args.run_id, 'Specify --run-id')
-    if plan:
-        require(not any(directory.is_relative_to(Path(plan[key])) for key in ('candidate','evidence')),
-                'Keep private state outside immutable inputs')
-    return execute(args.operation, directory, args.run_id, plan)
+    from v011 import cli
+    return cli(sys.argv[1:], sys.modules[__name__])
 
 
 if __name__ == '__main__':

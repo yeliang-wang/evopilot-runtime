@@ -218,23 +218,36 @@ retain the original paths in historical evidence.
 
 ## v0.11.0 Preview — Autonomous Lifecycle Orchestration
 
-**Planning only (2026-12-14).** Design and implementation are NOT_STARTED. Acceptance is NOT_EVALUATED. This entry leaves the published Runtime v0.10.0 Preview and all existing gates unchanged. It grants no execution, installation or release authority.
+R2 approved for implementation. Product acceptance and publication are pending.
+The [replacement ADR](architecture/runtime-v011-host-independence.md) supersedes
+the original proposal for Runtime to launch Codex CLI. The [migration plan](runtime-v011-migration.md)
+requires equivalent management capability before retiring the existing editor.
+Keep v0.10 receipts, assets and gates bound to their original source.
 
-**Outcome.** After an authorized Goal enters through Codex Expert, Runtime can coordinate Codex agents through development, independent review, CI, recovery and release preparation even when Desktop disconnects. Stop at a real decision, unresolved outcome or budget limit. Record a retrospective after the run.
-
-| Milestone | Planned outcome |
+| Milestone | Required outcome |
 | --- | --- |
-| M1 | Role profiles with bounded permissions, tools, model and reasoning capabilities |
-| M2 | Runtime-initiated Codex CLI execution independent of Desktop |
-| M3 | Serial and parallel tasks, independent review and bounded rework |
-| M4 | Isolated local workspaces, conflict checks and safe cleanup |
-| M5 | Versioned project workflows and reusable subflows that preserve mandatory Base gates |
-| M6 | Pause, takeover, handback and selective recovery without duplicate dispatch or stale evidence |
-| M7 | Usage, concurrency and retry budgets with repeated-failure detection |
-| M8 | Run retrospectives and reviewable improvement proposals without automatic policy changes |
-| M9 | Extend only the existing lifecycle editor and read-only live monitor |
-| M10 | Pin published Ontology and Harness assets while preserving independent ownership |
+| M1 | Role profiles, separate GPT subscription and API authentication, GLM and scoped credentials |
+| M2 | A bounded local worker starts OpenCode as the sole new AI executor |
+| M3 | Serial and parallel work with independent review and bounded rework |
+| M4 | Isolated workspaces, permission limits, conflict checks and safe cleanup |
+| M5 | Versioned project workflows and reusable subflows that preserve Base gates |
+| M6 | Pause, takeover, handback and selective recovery without duplicate dispatch |
+| M7 | Usage and concurrency budgets, bounded retries and repeated-failure detection |
+| M8 | Evidence-linked retrospectives with no automatic policy changes |
+| M9 | Read-only project overview and live monitor after management parity |
+| M10 | Pin published Ontology and Harness assets without modifying them |
+| M11 | Codex Expert, interactive cards, equivalent text operations and real Desktop tests |
+| M12 | Independent service and generic HTTP MCP operation on a host without Codex |
 
-**Proposed acceptance baseline.** Use a dedicated test project. Keep applicable regressions. Plan 50 cases across execution (6), orchestration (6), recovery (7), configuration (5), intervention (5), budgets (5), retrospectives (4), Dashboard (4), asset governance (4) and delivery (4). Require real Codex execution and Desktop disconnection evidence. Label simulated faults separately. Plan 49 checks before separate release approval and one fresh download, installation and verification after publication.
+Follow the [engineering sequence](../governance/release/roadmap-v011.json) before
+product implementation. The [Target](../governance/target-v011.json) binds the
+[machine roadmap](../governance/roadmap-v011.json) and [88 conditions](../governance/acceptance-v011.json).
+Require real Desktop disconnection, independent OpenCode execution, GPT and GLM
+collaboration and both GPT authentication paths. Preserve fault injection labels.
+Before a separate candidate decision require 87 cases, applicable regressions,
+CI and live private R12 qualification. DEL-04 requires anonymous public readback,
+fresh installation and real verification after publication. No deferred cases.
 
-**Deferred.** Other agent vendors, distributed workers, scheduling, a standalone LLM gateway and a new chat workbench remain outside this milestone. No DataRig production runs or sibling upgrades. Detailed design, a scoped Target and execution await a separate request.
+Use a dedicated test project. No production DataRig work, sibling upgrades,
+shared personal credentials, implicit paid fallback, alternative AI executor,
+new LLM gateway, distributed scheduling or WorkBuddy qualification.

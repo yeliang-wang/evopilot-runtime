@@ -1,0 +1,502 @@
+"""R2 engineering checks and read-only release preflight for Runtime 0.11.0."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from contextlib import closing, contextmanager, redirect_stdout
+from datetime import datetime, timezone
+import gzip
+from hashlib import sha256
+import io
+import json
+import os
+import posixpath
+from pathlib import Path
+import re
+import secrets
+import stat
+import sys
+import tarfile
+import zipfile
+import zlib
+
+from common import run as ci
+from common.release_lifecycle import private_path, read, read_bytes, require, Waiting
+from common.source_tree import file_digest
+from common.store import RunStore, canonical_sha
+from host import private_json
+from state import ReleaseState
+from verification import _expect, _git, _verify_archive, _verify_log
+
+ROOT = Path(__file__).resolve().parents[3]
+GOV = ROOT / 'governance/release'
+SUITE = ROOT / 'test/e2e-v0/versions'
+VERSION = '0.11.0'
+BASELINE = '2c3185f30a109bd4b181725500bbc9d70bcd6f1d'
+HISTORICAL_TOOL = 'sha256:b92e6d5a2d190f837961a02b10084f2ec3832e3b6157558d8263deb0780ae00e'
+# canonical_sha({path: sha256(blob)}) for BASELINE under ROOTS, excluding index.py.
+HISTORICAL_INPUTS = 'sha256:ecdb359e92746696d70768019b02b32b79a694c395ba6488333f9dcd08692f0e'
+# Keep the allow-list independent from a mutable Target. Product scope is
+# enforced separately by the product Roadmap and its own work packets.
+ROOTS = ('governance/release/', 'tools/release/', 'test/e2e-v0/', 'test/test-common/e2e/', 'test/ci/')
+PACKET = {
+    'governance/release/roadmap-v011.json', 'governance/release/target-v011.json',
+    'tools/release/controller/index.py', 'tools/release/controller/v011.py',
+    'test/e2e-v0/versions/0.11.0.json', 'test/e2e-v0/versions/0.11.0-contract.json',
+    'test/e2e-v0/cases/product/lifecycle-v011.json', 'test/e2e-v0/profiles/acceptance-v011.json',
+    'test/e2e-v0/product_v011.py', 'test/e2e-v0/README-v011.md',
+    'test/test-common/e2e/runner/acceptance_v011.py',
+    'test/ci/release-sandbox-v011.test.py', 'test/ci/release-acceptance-v011.test.py',
+}
+CHECKS = tuple(ci.Check(name, 'test/ci/release-' + name + '.test.py',
+                        r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z')
+               for name in ('sandbox-v011', 'acceptance-v011'))
+
+
+def _pin(path):
+    require(path.is_file() and path.resolve() == path, 'Missing or linked input: ' + path.name)
+    return file_digest(path).hexdigest()
+
+
+def _scope(paths):
+    require(len(paths) == len(PACKET) and set(paths) == PACKET, 'Unexpected RS1 work packet')
+    _git(ROOT, 'merge-base', '--is-ancestor', BASELINE, 'HEAD')
+    changed = set()
+    for args in (('diff', '--no-ext-diff', '--name-only', '-z', '--no-renames', BASELINE),
+                 ('ls-files', '-z', '--others', '--exclude-standard')):
+        changed.update(filter(None, _git(ROOT, *args, '--', *ROOTS).decode().split('\0')))
+    changed.discard('test/ci/roadmap-v011.test.mjs')  # Bound by the product Target.
+    require(not changed - PACKET, 'Outside RS1 packet: ' + ','.join(sorted(changed - PACKET)))
+    # Include every shared and historical engineering dependency in the current
+    # digest. A new tool cannot inherit the rehearsal or readiness of a prior one.
+    original = _git(ROOT, 'ls-tree', '-rz', '--name-only', BASELINE, '--', *ROOTS)
+    inventory = set(filter(None, original.decode().split('\0'))) - PACKET
+    frozen = {name: _pin(ROOT / name) for name in inventory}
+    require(canonical_sha(frozen) == HISTORICAL_INPUTS, 'Historical RS1 input drift')
+    return canonical_sha({**frozen, **{name: _pin(ROOT / name) for name in PACKET}})
+
+
+def gate(rs):
+    target = read(GOV / 'target-v011.json')
+    packet = target['workPackets']['RS1']
+    _expect(target, dict(schema='evopilot-evolution-target/v1', id='runtime-sandbox-RS1-v011',
+                         targetVersion=VERSION, engineeringBaseline=BASELINE, releaseAuthorized=False,
+                         roadmapDigest=_pin(GOV / 'roadmap-v011.json'),
+                         acceptanceDigest=_pin(GOV / 'acceptance.json'),
+                         sharedSourceDigest=_pin(ROOT / 'tools/release/common/sources.json'),
+                         contractDigest=_pin(SUITE / '0.11.0-contract.json'),
+                         versionRegistry={VERSION: _pin(SUITE / '0.11.0.json')}), 'RS1 R2 target')
+    require(packet['paths'] == read(ROOT / 'governance/target-v011.json')['engineering'],
+            'Product and sandbox engineering scope differ')
+    tool = _scope(packet['paths'])
+    legacy = read(GOV / 'target.json')
+    original = read(GOV / 'roadmap.json')
+    historical = read(GOV / 'versions/0.10.0.json')
+    rs.test_root(legacy)
+    rs.acceptance.registry(historical, legacy, original)
+    roadmap = read(GOV / 'roadmap-v011.json')
+    _expect(roadmap, dict(schema='runtime-release-engineering/v1', owner='runtime', milestone='RS1',
+                          revision='0.11.0-R2', language='Python', sequence=original['sequence'],
+                          upstream=rs.parity()['commit'],
+                          reviewSha256='d9ad226990074b5f94e4981385d4a902ae21ce385ed6baa5b9bdd731bd2ea82e',
+                          historical=dict(version='0.10.0', source=BASELINE, toolDigest=HISTORICAL_TOOL,
+                                          deferred=historical['deferred'], checks=[x.id for x in rs.CHECKS])),
+            'RS1 R2 roadmap')
+    _expect(roadmap['qualification'], dict(**original['qualification'], requireCurrentToolDigest=True,
+                                          requireIndependentDecision=True, pre=87, post=['DEL-04'], deferred=[]),
+            'RS1 R2 qualification')
+    inventory = read(GOV / 'acceptance.json')
+    require(list(inventory['required']) == packet['acceptance'] == ['R%02d' % n for n in range(1, 13)]
+            and inventory['allowSkipped'] is False and inventory['productEvidenceIndependent'] is True
+            and inventory['required']['R12']['requiresLive'] is True, 'Engineering inventory mismatch')
+    import acceptance_v011
+    c = acceptance_v011.registry()
+    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 87
+            and 'DEL-04' not in c['pre'] and c['post'] == ['DEL-04'] and c['deferred'] == [],
+            'Require 87 pre-release cases and DEL-04 after publication')
+    return c, tool
+
+
+def identity(rs):
+    _, tool = gate(rs)
+    return dict(version=VERSION, sourceCommit=_git(ROOT, 'rev-parse', 'HEAD').decode().strip(),
+                toolDigest=tool, releaseProfileDigest=ci.file_digest(SUITE / '0.11.0-contract.json'),
+                inventoryDigest=canonical_sha({x.id: [x.script, x.assertion] for x in CHECKS}))
+
+
+@contextmanager
+def _inventory(rs):
+    # Configure the unchanged DataRig host hooks for just this invocation.
+    previous = ci.CHECKS, ci.identity
+    ci.CHECKS, ci.identity = CHECKS, lambda: identity(rs)
+    try:
+        yield
+    finally:
+        ci.CHECKS, ci.identity = previous
+
+
+def _private(path, *, directory=False):
+    info = path.lstat()
+    require(path.resolve() == path and not path.is_relative_to(ROOT) and info.st_uid == os.geteuid()
+            and stat.S_IMODE(info.st_mode) == (0o700 if directory else 0o600)
+            and (stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode) and info.st_nlink == 1),
+            'Expected private evidence: ' + path.name)
+    return path
+
+
+def readiness(rs, directory):
+    _private(directory, directory=True)
+    report = private_json(directory / 'result.json')
+    binding = identity(rs)
+    for check in CHECKS:
+        log = _private(directory / (check.id + '.log'))
+        require(re.search(check.assertion, log.read_text(), re.MULTILINE), 'Missing self-test assertions')
+    with _inventory(rs):
+        require(report['status'] == 'PASS' and report['runId'] and
+                ci.read_current_receipt(directory, report['runId'], binding) == report,
+                'Missing or stale 0.11.0 self-tests')
+    return dict(state='READY', scope='sandbox-only', releaseAuthorized=False,
+                receiptDigest=canonical_sha(report), **binding)
+
+
+def checks(rs, directory):
+    binding = identity(rs)
+    directory.mkdir(mode=0o700)
+    with _inventory(rs), redirect_stdout(sys.stderr):
+        code = ci.run_checks(directory)
+    require(not code and binding == identity(rs), 'Sandbox self-tests failed or inputs changed')
+    readiness(rs, directory)
+    return private_json(directory / 'result.json')
+
+
+def observe_ci(c, get):
+    """Only inspect the named source run and artifact. Never dispatch a workflow."""
+    run = get(c, 'actions/runs/%d' % c['runId'])
+    source = c['sourceCommit']
+    _expect(run, dict(id=c['runId'], run_attempt=c['attempt'], path=c['workflow'],
+                      head_branch=c['branch'], head_sha=source), 'CI run')
+    repo = dict(id=c['repositoryId'], full_name=c['repository'])
+    for key in ('repository', 'head_repository'):
+        _expect(run.get(key), repo, key)
+    if run['status'] in ('queued', 'in_progress'):
+        raise Waiting('Observe the original source CI run')
+    _expect(run, dict(status='completed', conclusion='success'), 'CI outcome')
+    artifact = get(c, 'actions/artifacts/%d' % c['artifactId'])
+    _expect(artifact, dict(id=c['artifactId'], expired=False, name=f'evopilot-runtime-{source}-package',
+                           digest='sha256:' + c['artifactSha256']), 'CI artifact')
+    _expect(artifact.get('workflow_run'), dict(id=c['runId'], head_sha=source,
+            repository_id=repo['id'], head_repository_id=repo['id'], head_branch=c['branch']), 'CI producer')
+    # A run ID survives a rerun. Reject artifacts retained from an earlier
+    # attempt even when the branch, source commit and artifact name match.
+    def instant(value):
+        require(isinstance(value, str) and value.endswith('Z'), 'Missing CI observation time')
+        return datetime.fromisoformat(value[:-1] + '+00:00')
+    expiry, size = artifact['expires_at'], artifact['size_in_bytes']
+    require(instant(run['run_started_at']) <= instant(artifact['created_at']) <= instant(run['updated_at']),
+            'Artifact not produced in the observed attempt')
+    require(instant(expiry) > datetime.now(timezone.utc) and type(size) is int
+            and 0 < size <= 256 * 1024 * 1024, 'Expired or unavailable artifact')
+    return dict(runId=run['id'], attempt=run['run_attempt'], artifactId=artifact['id'],
+                digest=artifact['digest'], bytes=size, expiresAt=expiry)
+
+
+# Node's spec reporter can emit identical names in different nested suites.
+# Bind the sorted multiset, including duplicates, from the full R2 baseline.
+REGRESSION_COUNT = 1797
+REGRESSION_DIGEST = 'sha256:004c5767e98c6e3f434a8066ee081515a6d9cc845c5dea1b90cf74973370bb71'
+
+
+def verify_regressions(names, additions):
+    require(isinstance(additions, list) and all(isinstance(name, str) and name.strip() for name in additions)
+            and len(names) == REGRESSION_COUNT + len(additions), 'Regression inventory count mismatch')
+    remaining = Counter(names)
+    remaining.subtract(additions)
+    require(all(n >= 0 for n in remaining.values()) and
+            canonical_sha(dict(tests=sorted(remaining.elements()))) == REGRESSION_DIGEST,
+            'Regression inventory missing or substituted baseline tests')
+
+
+def _json(data):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs), 'Duplicate package metadata key')
+        return obj
+    value = json.loads(data.decode(), object_pairs_hook=unique)
+    require(isinstance(value, dict), 'Invalid package metadata')
+    return value
+
+
+def _tar(raw, metadata, *, standalone):
+    """Read bounded regular files in memory. Never extract or follow a link."""
+    inventory, documents, expanded = {}, {}, 0
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as data, tarfile.open(fileobj=data, mode='r:') as archive:
+            for item in archive:
+                path = item.name
+                require(re.fullmatch(r'package/[A-Za-z0-9_@. /+-]+', path)
+                        and all(part not in ('', '.', '..') for part in path.split('/')),
+                        'Unsafe package path')
+                name = path[8:]
+                require(name not in inventory and len(inventory) < 20000, 'Duplicate or excessive package entries')
+                if standalone and item.issym():
+                    require(item.mode == 0o777 and item.size == 0 and not posixpath.isabs(item.linkname)
+                            and not re.search(r'[\x00-\x1f\x7f\\]', item.linkname), 'Unsafe package link')
+                    inventory[name] = dict(type='symlink', target=item.linkname)
+                    continue
+                expanded += item.size
+                require(item.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and not item.issparse()
+                        and item.mode in (0o644, 0o755) and 0 <= item.size <= 32 << 20
+                        and expanded <= 512 << 20, 'Unsupported package entry')
+                with archive.extractfile(item) as stream:
+                    content = stream.read()
+                require(len(content) == item.size, 'Truncated package entry')
+                inventory[name] = dict(type='file', sha256=sha256(content).hexdigest(),
+                                       bytes=item.size, mode=item.mode)
+                if name in metadata:
+                    documents[name] = _json(content)
+            # Validate gzip integrity and reject a second payload after the end marker.
+            data.seek(archive.offset)
+            tail = data.read(12289)
+            require(1024 <= len(tail) <= 12288 and not any(tail), 'Invalid package terminator')
+    except (tarfile.TarError, EOFError, gzip.BadGzipFile, zlib.error) as error:
+        raise ValueError('Invalid package archive') from error
+    for name, entry in inventory.items():
+        require(not any(str(parent) in inventory for parent in Path(name).parents), 'Package path conflict')
+        if entry['type'] == 'symlink':
+            target = posixpath.normpath(posixpath.join(posixpath.dirname(name), entry['target']))
+            require(inventory.get(target, {}).get('type') == 'file', 'Escaping or unresolved package link')
+    return inventory, documents
+
+
+def verify_packages(c, candidate, distribution):
+    """Mirror the Runtime publisher's full npm and standalone distribution profiles."""
+    def material(name, maximum):
+        path = distribution / name
+        pin = c['files'][name]
+        require(0 < path.stat().st_size == pin['bytes'] <= maximum, 'Invalid asset size')
+        data = path.read_bytes()
+        require(sha256(data).hexdigest() == pin['sha256'], 'Asset changed during validation')
+        return data
+
+    version = c['version']
+    sums = ''.join(c['files'][name]['sha256'] + '  ' + name + '\n'
+                   for name in sorted(c['files']) if name != 'SHA256SUMS')
+    require(material('SHA256SUMS', 4096) == sums.encode(), 'SHA256SUMS mismatch')
+    require(material('source-revision.txt', 41) == (c['sourceCommit'] + '\n').encode(), 'Source mismatch')
+    lock_bytes = material('runtime-dependency-lock.json', 2 << 20)
+    require(lock_bytes == read_bytes(candidate / 'package-lock.json'), 'Source dependency lock mismatch')
+    lock = _json(lock_bytes)
+    pkg = _json(read_bytes(candidate / 'package.json'))
+    identity = dict(name='@evopilot-next/runtime', version=version)
+    _expect(pkg, identity, 'Runtime package')
+    _expect(lock, dict(**identity, lockfileVersion=3), 'Runtime lock')
+    _expect(lock['packages'][''], dict(**identity, dependencies=pkg['dependencies']), 'Root dependencies')
+    production = {key: entry for key, entry in lock['packages'].items() if key and not entry.get('dev')}
+    require(production and pkg['dependencies'] and all(
+        re.fullmatch(r'\d+\.\d+\.\d+', expected) and
+        production['node_modules/' + name]['version'] == expected
+        for name, expected in pkg['dependencies'].items()), 'Missing or unpinned dependency')
+
+    plugin = 'plugins/codex/.codex-plugin/plugin.json'
+    hidden = 'node_modules/.package-lock.json'
+    standalone = 'evopilot-runtime-' + version + '-darwin-arm64.tar.gz'
+    manifest = _json(material('distribution-manifest.json', 8 << 20))
+    metadata = {hidden, plugin} | {name + '/package.json' for name in production}
+    files, docs = _tar(material(standalone, 256 << 20), metadata, standalone=True)
+    expected = dict(schema='runtime-standalone-distribution/v1', version=version,
+                    archiveDigest=c['files'][standalone]['sha256'], files=files)
+    require(canonical_sha(manifest) == canonical_sha(expected), 'Standalone manifest mismatch')
+    require(files['package-lock.json']['sha256'] == sha256(lock_bytes).hexdigest(),
+            'Standalone dependency lock mismatch')
+    _expect(docs[hidden], dict(**identity, lockfileVersion=3, packages=production), 'Installed lock')
+    for name, pin in production.items():
+        _expect(docs[name + '/package.json'], dict(name=name.split('node_modules/')[-1],
+                                                   version=pin['version']), 'Installed dependency')
+    _expect(docs[plugin], dict(name='evopilot-runtime', version=version), 'Plugin identity')
+    npm, _ = _tar(material('evopilot-next-runtime-' + version + '.tgz', 256 << 20), set(), standalone=False)
+    require(npm == {name: pin for name, pin in files.items()
+                    if name != 'package-lock.json' and not name.startswith('node_modules/')},
+            'npm and standalone package mismatch')
+    required = {'package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/server/cli.js',
+                'dist/installation/installer.js', 'dist/host/header-helper.js', 'dist/dashboard/index.html',
+                plugin, 'plugins/codex/mcp.template.json', 'plugins/codex/skills/evopilot-runtime-expert/SKILL.md'}
+    require(required <= npm.keys() and all(npm[key]['bytes'] > 0 for key in required),
+            'Incomplete Runtime distribution')
+    # npm excludes .gitignore from shipped directories. Every other declared
+    # source entry must match the clean Git checkout, including the plugin.
+    tracked = _git(candidate, 'ls-tree', '-rz', '--name-only', c['sourceCommit'], '--',
+                   'package.json', *pkg['files']).decode().split('\0')
+    shipped = {key for key in tracked if key and Path(key).name != '.gitignore'}
+    require(shipped == {key for key in npm if not key.startswith('dist/')}
+            and all(_pin(candidate / key) == npm[key]['sha256'] for key in shipped),
+            'Package source inventory mismatch')
+
+
+def _candidate(rs, directory, candidate, evidence):
+    import acceptance_v011
+    candidate = private_path(candidate)
+    evidence = _private(private_path(evidence), directory=True)
+    roots = [ROOT, candidate, evidence, directory]
+    require(all(not a.is_relative_to(b) for i, a in enumerate(roots)
+                for j, b in enumerate(roots) if i != j), 'Require separate source, evidence and state')
+    checks = readiness(rs, directory / 'checks')
+    c = private_json(evidence / 'CANDIDATE.json')
+    catalog = acceptance_v011.registry()
+    _expect(c, dict(version=VERSION, tag='v' + VERSION, sourceCommit=checks['sourceCommit'],
+                    repository='yeliang-wang/evopilot-runtime', repositoryId=1416265295, platform='darwin-arm64',
+                    workflow='.github/workflows/ci.yml', conclusion='success', releaseAuthorized=False,
+                    targetDigest=_pin(ROOT / 'governance/target-v011.json'),
+                    pre=catalog['pre'], post=['DEL-04'], deferred=[]), 'R2 candidate')
+    metadata = {'platform', 'releaseAuthorized', 'targetDigest', 'branch', 'mainBefore',
+                'sourceTests', 'notesSha256'}
+    if 'additionalRegressionNames' in c:
+        metadata.add('additionalRegressionNames')
+    require(set(c) == set(acceptance_v011.PINS) | metadata
+            and all(set(pin) == {'sha256', 'bytes'} for pin in c['files'].values())
+            and isinstance(c['branch'], str) and c['branch']
+            and re.fullmatch('[a-f0-9]{40}', c['mainBefore'])
+            and all(type(c[k]) is int and c[k] > 0 for k in ('runId', 'attempt', 'artifactId', 'sourceTests')),
+            'Invalid candidate identity or regression count')
+    notes = read_bytes(_private(evidence / 'RELEASE-NOTES.md'))
+    require(notes.strip() and rs.sha(notes) == c['notesSha256'], 'Release notes drift')
+    for repo in (ROOT, candidate):
+        require(_git(repo, 'rev-parse', '--show-toplevel').decode().strip() == str(repo)
+                and _git(repo, 'rev-parse', 'HEAD').decode().strip() == c['sourceCommit']
+                and not _git(repo, 'status', '--porcelain', '--untracked-files=all'),
+                'Release requires clean exact source and tool checkouts')
+    _git(candidate, 'merge-base', '--is-ancestor', c['mainBefore'], c['sourceCommit'])
+    require(read(candidate / 'package.json')['version'] == VERSION, 'Package version drift')
+    source = evidence / ('source-ci-%d' % c['runId'])
+    acceptance_v011.verify_distribution(c, source / 'distribution')
+    archive = _private(source / 'source-artifact.zip')
+    try:
+        _verify_archive(c, source)
+    except zipfile.BadZipFile as error:
+        raise ValueError('Invalid source artifact') from error
+    verify_packages(c, candidate, source / 'distribution')
+    logs, tests = {}, []
+    for path in (evidence / 'local-regression.log', source / 'source-ci.log'):
+        raw = read_bytes(_private(path))
+        log = raw.decode()
+        _verify_log(log, c['sourceTests'])
+        tests.append(sorted(re.findall(r'✔ (.+) \([0-9.]+ms\)', log)))
+        logs[path.name] = rs.sha(raw)
+    require(tests[0] == tests[1] and len(tests[0]) == c['sourceTests'], 'Regression inventory mismatch')
+    verify_regressions(tests[0], c.get('additionalRegressionNames', []))
+    require(f"SHA256 digest of uploaded artifact zip is {c['artifactSha256']}" in log and
+            f"actions/runs/{c['runId']}/artifacts/{c['artifactId']}" in log, 'CI upload identity drift')
+    ci_run = observe_ci(c, rs.github_get)
+    require(archive.stat().st_size == ci_run['bytes'], 'CI archive size mismatch')
+    return dict(schema='runtime-v011-site/v1', repository=c['repository'], version=VERSION,
+                toolDigest=checks['toolDigest'], checks=checks['receiptDigest'], contract=c,
+                candidate=str(candidate), evidence=str(evidence), sourceCi=ci_run, regressions=logs)
+
+
+def _site(rs, journal, run_id, directory, plan, *, readonly, delivery=False):
+    """Freeze a unique S3 attempt. Lost responses allow observation only."""
+    import acceptance_v011
+    c, tool = plan['contract'], plan['toolDigest']
+    previous = journal.intent(run_id, 'S3')
+    require(previous or not readonly, 'No release-bound S3 attempt')
+    nonce = previous['binding']['siteNonce'] if previous else secrets.token_hex(32)
+    binding = dict(runId=run_id, toolDigest=tool, sourceCommit=c['sourceCommit'],
+                   artifactSha256=c['artifactSha256'], version=VERSION, attempt=c['attempt'],
+                   ciRunId=c['runId'], artifactId=c['artifactId'], siteNonce=nonce)
+    request = canonical_sha(binding)
+    key = run_id, 'S3', request, binding
+    if previous:
+        require(previous['requestId'] == request and previous['binding'] == binding, 'S3 identity changed')
+    if not readonly and not previous:
+        require(journal.claim(*key), 'Observe the original S3 attempt')
+    args = (directory / 'acceptance-v011', run_id, c, tool, rs.github_get, Path(plan['evidence']))
+    receipt = acceptance_v011.candidate(*args, readonly, binding=binding)
+    require(re.fullmatch('sha256:[a-f0-9]{64}', receipt), 'Missing S3 receipt')
+    proof = dict(attempt=request, reportDigest=receipt)
+    if readonly:
+        require(journal.receipt(run_id, 'S3') == proof, 'Missing or stale S3 receipt')
+    else:
+        journal.reconcile(*key, proof)
+    pending = journal.status(run_id)['pending']
+    require(not pending or (delivery is True and all(
+        row['action'] == 'fresh' or row['action'].startswith('github.') for row in pending)),
+        'Unreconciled operation')
+    review = canonical_sha(dict(plan=plan, site=proof))
+    return dict(plan, contract=dict(c, reviewDigest=review), site=proof)
+
+
+def _qualify(rs, directory, run_id, plan, host, *, synced=False):
+    """The independent operator supplies the reviewed host and current decision."""
+    c = plan['contract']
+    main = c['sourceCommit'] if synced is True else c['mainBefore']
+    require(rs.github_get(c, 'branches/main')['commit']['sha'] == main, 'Unreviewed main')
+    if not (directory / 'rehearsal').exists():
+        raise Waiting('Live private R12 qualification required')
+    proof = rs.rehearsal(directory, 'inspect', plan['toolDigest'])
+    _expect(proof, dict(origin='github-live', mode='private-authenticated', toolDigest=plan['toolDigest'],
+                        cleanup='verified', productionReadback=False), 'Live R12')
+    if host is None:
+        raise Waiting('Independent authenticated decision required for ' + canonical_sha(plan))
+    facts = dict(R11='sandbox-only', R12=proof, main=main)
+    require(host.qualified(plan, facts, read(GOV / 'acceptance.json')) is True and
+            host.authenticate_native_decision(plan, run_id) is True, 'Exact current decision required')
+    return dict(state='READY', scope='preflight-only', version=VERSION, planDigest=canonical_sha(plan),
+                r12Digest=proof['journalDigest'], reviewDigest=c['reviewDigest'], releaseAuthorized=False)
+
+
+def release_check(rs, operation, directory, run_id, candidate, evidence, *, host=None):
+    require(operation in ('site', 'preflight'), 'Unsupported release operation')
+    _private(directory, directory=True)
+    readonly = operation == 'preflight'
+    plan = _candidate(rs, directory, candidate, evidence)
+    with RunStore(directory, create=not readonly).lock(run_id, create=not readonly) as record:
+        with closing(ReleaseState(directory, read_only=readonly)) as journal:
+            if not readonly and record.frozen() is None:
+                journal.begin(run_id, plan)
+                require(journal.status(run_id)['eventCount'] == 1, 'Missing original site run')
+                record.initialize(plan)
+            require(record.frozen() == plan, 'Release inputs changed')
+            journal.check(run_id, plan)
+            reviewed = _site(rs, journal, run_id, directory, plan, readonly=readonly)
+            if readonly:
+                return _qualify(rs, directory, run_id, reviewed, host)
+            return dict(state='READY', scope='S3-only', version=VERSION, planDigest=canonical_sha(reviewed),
+                        reviewDigest=reviewed['contract']['reviewDigest'], releaseAuthorized=False)
+
+
+def cli(argv, rs):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--version', action='append')
+    if argv[:1] == ['e2e']:
+        selector, _ = parser.parse_known_args(argv[1:])
+        require(selector.version == [VERSION], 'Specify --version 0.11.0 exactly once')
+        _, tool = gate(rs)
+        import acceptance_v011
+        return acceptance_v011.cli(argv[1:], tool)
+    parser.add_argument('operation', choices=('parity', 'gate', 'checks', 'readiness', 'site', 'preflight',
+                                             'rehearse', 'reconcile', 'cleanup-rehearsal'))
+    parser.add_argument('--upstream', type=Path)
+    parser.add_argument('--state-dir', type=Path)
+    parser.add_argument('--candidate', type=Path)
+    parser.add_argument('--evidence', type=Path)
+    parser.add_argument('--run-id')
+    args = parser.parse_args(argv)
+    if args.operation == 'parity':
+        require(args.version in (None, [VERSION]), 'Unknown sandbox version')
+        return rs.parity(args.upstream)
+    require(args.version == [VERSION], 'Specify --version 0.11.0 once. Replay 0.10.0 at ' + BASELINE)
+    if args.operation == 'gate':
+        return dict(status='ALIGNED', scope='sandbox-only', releaseAuthorized=False, **identity(rs))
+    require(args.state_dir, 'Specify --state-dir')
+    directory = private_path(args.state_dir)
+    require(not directory.is_relative_to(ROOT), 'Private root required')
+    if args.operation == 'checks':
+        return checks(rs, directory)
+    if args.operation == 'readiness':
+        return readiness(rs, directory)
+    if args.operation in ('rehearse', 'reconcile', 'cleanup-rehearsal'):
+        return rs.rehearsal(directory, args.operation, gate(rs)[1])
+    require(args.run_id and args.candidate and args.evidence, 'Specify --run-id, --candidate and --evidence')
+    try:
+        return release_check(rs, args.operation, directory, args.run_id, args.candidate, args.evidence)
+    except Waiting as error:
+        return dict(state='WAITING', reason=str(error), releaseAuthorized=False)

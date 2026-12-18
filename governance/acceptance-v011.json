@@ -1,0 +1,445 @@
+{
+  "version": "0.11.0",
+  "cases": [
+    {
+      "id": "EXEC-01",
+      "phase": "pre",
+      "observe": "真实授权 Goal 启动受限 OpenCode CLI 并回读进程与结果"
+    },
+    {
+      "id": "EXEC-02",
+      "phase": "pre",
+      "observe": "未授权启动被拒且无进程产生"
+    },
+    {
+      "id": "EXEC-03",
+      "phase": "pre",
+      "observe": "CLI 身份或版本不匹配时拒绝派发"
+    },
+    {
+      "id": "EXEC-04",
+      "phase": "pre",
+      "observe": "工具越权被阻止并可审计"
+    },
+    {
+      "id": "EXEC-05",
+      "phase": "pre",
+      "observe": "真实关闭 Desktop 后已授权任务仍产生新证据，重连可读"
+    },
+    {
+      "id": "EXEC-06",
+      "phase": "pre",
+      "observe": "Agent 自报成功但无独立验收时不得通过"
+    },
+    {
+      "id": "ORCH-01",
+      "phase": "pre",
+      "observe": "串行任务严格遵守前置依赖"
+    },
+    {
+      "id": "ORCH-02",
+      "phase": "pre",
+      "observe": "并行任务在独立工作区同时推进"
+    },
+    {
+      "id": "ORCH-03",
+      "phase": "pre",
+      "observe": "同一文件冲突阻止静默覆盖"
+    },
+    {
+      "id": "ORCH-04",
+      "phase": "pre",
+      "observe": "作者不可自批，独立 Reviewer 可驳回"
+    },
+    {
+      "id": "ORCH-05",
+      "phase": "pre",
+      "observe": "返工产生新候选，旧审查不可复用"
+    },
+    {
+      "id": "ORCH-06",
+      "phase": "pre",
+      "observe": "工作区清理不删除用户文件，失败保留现场"
+    },
+    {
+      "id": "REC-01",
+      "phase": "pre",
+      "observe": "服务进程崩溃重启后恢复同一实例"
+    },
+    {
+      "id": "REC-02",
+      "phase": "pre",
+      "observe": "租约争用时只有一个 Worker 有权提交"
+    },
+    {
+      "id": "REC-03",
+      "phase": "pre",
+      "observe": "原 CI 在运行时重连原流水线，不重建"
+    },
+    {
+      "id": "REC-04",
+      "phase": "pre",
+      "observe": "外部写入已成功但响应丢失，读回原 ID"
+    },
+    {
+      "id": "REC-05",
+      "phase": "pre",
+      "observe": "无法确认外部结果时停止，不能自动重发"
+    },
+    {
+      "id": "REC-06",
+      "phase": "pre",
+      "observe": "代码变化仅使依赖它的证据失效"
+    },
+    {
+      "id": "REC-07",
+      "phase": "pre",
+      "observe": "SQLite 迁移并恢复中断记录，校验旧记录和备份"
+    },
+    {
+      "id": "CFG-01",
+      "phase": "pre",
+      "observe": "接入时必填字段不完整只允许保存草稿"
+    },
+    {
+      "id": "CFG-02",
+      "phase": "pre",
+      "observe": "项目继承 Base 并合法扩展子流程"
+    },
+    {
+      "id": "CFG-03",
+      "phase": "pre",
+      "observe": "拒绝循环依赖及绕过必需门禁"
+    },
+    {
+      "id": "CFG-04",
+      "phase": "pre",
+      "observe": "两个草稿并发覆盖时拒绝过时版本"
+    },
+    {
+      "id": "CFG-05",
+      "phase": "pre",
+      "observe": "新 Revision 不改变已运行实例的流程"
+    },
+    {
+      "id": "HUM-01",
+      "phase": "pre",
+      "observe": "暂停阻止新派发并列出在途操作"
+    },
+    {
+      "id": "HUM-02",
+      "phase": "pre",
+      "observe": "人工接管时停止冲突写入"
+    },
+    {
+      "id": "HUM-03",
+      "phase": "pre",
+      "observe": "归还前检测人工变更并重验影响范围"
+    },
+    {
+      "id": "HUM-04",
+      "phase": "pre",
+      "observe": "取消保留证据，迟到结果不能复活任务"
+    },
+    {
+      "id": "HUM-05",
+      "phase": "pre",
+      "observe": "伪造审批人或过期审批无法推进"
+    },
+    {
+      "id": "BUD-01",
+      "phase": "pre",
+      "observe": "并发上限在多个实例间生效"
+    },
+    {
+      "id": "BUD-02",
+      "phase": "pre",
+      "observe": "并发预算预留与核销不重复扣减"
+    },
+    {
+      "id": "BUD-03",
+      "phase": "pre",
+      "observe": "时限耗尽后按策略暂停"
+    },
+    {
+      "id": "BUD-04",
+      "phase": "pre",
+      "observe": "相同错误连续出现时按阈值停止"
+    },
+    {
+      "id": "BUD-05",
+      "phase": "pre",
+      "observe": "重试次数跨重启保留，追加预算需有效授权"
+    },
+    {
+      "id": "RET-01",
+      "phase": "pre",
+      "observe": "复盘可还原各阶段实际耗时及等待时长"
+    },
+    {
+      "id": "RET-02",
+      "phase": "pre",
+      "observe": "按角色汇总实际用量并标记未知"
+    },
+    {
+      "id": "RET-03",
+      "phase": "pre",
+      "observe": "失败归因能跳转到原始证据"
+    },
+    {
+      "id": "RET-04",
+      "phase": "pre",
+      "observe": "建议未经批准不能修改策略或 Base"
+    },
+    {
+      "id": "DASH-01",
+      "phase": "pre",
+      "observe": "项目总览仅显示可授权项目和正确汇总"
+    },
+    {
+      "id": "DASH-02",
+      "phase": "pre",
+      "observe": "运行图呈现并发路径、审查退回和实际节点"
+    },
+    {
+      "id": "DASH-03",
+      "phase": "pre",
+      "observe": "断线有提示，游标缺口恢复后历史无重复"
+    },
+    {
+      "id": "DASH-04",
+      "phase": "pre",
+      "observe": "只读身份即使直接调用写 API 也被拒绝"
+    },
+    {
+      "id": "ASSET-01",
+      "phase": "pre",
+      "observe": "只接受已发布的 Ontology 精确版本"
+    },
+    {
+      "id": "ASSET-02",
+      "phase": "pre",
+      "observe": "只接受已发布的 Harness 精确版本"
+    },
+    {
+      "id": "ASSET-03",
+      "phase": "pre",
+      "observe": "恢复时摘要漂移阻止错误复用"
+    },
+    {
+      "id": "ASSET-04",
+      "phase": "pre",
+      "observe": "不具备资产发布权限，跨项目读取被拒"
+    },
+    {
+      "id": "DEL-01",
+      "phase": "pre",
+      "observe": "核对源码 CI、提交及制品摘要，错配不得晋级"
+    },
+    {
+      "id": "DEL-02",
+      "phase": "pre",
+      "observe": "验证中英文 README、技术文档、迁移和恢复指南一致"
+    },
+    {
+      "id": "DEL-03",
+      "phase": "pre",
+      "observe": "专用项目演练未授权拒绝、已批准发布及响应丢失对账"
+    },
+    {
+      "id": "DEL-04",
+      "phase": "post",
+      "observe": "发布后匿名下载、摘要核验、全新隔离安装、真实 Expert 操作和文档读回均通过"
+    },
+    {
+      "id": "LLM-01",
+      "phase": "pre",
+      "observe": "注册两个独立服务并核验真实连接和身份"
+    },
+    {
+      "id": "LLM-02",
+      "phase": "pre",
+      "observe": "角色映射与指定 Profile 一致，拒绝未获准推理档位"
+    },
+    {
+      "id": "LLM-03",
+      "phase": "pre",
+      "observe": "同一实例真实 GPT 研发与 GLM 测试，分别留存服务端证据"
+    },
+    {
+      "id": "LLM-04",
+      "phase": "pre",
+      "observe": "并发时凭据隔离，禁止将限制数据发送给外部模型"
+    },
+    {
+      "id": "LLM-05",
+      "phase": "pre",
+      "observe": "模型失联暂停，恢复后核对原尝试"
+    },
+    {
+      "id": "LLM-06",
+      "phase": "pre",
+      "observe": "协议、流式输出或工具调用不兼容时拒绝启用"
+    },
+    {
+      "id": "LLM-07",
+      "phase": "pre",
+      "observe": "按模型独立核算用量，费用缺失不计零"
+    },
+    {
+      "id": "LLM-08",
+      "phase": "pre",
+      "observe": "未经授权禁止降级，获批切换后形成新证据"
+    },
+    {
+      "id": "LLM-09",
+      "phase": "pre",
+      "observe": "Dashboard 的角色和实际模型与调用记录一致"
+    },
+    {
+      "id": "LLM-10",
+      "phase": "pre",
+      "observe": "重启后按原配置恢复，配置被撤销时阻断"
+    },
+    {
+      "id": "UI-01",
+      "phase": "pre",
+      "observe": "当前 Mac 真实 Desktop 选择项目并回读，确认卡片实际展示位置"
+    },
+    {
+      "id": "UI-02",
+      "phase": "pre",
+      "observe": "向导缺项阻断，补齐后保存和读取原草稿"
+    },
+    {
+      "id": "UI-03",
+      "phase": "pre",
+      "observe": "模型连接测试与保存，卡片和日志无明文密钥"
+    },
+    {
+      "id": "UI-04",
+      "phase": "pre",
+      "observe": "团队角色配置差异可回读"
+    },
+    {
+      "id": "UI-05",
+      "phase": "pre",
+      "observe": "双击启动仅创建一个实例"
+    },
+    {
+      "id": "UI-06",
+      "phase": "pre",
+      "observe": "状态卡与只读监控对应同一实例"
+    },
+    {
+      "id": "UI-07",
+      "phase": "pre",
+      "observe": "从人工干预卡接管并归还，检查服务端回执"
+    },
+    {
+      "id": "UI-08",
+      "phase": "pre",
+      "observe": "批准或拒绝准确候选，刷新及旧卡片重放无新副作用"
+    },
+    {
+      "id": "UI-09",
+      "phase": "pre",
+      "observe": "禁用卡片后纯文本完成同一操作且门禁相同"
+    },
+    {
+      "id": "UI-10",
+      "phase": "pre",
+      "observe": "图形、自然语言及 YAML 修改往返一致，未知字段不丢失"
+    },
+    {
+      "id": "UI-11",
+      "phase": "pre",
+      "observe": "Desktop 重连后恢复未决请求，过期或换项目卡片无法误操作"
+    },
+    {
+      "id": "UI-12",
+      "phase": "pre",
+      "observe": "迁移 v0.10 草稿和实例，核验旧链接、只读权限与回退"
+    },
+    {
+      "id": "HOST-01",
+      "phase": "pre",
+      "observe": "无 Codex 软件、配置或身份的隔离环境中安装服务、重启并通过健康检查"
+    },
+    {
+      "id": "HOST-02",
+      "phase": "pre",
+      "observe": "通用 MCP 客户端独立初始化项目、验证并启用流程，不依赖任何 Codex 私有字段"
+    },
+    {
+      "id": "HOST-03",
+      "phase": "pre",
+      "observe": "无 Codex 主机以 OpenCode + GLM 完成代码修改、本地测试及专用发布沙箱准备"
+    },
+    {
+      "id": "HOST-04",
+      "phase": "pre",
+      "observe": "在 Codex 创建实例后，另一授权客户端可恢复同一请求并查询原始回执"
+    },
+    {
+      "id": "HOST-05",
+      "phase": "pre",
+      "observe": "同一授权操作从两个客户端重复提交只能产生一次外部效果"
+    },
+    {
+      "id": "HOST-06",
+      "phase": "pre",
+      "observe": "伪造宿主身份、跨租户查询或无权用户接管均被拒绝"
+    },
+    {
+      "id": "HOST-07",
+      "phase": "pre",
+      "observe": "移除 Codex 插件后 Runtime 查询、已授权调度与监控可继续使用"
+    },
+    {
+      "id": "HOST-08",
+      "phase": "pre",
+      "observe": "缺少 OpenCode 时 AI 任务明确阻塞，独立的确定性检查和人工决策仍可用"
+    },
+    {
+      "id": "AUTH-01",
+      "phase": "pre",
+      "observe": "符合资格的个人用户独立登录 ChatGPT，未提供 API Key 时完成真实 GPT 任务并核验认证路径"
+    },
+    {
+      "id": "AUTH-02",
+      "phase": "pre",
+      "observe": "独立 API 身份完成真实 GPT 调用，费用归属和预算与订阅分离"
+    },
+    {
+      "id": "AUTH-03",
+      "phase": "pre",
+      "observe": "验证受保护的个人授权在关闭 Desktop、服务重启后能否用于本人获准的后台任务，失效时不得静默切换"
+    },
+    {
+      "id": "AUTH-04",
+      "phase": "pre",
+      "observe": "通过受控故障注入区分额度耗尽、短期限流和认证失效，未授权 API 派发次数为零"
+    },
+    {
+      "id": "AUTH-05",
+      "phase": "pre",
+      "observe": "额度恢复或人工重新授权后核对原调用状态，不能重复提交已成功任务"
+    },
+    {
+      "id": "AUTH-06",
+      "phase": "pre",
+      "observe": "轮换和吊销凭据后旧引用失效，新引用只在获准项目生效，个人订阅不可跨用户挪用"
+    },
+    {
+      "id": "AUTH-07",
+      "phase": "pre",
+      "observe": "变更 URL 或跨域重定向不转发旧密钥，篡改项目配置不能选择任意模型服务"
+    },
+    {
+      "id": "AUTH-08",
+      "phase": "pre",
+      "observe": "检查对话、命令参数、日志、SQLite、工作区和验收包，无密钥或可重放登录材料"
+    }
+  ]
+}
