@@ -10,7 +10,7 @@ import {exact,record,reject,string} from './errors.js';
 export function serveDashboard(pathname:string,method:string|undefined,res:ServerResponse):boolean{
  if(!['GET','HEAD'].includes(method??''))return false;
  if(pathname==='/'){res.writeHead(302,{location:'/monitor','cache-control':'no-store'});res.end();return true;}
- const page=pathname==='/lifecycle'||pathname==='/monitor';
+ const page=pathname==='/overview'||pathname==='/lifecycle'||pathname==='/monitor';
  if(!page&&!pathname.startsWith('/ui/'))return false;
  const root=fileURLToPath(new URL('../dashboard/',import.meta.url)),manifestPath=join(root,'manifest.json');
  if(!existsSync(manifestPath))reject('DASHBOARD_NOT_BUILT','The selected Runtime package has no built Dashboard',503);

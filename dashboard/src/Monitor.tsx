@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
-import {ApiError,feedbackMonitor,monitor} from './api';
-import {FeedbackMonitorGraph,Graph} from './Graph';
+import {ApiError,feedbackMonitor,readMonitorPages} from './api';
+import {FeedbackMonitorGraph,Graph,TaskGraph} from './Graph';
 import {feedbackStageLabels,feedbackStatusLabels,stageLabels,type FeedbackCase,type FeedbackMonitorPage} from './model';
-import type {MonitorPage,Session} from './types';
+import type {MonitorPage,Session,ExecutionRoute,RunProjection} from './types';
 
 const labels:Record<string,string>={PENDING:'待进行',RUNNING:'进行中',UNKNOWN:'结果待核对',FAILED:'未通过',PASSED:'已通过'};
 const attemptPhases:Record<string,string>={DISPATCHING:'等待派发',WAITING_AGENT:'等待编码 Agent',CI_PENDING:'CI 排队中',CI_RUNNING:'CI 运行中',RUNNING:'进行中',UNKNOWN:'结果待核对',COMPLETE:'已通过',FAILED:'未通过'};
@@ -51,10 +51,11 @@ function FeedbackReviewPanel({entry,observedAt,connected}:{
 }
 
 export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>void}){
+ const target=new URLSearchParams(location.search).get('instance')??'';
  const [page,setPage]=useState<MonitorPage|null>(null),[selected,setSelected]=useState(''),[node,setNode]=useState(''),[message,setMessage]=useState('正在连接实时事件…'),[error,setError]=useState(''),[loading,setLoading]=useState(true),[pages,setPages]=useState(1),[connected,setConnected]=useState(false);
  const [recoveryNotice,setRecoveryNotice]=useState('');
  const [feedback,setFeedback]=useState<FeedbackMonitorPage|null>(null),[feedbackId,setFeedbackId]=useState('');
- const [monitorMode,setMonitorMode]=useState<'feedback'|'base'>('feedback');
+ const [monitorMode,setMonitorMode]=useState<'feedback'|'base'>(target?'base':'feedback');
  const revision=useRef(0),sequence=useRef(0),pageCount=useRef(pages),refreshPage=useRef<(()=>void)|null>(null);pageCount.current=pages;
  useEffect(()=>{
   let closed=false,source:EventSource|undefined,timer:ReturnType<typeof setTimeout>|undefined,refreshing=false,queued=false,cursor='',streamOpen=false,snapshotReady=false,snapshotFailed=false,requiredRevision=0,recovery:ReplayGap|null=null;sequence.current=0;revision.current=0;setPage(null);setFeedback(null);setFeedbackId('');setSelected('');setNode('');setLoading(true);setRecoveryNotice('');setConnected(false);setError('');setMessage('正在连接实时事件…');
@@ -63,7 +64,7 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
    setMessage(!streamOpen||snapshotFailed?'实时连接中断，保留最后已核对状态。':recovery?'事件缺口正在核对当前快照。':live?'实时连接已建立':'正在核对实时状态…');
   }
   async function refresh(){if(closed)return;if(refreshing){queued=true;return;}refreshing=true;
-   try{let current=await monitor(),all=[...current.instances];for(let n=1;n<pageCount.current&&current.nextAfter;n++){current=await monitor(current.nextAfter,current.revision);all.push(...current.instances);}
+   try{const current=await readMonitorPages(session.projectId,pageCount.current,target),all=current.instances;
     let currentFeedback:FeedbackMonitorPage|null=null;
     if(current.feedbackMonitor===true){
      currentFeedback=await feedbackMonitor();
@@ -79,14 +80,14 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
     }
     if(!closed){
     if(current.projectId!==session.projectId||!counter(current.revision)||current.revision<Math.max(revision.current,requiredRevision,recovery?.resumeRevision??0))throw new ApiError('SNAPSHOT_STALE','恢复快照尚未覆盖当前项目的事件缺口。',409);
-    revision.current=current.revision;snapshotReady=true;snapshotFailed=false;setPage({...current,instances:all});setError('');setLoading(false);setSelected(old=>all.some(i=>i.id===old)?old:all[0]?.id??'');
+    revision.current=current.revision;snapshotReady=true;snapshotFailed=false;setPage({...current,instances:all});setError('');setLoading(false);setSelected(old=>all.some(i=>i.id===old)?old:target||all[0]?.id||'');
     setFeedback(currentFeedback);
     const cases=currentFeedback?.cases??[];
     setFeedbackId(old=>cases.some(entry=>entry.id===old)?old:cases[0]?.id??'');
     if(recovery){setRecoveryNotice('事件重放存在缺口：项目修订 '+(recovery.afterRevision+1)+'–'+recovery.resumeRevision+' 未逐条重放，已通过修订 '+current.revision+' 的当前快照恢复。');recovery=null;}
     syncConnection();
    }}
-   catch(e){if(!closed){snapshotReady=false;snapshotFailed=true;setLoading(false);setError(e instanceof ApiError&&e.code==='TRANSPORT_UNKNOWN'?'Runtime 服务暂时无法连接。':e instanceof Error?e.message:String(e));syncConnection();if(e instanceof ApiError&&e.status===401){closed=true;source?.close();onAuthLost();}}}
+   catch(e){if(!closed){snapshotReady=false;snapshotFailed=true;setLoading(false);setError(e instanceof ApiError&&e.code==='TRANSPORT_UNKNOWN'?'Runtime 服务暂时无法连接。':e instanceof Error?e.message:String(e));syncConnection();if(e instanceof ApiError&&(e.status===401||e.status===403)){closed=true;source?.close();onAuthLost();}}}
    finally{refreshing=false;if(queued&&!closed){queued=false;void refresh();}}
   }
   function reconnect(){if(closed)return;source?.close();source=new EventSource('/api/v1/dashboard/events'+(cursor?'?cursor='+encodeURIComponent(cursor):''));
@@ -160,7 +161,9 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
     </div>
    </div>:loading?<div className="panel" role="status">正在读取生命周期实例…</div>:!page?.instances.length?<section className="panel empty"><h2>暂无生命周期实例</h2><p>项目定义启用后，仍需通过 Expert 显式绑定目标并建立实例。监控不会启动任务。</p></section>:<>
    <section className="panel instance-select"><label htmlFor="instance">生命周期实例</label><select id="instance" value={selected} onChange={e=>{setSelected(e.target.value);setNode('');}}>{page.instances.map(i=><option key={i.id} value={i.id}>{i.id}</option>)}</select>{page.nextAfter?<button type="button" onClick={()=>setPages(n=>n+1)}>加载更多实例</button>:null}<span className="muted">已读取 {page.instances.length} 个实例</span></section>
-   {instance?<><div className="instance-pins"><div><span>固定定义修订</span><code title={instance.definitionRevisionId}>{instance.definitionRevisionId}</code></div><div><span>Goal / Target / Loop</span><code>{instance.goalRef} / {instance.targetRef} / {instance.loopRef}</code></div><div><span>Base 版本</span><strong>{instance.base.id} @{instance.base.version}</strong></div></div>
+   {target&&!instance?<div className="notice" role="alert">未找到所选实例，请核对当前项目。</div>:null}
+   {instance?.orchestration?<RunDetails run={instance.orchestration}/>:null}
+   {instance?<><div className="instance-pins" ><div><span>固定定义修订</span><code title={instance.definitionRevisionId}>{instance.definitionRevisionId}</code></div><div><span>Goal / Target / Loop</span><code>{instance.goalRef} / {instance.targetRef} / {instance.loopRef}</code></div><div><span>Base 版本</span><strong>{instance.base.id} @{instance.base.version}</strong></div></div>
     <Graph nodes={instance.graph} states={instance.stages} selected={node} onSelect={setNode}/>
     {handoff?<section className="panel" data-testid="candidate-handoff"><h2>候选已核验，等待 E2E</h2><dl className="details">
      <dt>候选摘要</dt><dd><code>{handoff.candidateDigest}</code></dd>
@@ -190,4 +193,51 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
    </>:null}
   </>}
  </>;
+}
+
+const reasons:Record<string,string>={
+ WAITING_HOST:'等待宿主领取',WAITING_WORKER:'等待工作进程',HOST_DISCONNECTED:'宿主租约已过期，连接待核对',
+ WAITING_DEPENDENCY:'等待前置任务',WAITING_VERIFICATION:'等待独立验证',RECONCILE:'核对原任务',
+ EXPIRED:'已过期',FOLLOW_ORIGINAL:'跟踪原任务',READ_RECEIPT:'读取原回执',RECHECK_AUTHORITY:'复核授权',
+ ACTIVE:'进行中',PAUSED:'已暂停',TAKEN_OVER:'人工接管',CANCELLED:'已取消',
+};
+function displayRoute(route:ExecutionRoute){return route==='host-subagent'?'宿主子 Agent':'OpenCode';}
+function RunDetails({run}:{run:RunProjection}){
+ return <div data-testid="run-details">
+  <TaskGraph run={run}/>
+  <section className="panel" aria-label="角色与调用">
+   <div className="section-heading"><h2>角色与调用</h2><small>调度状态 · {reasons[run.control]}</small></div>
+   <div className="table-scroll"><table>
+    <thead><tr><th>任务 / 角色</th><th>执行方式</th><th>最近实测模型</th><th>等待与恢复</th><th>Token / 费用（微单位）</th></tr></thead>
+    <tbody>{run.tasks.map(task=>{
+     const a=task.attempts.find(item=>item.attemptId===task.attemptId);
+     return <tr key={task.id} data-task-id={task.id}>
+      <td><strong>{task.id}</strong><small>{task.roleId}</small></td>
+      <td data-route={a?.actualRoute??'unknown'}>{a?.actualRoute?displayRoute(a.actualRoute):'尚未确认'}
+       <small>指定 · {displayRoute(task.route)}</small></td>
+      <td>{a?.observedModel??'未知'}{a?.requestId?<small><code>{a.requestId}</code></small>:null}</td>
+      <td>{task.waiting?reasons[task.waiting]:'—'}<small>{a?reasons[a.recovery]:''}</small></td>
+      <td>{a?.tokens??'未知'} / {a?.costMicros??'未知'}</td>
+     </tr>;
+    })}</tbody>
+   </table></div>
+   <h2 className="attempts-heading">尝试与证据</h2>
+   {!run.tasks.some(task=>task.attempts.length)?<p className="muted">尚无任务回执。</p>:null}
+   {run.tasks.flatMap(task=>task.attempts.map((a,index)=>
+    <details key={a.attemptId} data-attempt-id={a.attemptId}>
+     <summary>{task.id} · 第 {index+1} 次 · {a.decision==='ACCEPT'?'已接纳':a.decision==='REJECT'?'已退回':'尚无决定'}</summary>
+     <dl className="details">
+      <dt>操作 ID</dt><dd><code>{a.operationId}</code></dd>
+      <dt>尝试 ID</dt><dd><code>{a.attemptId}</code></dd>
+      <dt>执行方式</dt><dd>{a.actualRoute?displayRoute(a.actualRoute):'未知'} {a.hostState}</dd>
+      <dt>模型调用</dt><dd>{a.callCount?a.callCount+' 次，最近实测 '+(a.observedModel??'未知'):'未知'}</dd>
+      <dt>请求 ID</dt><dd><code>{a.requestId??'未知'}</code></dd>
+      <dt>用量与费用</dt><dd>{a.tokens??'未知'} Token · {a.costMicros??'未知'} 微单位</dd>
+      <dt>恢复状态</dt><dd>{reasons[a.recovery]} {a.waiting?' · '+reasons[a.waiting]:''}</dd>
+      <dt>证据摘要</dt><dd><code>{a.evidenceDigest??'尚无可核对证据'}</code></dd>
+     </dl>
+    </details>
+   ))}
+  </section>
+ </div>;
 }

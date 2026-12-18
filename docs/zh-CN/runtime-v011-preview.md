@@ -1,0 +1,55 @@
+# Runtime v0.11.0 Preview 任务编排
+
+[English](../runtime-v011-preview.md) | 简体中文 | [迁移与回退](runtime-v011-migration.md)
+
+**当前为开发源码，尚未发布。** 旧安装请参阅[已发布的 v0.10.0 指南](runtime-v010-preview.md)。演练使用隔离项目、受保护的服务目录和专用仓库。保留日常安装和未完成的历史交接。
+
+## 连接与检查
+
+通过 Runtime Expert 或已认证的 Streamable HTTP MCP 客户端连接指定服务的 `/mcp`。先发现工具，核对 `runtime.status` 和 `runtime.projects.list`，再选择工作区和项目。`limited-preview` 不开放编排操作。卡片预览与文本回退受相同的服务权限约束，均不授予批准权。
+
+具有项目 `read` 权限时，替换示例项目 ID，将以下参数传给 `runtime_read`，分别核对草稿、启用版本和项目修订号。
+
+```json
+{"operation":"orchestration.workflow.inspect","projectId":"demo","input":{}}
+```
+
+调用 `runtime_write` 时另传当前项目的 `expectedRevision` 和唯一的 `requestId`。保存原始参数与回执。修订冲突时重新读取并审阅变更，再提交新操作。请求与日志中禁止包含密钥、Host 登录材料或供应商原始响应。
+
+## 配置与启动
+
+1. 每个角色只选一条路径。使用 `host-subagent` 委托获授权的 Host，使用 `opencode` 由服务在本机执行，也可按角色混用。例如由 Host 设计、OpenCode 实现，再由 Host 测试。Host 断开后，依赖它的任务等待重连。就绪的 OpenCode 任务需要机器和服务持续运行。
+
+2. 使用 `role` 和 `scope` 调用 `orchestration.profile.inspect`。该操作仅读取绑定，不调用真实模型。纯 Host 任务无需 Runtime 模型密钥。OpenCode 需要核验过的可执行文件、隔离执行环境以及限定供应商与模型的 API 密钥引用。禁止转交 Host 会话或默认切换路径。模型或费用未知时保留未知状态。
+
+3. 具备 `draft.write` 权限后，用 `orchestration.workflow.save` 提交 `workflow` 和 `draftRevision`（新草稿填零）。补齐缺失字段，以空对象调用 `orchestration.workflow.validate`，对照已发布的 Base 与当前工作流审阅生效定义和差异。获授权的负责人凭 `definition.activate` 权限，将准确的 `validationDigest` 提交至 `orchestration.workflow.activate`。
+
+4. 启动需要 `execution.request` 权限、已通过准入的生命周期实例、已核验的发布资产及受保护的 `run-permit`。许可绑定主体、实例、工作流、仓库提交、有效期和各任务额度。向 `orchestration.run.start` 提交 `instanceId`、`workflowDigest`、`permitDigest` 和 `automatic`。缺少绑定时停止执行，客户端不能自行授权。
+
+5. **准备任务可能触发付费执行。** 设置 `automatic: true` 时服务自动准备就绪任务。设置 `automatic: false` 时，获授权的运行负责人用 `instanceId` 与 `taskId` 调用 `orchestration.task.prepare`。两种方式都会预留预算并创建任务工作树，后台均可启动已准备的 OpenCode 任务。
+
+## 跟踪单次操作
+
+Host 任务需保留准备回执。具备当前有效的受保护 `host-session` 后，用 `operationId` 和委托的 `intentDigest`（Host 准备回执的 `offerDigest`）调用 `orchestration.host.claim`。按操作编号读取 `orchestration.host.offer`，返回值为 `launch: false`。只有获授权的 Host 能启动自己的子代理。将原子任务编号和代次写入 `event`，连同 `operationId` 提交给 `orchestration.host.report`。
+
+在只读的 `/overview` 和 `/monitor` 查看进度。按实例编号读取 `orchestration.run.inspect` 和 `orchestration.retrospective.inspect`，以空对象读取 `orchestration.budget.inspect`。干预时向 `orchestration.run.control` 提交 `instanceId`、`reasonDigest` 和 `action`（`PAUSE`、`TAKE_OVER`、`RETURN`、`RESUME` 或 `CANCEL`）。取消后仍要检查未完成的外部操作。
+
+超时或重连后，先用原 `requestId` 调用 `runtime.receipt.read`，再用 `operationId` 调用 `orchestration.operation.inspect`。冻结冲突写入。租约到期或结果未知时禁止重发。独立读回终态，并取得具备 `decision.record` 权限的独立核验人提供的受保护 `task-proof` 后，才可用同一操作编号调用 `orchestration.task.reconcile`。仅凭 Host 报告或进程退出无法结案。
+
+## 受保护的连接与重试
+
+默认使用 `browser-code --connection-ref <file>` 获取只读监控会话。即使原用户有管理权限，监控会话也不能保存草稿。旧版迁移临时使用 `--mode legacy`。未指定模式的旧版 HTTP 客户端保留原有权限边界。不得把登录令牌填入浏览器地址。
+
+宿主连接器在受保护的 `host-session` 内登记 `sessionProofDigest`，通过传输层的 `x-runtime-delegation` 提供对应的一次委托凭据。由连接器生成独立的 32 字节随机值，编码为小写十六进制，登记该字符串的 SHA-256 十六进制摘要。领取、读取任务内容和上报必须持有原会话凭据。禁止把凭据写入模型输入、工具参数、项目文件或回执。未配置连接器时保持等待，普通的 MCP 连接不自动取得派发权。
+
+任务失败或驳回后，先检查原操作、独立终态凭证及预算。经授权的负责人使用 `orchestration.task.retry`，提供 `instanceId`、`taskId`、`previousAttemptId`、新的 `attemptId`。模型绑定改变时另需受保护的 `model-decision`。未知结果不能重试。每个下游任务都必须使用所有已核验上游变更的组合，交付前再次比对干净集成仓库与已验证候选的内容摘要。
+
+当且仅当重试次数耗尽，独立决策人使用 `orchestration.budget.preview` 审阅 `instanceId`、`taskId`、`authorizationId` 和 `delta`。在受保护的 `retry-decision` 登记有效决定后，用相同输入调用 `orchestration.budget.extend`。追加次数不能覆盖基准流程上限、重复失败保护或外部调用授权。
+
+### 排查受保护记录
+
+绑定缺失时，由服务管理员检查私有状态目录（0700）。记录名为 `<category>-<hash>.json`，须为服务用户独占的普通文件（0600、单一链接、最大 128 KiB）。将规范 JSON 数组 `[workspaceId,projectId,key]` 按 UTF-8 编码，取 SHA-256 的小写十六进制值作为 hash。按类别选择 key。用实例 ID 查 `run-permit`，操作 ID 查 `host-session` 和 `task-proof`，新尝试 ID 查 `model-decision`，授权 ID 查 `retry-decision`。依据原授权或独立证据核对记录。禁止根据任务自报补造缺失的批准或证明。
+
+## 验收边界
+
+本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)包括无 Codex 的真实 OpenCode 执行、两个不同模型身份、Desktop 卡片及断线恢复。单独统计发布前 87 项用例。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。

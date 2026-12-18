@@ -16,7 +16,7 @@ export function verifySeeCode(){
 }
 export function checkDashboard(){
  verifySeeCode();const typed=spawnSync(process.execPath,[join(root,'node_modules/typescript/bin/tsc'),'-p','dashboard/tsconfig.json'],{cwd:root,encoding:'utf8'});assert.ifError(typed.error);assert.equal(typed.status,0,typed.stdout+typed.stderr);
- for(const name of ['api.ts','model.ts','types.ts','main.tsx','App.tsx','Editor.tsx','Monitor.tsx','Graph.tsx']){const text=readFileSync(join(root,'dashboard/src',name),'utf8');assert.doesNotMatch(text,/@ts-(?:ignore|nocheck)|\beval\s*\(|dangerouslySetInnerHTML|\bfetch\s*\(\s*['"]https?:/);}
+ for(const name of ['api.ts','model.ts','types.ts','main.tsx','App.tsx','Editor.tsx','Overview.tsx','Monitor.tsx','Graph.tsx']){const text=readFileSync(join(root,'dashboard/src',name),'utf8');assert.doesNotMatch(text,/@ts-(?:ignore|nocheck)|\beval\s*\(|dangerouslySetInnerHTML|\bfetch\s*\(\s*['"]https?:/);}
  const m=JSON.parse(readFileSync(join(root,'dist/dashboard/manifest.json')));assert.equal(m.schema,'runtime-dashboard-distribution/v1');assert(m.files['index.html']);
  for(const [name,pin]of Object.entries(m.files)){const path=join(root,'dist/dashboard',name);assert(lstatSync(path).isFile());const bytes=readFileSync(path);assert.equal(bytes.length,pin.bytes);assert.equal(createHash('sha256').update(bytes).digest('hex'),pin.sha256);}
 }

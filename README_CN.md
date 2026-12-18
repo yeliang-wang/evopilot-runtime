@@ -1,12 +1,14 @@
-# EvoPilot Runtime · v0.10.0 Preview
+# EvoPilot Runtime · v0.11.0 Preview
 
 [English](README.md) | 简体中文
 
-本仓库提供 EvoPilot Runtime 0.10.0 Preview 的源码与文档。Expert 验收在隔离 Codex Host 中安装准确的 Runtime 制品与 Expert，通过实际 HTTP MCP 使用模拟项目和负责人证据。登录态 Codex Desktop、真实模型回合与真实 Slack 验收暂缓。外部适配器契约和 Dashboard 通过本地自动化测试验收。发布页面记录版本、准确提交和下载制品。 [v0.10.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
+**开发中，尚未发布。** 本仓库的源码版本为 0.11.0。[预留的 v0.11.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)在发布前可能无法访问。当前已发布的版本见 [v0.10.0 记录](CHANGELOG.md#0100-preview)。
 
 Runtime 是独立生命周期服务，管理项目定义、目标、Target、实例、执行门禁、回执和审计。Codex 中的 Runtime Expert 通过 Streamable HTTP MCP 配置项目并读回状态。反馈闭环由 Cursor Cloud 执行编码。
 
-[反馈闭环使用指南](docs/zh-CN/runtime-v010-preview.md) · [中文文档](docs/zh-CN/README.md) · [固定验收清单](governance/acceptance-v010.json)
+[任务编排指南](docs/zh-CN/runtime-v011-preview.md) · [迁移与回退](docs/zh-CN/runtime-v011-migration.md) · [中文文档](docs/zh-CN/README.md) · [固定验收清单](governance/acceptance-v011.json)
+
+按角色选择 `host-subagent` 或 `opencode`。前者由获授权的 Host 启动子代理，后者由 Runtime 在本机执行。通过 `/mcp` 管理工作流，在只读的 `/overview` 和 `/monitor` 查看进度。真实模型和登录态 Desktop 仍需单独验收。
 
 **v0.10.0 Preview 已发布。** 模拟 Expert 范围内，发布前 18 项、发布后 2 项均已通过。后两项为匿名公开读回和全新隔离安装后的模拟 Expert 验收。[发布沙箱指南](docs/zh-CN/runtime-release-sandbox.md)介绍仅在 `main` 源码中提供的维护工具。v0.10.0 标签与下载制品保持不变，均不包含该工具。
 
@@ -14,9 +16,9 @@ Runtime 是独立生命周期服务，管理项目定义、目标、Target、实
 
 Project Lifecycle 的 CI 中断后，Expert 和只读监控页可以找回原流水线。已获准且尚未派发的操作可以续做，派发结果不确定时先向原平台核对。见 [CI 续做与候选交接](docs/zh-CN/runtime-v010-preview.md#继续项目生命周期)。
 
-## 从反馈到 PR 合并
+## v0.10.0 发布版从反馈到 PR 合并
 
-1. 通过 Runtime Expert 配置隔离项目。在 `/lifecycle` 编辑流程图和 YAML、校验配置并保存草稿。由指定项目负责人另行审阅和启用准确候选。
+1. 通过 Runtime Expert 配置隔离项目。仅在 v0.10.0 安装中使用 `/lifecycle` 编辑流程图和 YAML、校验配置并保存草稿。由指定项目负责人另行审阅和启用准确候选。
 2. Runtime 将授权反馈转成 Linear 工单。需要补充信息时，回复继续原工单和实例。Cursor Cloud 复现问题，并创建或修订同一个 GitHub PR。独立验证针对准确的 PR head 和 base 执行。
 3. 审阅通知确认送达后，开启 60 分钟窗口。有效否决会阻止该 PR head 合并。到期后，Runtime 重新核验候选、证据、项目预授权和审阅渠道覆盖情况，再发起受 GitHub 分支保护约束的 rebase 合并。结案前须读回 GitHub 的合并结果。打开 `/monitor` 可查看当前节点、已走路径、实际回退边和审阅截止时间。
 
@@ -30,13 +32,15 @@ Slack Socket Mode 是首个平台适配器。本地契约检查覆盖已认证�
 
 ### 安装发行包
 
-发布后，使用 **macOS arm64 和 Node 24.14.0**，从本组件 Release 获取全部六份制品：`evopilot-runtime-0.10.0-darwin-arm64.tar.gz`、`evopilot-next-runtime-0.10.0.tgz`、`distribution-manifest.json`、`runtime-dependency-lock.json`、`source-revision.txt` 和 `SHA256SUMS`。在新的私有下载目录执行：
+安装 v0.10.0 请使用[已发布版本的安装说明](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README_CN.md#安装发行包)。下列文件名仅适用于未来的 v0.11.0 发行包。
+
+发布后，使用 **macOS arm64 和 Node 24.14.0**，从本组件 Release 获取全部六份制品：`evopilot-runtime-0.11.0-darwin-arm64.tar.gz`、`evopilot-next-runtime-0.11.0.tgz`、`distribution-manifest.json`、`runtime-dependency-lock.json`、`source-revision.txt` 和 `SHA256SUMS`。在新的私有下载目录执行：
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 cat source-revision.txt
 mkdir -m 700 unpacked
-tar -xzpf evopilot-runtime-0.10.0-darwin-arm64.tar.gz -C unpacked
+tar -xzpf evopilot-runtime-0.11.0-darwin-arm64.tar.gz -C unpacked
 chmod 600 distribution-manifest.json
 ```
 

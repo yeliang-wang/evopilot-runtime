@@ -1,8 +1,8 @@
 import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import {render} from '../vendor/seecode/lib/render/graph/graph.mjs';
-import {stageLabels,graphLayout,feedbackStageLabels,feedbackStages,feedbackStatusLabels,feedbackReturnLabel} from './model';
+import {stageLabels,taskLayout,graphLayout,feedbackStageLabels,feedbackStages,feedbackStatusLabels,feedbackReturnLabel} from './model';
 import type {FeedbackCase,FeedbackStage} from './model';
-import type {GraphNode,Stage} from './types';
+import type {GraphNode,Stage,RunProjection} from './types';
 
 interface Props {nodes:GraphNode[];layout?:Record<string,{x:number;y:number}>;selected?:string;states?:Record<string,Stage>;onSelect?:(id:string)=>void;onMove?:(id:string,x:number,y:number)=>void;}
 export function Graph({nodes,layout={},selected,states,onSelect,onMove}:Props){
@@ -122,5 +122,46 @@ export function FeedbackMonitorGraph({entry}:{entry:FeedbackCase}) {
     })}
    </svg>
   </div>
+ </section>;
+}
+
+const taskLabels:Record<string,string>={
+ PENDING:'待准备',OFFERED:'已发出',CLAIMED:'已领取',RUNNING:'执行中',UNKNOWN:'待核对',
+ SUBMITTED:'已提交',FAILED:'失败',VERIFIED:'已验证',REJECTED:'已退回',CANCELLED:'已取消',
+};
+export function TaskGraph({run}:{run:RunProjection}) {
+ const arrow=useId(),back=useId();
+ const {positions,width,height}=taskLayout(run.tasks);
+ const offset=(value:string)=>value.length>21?value.slice(0,19)+'…':value;
+ return <section className="graph-card" aria-label="任务执行图" data-history-digest={run.historyDigest}>
+  <div className="graph-toolbar"><h2>任务执行图</h2><small>实线表示依赖，虚线表示审查退回原任务</small></div>
+  <div className="graph-scroll"><svg width={width} height={height} role="img" aria-label="角色分工与执行顺序">
+   <defs>{[arrow,back].map(id=><marker key={id} id={id} markerWidth="6" markerHeight="6" refX="6" refY="3" orient="auto">
+    <path d="M0 0 L6 3 L0 6 Z" fill={id===back?'#a44826':'#71828a'}/>
+   </marker>)}</defs>
+   {run.tasks.flatMap(task=>task.dependsOn.map(parent=>{
+    const from=positions.get(parent)!,to=positions.get(task.id)!;
+    return <path key={parent+'>'+task.id} data-from={parent} data-to={task.id}
+     d={`M${from.x+182} ${from.y+39} C${from.x+210} ${from.y+39} ${to.x-30} ${to.y+39} ${to.x-2} ${to.y+39}`}
+     fill="none" stroke="#71828a" strokeWidth="1.6" markerEnd={`url(#${arrow})`}/>;
+   }))}
+   {run.tasks.map(task=>{
+    const {x,y}=positions.get(task.id)!;
+    const returns=task.attempts.filter(a=>a.decision==='REJECT').length;
+    const color=task.phase==='VERIFIED'?'#126d70':task.phase==='RUNNING'?'#3a4cb0':
+     ['FAILED','REJECTED','UNKNOWN'].includes(task.phase)?'#a44826':'#526373';
+    return <g key={task.id} transform={`translate(${x} ${y})`} data-task-node={task.id} data-phase={task.phase}>
+     <title>{task.id} · {task.roleId} · {taskLabels[task.phase]}</title>
+     <rect width="182" height="78" rx="8" fill="white" stroke={color} strokeWidth="1.5"/>
+     <text x="12" y="22" fontSize="14" fontWeight="600" fill="#1d2b36">{offset(task.id)}</text>
+     <text x="12" y="42" fontSize="12" fill="#526373">{offset(task.roleId)}</text>
+     <text x="12" y="64" fontSize="12" fill={color}>{taskLabels[task.phase]} · {task.attempts.length} 次</text>
+     {returns>0?<g data-return-from={task.id} data-return-to={task.id} data-count={returns}>
+      <path d="M146 0 V-12 H36 V-2" stroke="#a44826" strokeDasharray="4 3" strokeWidth="1.5" fill="none" markerEnd={`url(#${back})`}/>
+      <text x="91" y="-19" fontSize="12" textAnchor="middle" fill="#a44826">审查退回 × {returns}</text>
+     </g>:null}
+    </g>;
+   })}
+  </svg></div>
  </section>;
 }

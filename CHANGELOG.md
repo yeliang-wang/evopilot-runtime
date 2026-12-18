@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.0 Preview (in development)
+
+This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
+
+- Add per-role host delegation and local OpenCode execution with scoped permissions, task worktrees, budget reservations and operation readback.
+- Manage workflow drafts, validation, activation and intervention through authenticated MCP. Move Dashboard users to read-only project overview and instance monitoring.
+- See the [operator guide](docs/runtime-v011-preview.md) and [migration procedure](docs/runtime-v011-migration.md). Real model, Desktop and post-publication evidence remain outstanding.
+
 ## 0.10.0 Preview
 
 The [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0) records the exact source commit and published artifacts.

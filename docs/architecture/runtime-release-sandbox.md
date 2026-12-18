@@ -2,6 +2,14 @@
 
 English | [简体中文](../zh-CN/runtime-release-sandbox.md)
 
+## v0.11.0 Preview candidate
+
+Use the [R3 sandbox plan](../../governance/release/roadmap-v011.json) and the [v0.11 instructions](../../test/e2e-v0/README-v011.md). Keep the original CI ZIP and its distribution together with the clean candidate revision. Before publication, verify 87 cases including eight required subscenarios. Record live private R12 separately. Only the reviewed candidate can proceed with an independent release decision.
+
+For a running isolated installation, inspect its identity and optionally the original response with `node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT [ORIGINAL_RESPONSE]`. After publication, use `node test/acceptance/v011/release-readback.mjs EVIDENCE NEW_PRIVATE_OUTPUT` for anonymous readback. Use absolute private paths. Both helpers collect evidence only. DEL-04 still requires fresh installation, a real Expert interaction and bilingual documentation checks.
+
+## Published v0.10.0 baseline
+
 The [published v0.10.0 Preview](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
 passed 18 pre-publication checks under the simulated Expert scope and two
 post-publication checks, anonymous public readback and a fresh isolated

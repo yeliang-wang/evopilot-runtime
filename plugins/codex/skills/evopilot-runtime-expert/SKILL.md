@@ -1,6 +1,6 @@
 ---
 name: evopilot-runtime-expert
-description: Configure and operate an explicitly selected EvoPilot Runtime project lifecycle through its independent HTTP service; guide mandatory settings, governed Codex work, evidence and recovery.
+description: Configure and operate an explicitly selected EvoPilot Runtime project lifecycle through its independent HTTP service; guide configuration, host delegation, OpenCode assignments, review and recovery.
 ---
 
 Use for a project whose user has selected EvoPilot Runtime. That selection and
@@ -23,10 +23,16 @@ only the selected locations; then read the same service and explicitly activate
 the compatibility session when using the original owner tools. Setup does not
 activate a Project Lifecycle or approve asset semantics.
 
-Runtime is deterministic. Codex provides conversation, reasoning and coding;
-Runtime stores configuration, exact decisions and evidence and enforces the
-published Base. Do not configure a Runtime LLM profile, copy Host model
-credentials, start a second Agent loop or infer authority from an Agent result.
+Inspect the selected service’s advertised operations. Older services retain
+their existing handoff contract. Use the following workflow only when the
+service offers `orchestration.workflow.inspect`. Never convert a pending
+`lifecycle.agent.handoff.read` request to a new launch.
+
+Runtime owns the queue, authorization, budgets, decisions and receipts.
+Codex can guide the project and delegate a specifically claimed task to a
+host subagent. An OpenCode task runs through the registered Runtime worker.
+Keep one execution route per task. Never give Runtime a host login, enter a
+model key in conversation or use an agent statement as approval.
 
 - For first use or definition changes, follow [configuration](references/configuration.md).
   Reuse current answers, ask only missing mandatory information, and finish
@@ -34,6 +40,9 @@ credentials, start a second Agent loop or infer authority from an Agent result.
 - For a feedback loop, follow [feedback configuration](references/configuration.md#feedback-driven-lifecycle-configuration).
   Keep an exact saved draft if required provider bindings are unavailable.
   Resume from that draft when the operator supplies the protected bindings.
+- For a new team or delegated task, follow [workflow configuration](references/configuration.md#role-workflows-and-delegated-tasks).
+  Pin the Base, workflow, instance and exact permit before requesting work.
+  Stop at missing capabilities, stale bindings or uncertain external effects.
 - For an authorized goal/target/loop, follow [execution](references/execution.md).
   Bind exact preparation and authority before requesting stages. Continue routine
   reversible work within existing authority without repeated confirmation.
@@ -51,6 +60,10 @@ credentials, start a second Agent loop or infer authority from an Agent result.
 
 Use `runtime_read` for reads and `runtime_write` for exact authenticated
 mutations. Keep `projectId`, stable `requestId` and current `expectedRevision`.
+Interactive cards and text use the same service operations. Keep the exact
+reviewed input and check the returned receipt. If cards are unavailable, use
+the same operation in text. Treat a card click as a request. Protected human
+decisions still require the registered evidence source and the matching subject.
 On a lost response inspect `runtime.receipt.read` for the original request before
 any other mutation. Reading a current revision never grants permission to repeat
 an uncertain external action.

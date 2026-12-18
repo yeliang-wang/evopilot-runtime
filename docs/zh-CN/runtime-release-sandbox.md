@@ -2,6 +2,14 @@
 
 [English](../architecture/runtime-release-sandbox.md) | 简体中文
 
+## v0.11.0 Preview 候选验收
+
+按 [R3 沙箱方案](../../governance/release/roadmap-v011.json)和 [v0.11 操作说明](../../test/e2e-v0/README-v011.md)执行。保留原始 CI ZIP、对应制品及干净的候选提交。发布前验证 87 项，其中 8 个必测子场景随主项验收。真实私有 R12 单独留证。发布须对审阅过的准确候选另行决定。
+
+对已运行的隔离安装，使用 `node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT [ORIGINAL_RESPONSE]` 核对身份，可附原始响应。发布后使用 `node test/acceptance/v011/release-readback.mjs EVIDENCE NEW_PRIVATE_OUTPUT` 匿名读回。参数使用私有目录下的绝对路径。两个工具只采集证据。DEL-04 仍需全新安装、真实 Expert 交互与双语文档核对。
+
+## 已发布的 v0.10.0 基线
+
 [已发布的 v0.10.0 Preview](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0) 在模拟 Expert 范围内通过发布前 18 项检查，以及发布后的匿名公开读回和全新隔离安装后的模拟 Expert 验收 2 项检查。登录态 Desktop、真实模型回合与真实 Slack 验收暂缓。[版本契约](../../governance/release/versions/0.10.0.json)固定源码提交 `d5882b8`、原始 CI 运行和六个制品。标签和制品保持不可变。沙箱仅在 `main` 源码中提供，标签、安装包和发布归档均不含该工具。
 
 ## 每个版本的规划与验收

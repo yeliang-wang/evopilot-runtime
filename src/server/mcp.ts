@@ -1,10 +1,12 @@
+import { ORCHESTRATION_READS, ORCHESTRATION_WRITES } from '../orchestration/operations.js';
+import { widgetMeta, widgetResource, readWidgetResource } from '../orchestration/widgets.js';
 import { FEEDBACK_ACTIVATE, FEEDBACK_ACTIVATION_PREVIEW, FEEDBACK_PROJECT_INSPECT, FEEDBACK_PROJECT_SAVE, FEEDBACK_PROJECT_VALIDATE } from '../feedback-loop/project.js';
 import { CORRECTION_READS, CORRECTION_WRITES } from '../lifecycle/correction.js';
 import {QUALIFICATION_READS,QUALIFICATION_WRITES} from '../lifecycle/evidence-qualification.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { CallToolRequestSchema, ListToolsRequestSchema, McpError, ErrorCode, type Tool } from '@modelcontextprotocol/sdk/types.js';
+import { CallToolRequestSchema, ListToolsRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { record, ServiceError, canonicalReadback } from './errors.js';
 import { DEFINITION_READS, DEFINITION_WRITES } from '../lifecycle/service.js';
 import { AUTHORITY_READS, AUTHORITY_WRITES } from '../adapters/authority.js';
@@ -19,11 +21,11 @@ import {USAGE_READS,USAGE_WRITES} from '../usage/service.js';
 import {limitedPreview, supportedOperations} from './preview.js';
 
 export const HTTP_PROTOCOLS = ['2025-06-18','2025-11-25'] as const;
-export const READ_OPERATIONS = ['runtime.status','runtime.projects.list','runtime.events.read','runtime.receipt.read','lifecycle.instance.list',FEEDBACK_PROJECT_VALIDATE,FEEDBACK_PROJECT_INSPECT,FEEDBACK_ACTIVATION_PREVIEW,LEGACY_READ,...DEFINITION_READS,...AUTHORITY_READS,...EXECUTION_READS,...PREPARATION_READS,...AGENT_READS,...IMPLEMENTATION_REVIEW_READS,...EXTENSION_REVIEW_READS,...USAGE_READS,...CORRECTION_READS,...QUALIFICATION_READS] as const;
-export const WRITE_OPERATIONS=[FEEDBACK_PROJECT_SAVE,FEEDBACK_ACTIVATE,LEGACY_WRITE,...DEFINITION_WRITES,...AUTHORITY_WRITES,...EXECUTION_WRITES,...PREPARATION_WRITES,...AGENT_WRITES,...IMPLEMENTATION_REVIEW_WRITES,...EXTENSION_REVIEW_WRITES,...USAGE_WRITES,...CORRECTION_WRITES,...QUALIFICATION_WRITES] as const;
+export const READ_OPERATIONS = ['runtime.status','runtime.projects.list','runtime.events.read','runtime.receipt.read','lifecycle.instance.list',FEEDBACK_PROJECT_VALIDATE,FEEDBACK_PROJECT_INSPECT,FEEDBACK_ACTIVATION_PREVIEW,LEGACY_READ,...DEFINITION_READS,...AUTHORITY_READS,...EXECUTION_READS,...PREPARATION_READS,...AGENT_READS,...IMPLEMENTATION_REVIEW_READS,...EXTENSION_REVIEW_READS,...USAGE_READS,...CORRECTION_READS,...QUALIFICATION_READS,...ORCHESTRATION_READS,'runtime.card.select','runtime.card.preview'] as const;
+export const WRITE_OPERATIONS=[FEEDBACK_PROJECT_SAVE,FEEDBACK_ACTIVATE,LEGACY_WRITE,...DEFINITION_WRITES,...AUTHORITY_WRITES,...EXECUTION_WRITES,...PREPARATION_WRITES,...AGENT_WRITES,...IMPLEMENTATION_REVIEW_WRITES,...EXTENSION_REVIEW_WRITES,...USAGE_WRITES,...CORRECTION_WRITES,...QUALIFICATION_WRITES,...ORCHESTRATION_WRITES,'runtime.card.submit'] as const;
 /** The same scoped dispatcher serves HTTP and MCP; the transport never opens state itself. */
 export function runtimeToolDefinitions():Tool[]{return [{
-    name: 'runtime_read', description: 'Read authenticated project lifecycle service state. This operation cannot activate definitions, execute work, or authorize a release.',
+    name: 'runtime_read', ...(limitedPreview?{}:{_meta:widgetMeta}), description: 'Read authenticated project lifecycle service state. This operation cannot activate definitions, execute work, or authorize a release.',
     inputSchema: { type: 'object', properties: { operation: { type: 'string', enum: supportedOperations(READ_OPERATIONS) }, projectId: { type: 'string' }, input: { type: 'object' } }, required: ['operation','projectId','input'], additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },{
@@ -32,7 +34,14 @@ export function runtimeToolDefinitions():Tool[]{return [{
     annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:true},
   }];}
 export async function handleMcp(req: IncomingMessage, res: ServerResponse, body: unknown, version: string, dispatch: (value: unknown) => unknown|Promise<unknown>, requestId: string): Promise<void> {
-  const server = new Server({ name: 'evopilot-runtime', version }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'evopilot-runtime', version }, { capabilities: { tools: {}, ...(limitedPreview?{}:{resources:{}}) } });
+  if(!limitedPreview){
+    server.setRequestHandler(ListResourcesRequestSchema,async()=>({resources:[widgetResource]}));
+    server.setRequestHandler(ReadResourceRequestSchema,async request=>{
+      if(request.params.uri!==widgetResource.uri)throw new McpError(ErrorCode.InvalidParams,'Unknown widget');
+      return {contents:[readWidgetResource(request.params.uri)]};
+    });
+  }
   server.setRequestHandler(ListToolsRequestSchema, async () => ({tools:runtimeToolDefinitions()}));
   // SDK handler schema failures otherwise become InternalError. Validate the
   // parameters through the SDK's tools/call wrapper and explicit validation so
@@ -45,7 +54,7 @@ export async function handleMcp(req: IncomingMessage, res: ServerResponse, body:
       const argumentsValue=record(request.params.arguments),operation=argumentsValue.operation;
       if(request.params.name==='runtime_read'&&!READ_OPERATIONS.includes(operation as typeof READ_OPERATIONS[number])||request.params.name==='runtime_write'&&!WRITE_OPERATIONS.includes(operation as typeof WRITE_OPERATIONS[number])||!['runtime_read','runtime_write'].includes(request.params.name))throw new ServiceError('UNKNOWN_TOOL','Tool does not permit this operation',404);
       const result = await dispatch(argumentsValue);
-      return { content: [{ type: 'text', text: canonicalReadback(operation,{ requestId, result }) }] };
+      return { ...(operation==='runtime.card.preview'?{structuredContent:record(result)}:{}), content: [{ type: 'text', text: canonicalReadback(operation,{ requestId, result }) }] };
     } catch (e) {
       const error = e instanceof ServiceError ? e : new ServiceError('INTERNAL', 'Request could not be completed', 500);
       return { isError: true, content: [{ type: 'text', text: JSON.stringify({ requestId, error: { code: error.code, message: error.message } }) }] };

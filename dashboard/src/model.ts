@@ -167,3 +167,28 @@ export function diffLines(before:string,after:string):string{
  while(last<a.length-first&&last<b.length-first&&a[a.length-1-last]===b[b.length-1-last])last++;
  return['@@ 第 '+(first+1)+' 行起 @@',...a.slice(first,a.length-last).map(s=>'- '+s),...b.slice(first,b.length-last).map(s=>'+ '+s)].join('\n');
 }
+
+export function summarizeInstance(instance:import('./types').MonitoredInstance) {
+ const stages=Object.values(instance.stages);
+ const tasks=instance.orchestration?.tasks??[];
+ const attention=stages.some(s=>s.status==='FAILED'||s.status==='UNKNOWN')||
+  tasks.some(t=>['FAILED','UNKNOWN','REJECTED'].includes(t.phase)||['RECONCILE','EXPIRED','HOST_DISCONNECTED'].includes(t.waiting??''));
+ const active=stages.some(s=>s.status==='RUNNING')||tasks.some(t=>['RUNNING','CLAIMED'].includes(t.phase));
+ const passed=stages.filter(s=>s.status==='PASSED').length;
+ const state=instance.orchestration?.control==='CANCELLED'?'已取消':attention?'需核对':
+  ['PAUSED','TAKEN_OVER'].includes(instance.orchestration?.control??'')?'已暂停':active?'进行中':
+  passed>0&&passed===stages.length&&tasks.every(t=>t.phase==='VERIFIED')?'已完成':'等待中';
+ return {id:instance.id,createdAt:instance.createdAt,state,passed,total:stages.length,
+  tasks:tasks.length,roles:[...new Set(tasks.map(t=>t.roleId))]};
+}
+export function taskLayout(tasks:import('./types').ObservedTask[]){
+ const positions=new Map<string,{x:number;y:number;column:number}>();
+ const lanes:number[]=[];
+ for(const task of tasks){
+  const column=Math.max(0,...task.dependsOn.map(id=>(positions.get(id)?.column??-1)+1));
+  const row=lanes[column]??0;
+  lanes[column]=row+1;
+  positions.set(task.id,{column,x:20+column*240,y:42+row*128});
+ }
+ return {positions,width:Math.max(1,lanes.length)*240,height:Math.max(1,...lanes)*128+42};
+}

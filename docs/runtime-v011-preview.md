@@ -1,0 +1,55 @@
+# Runtime v0.11.0 Preview orchestration
+
+English | [简体中文](zh-CN/runtime-v011-preview.md) | [Migration and rollback](runtime-v011-migration.md)
+
+**Development source only.** The [published v0.10.0 guide](runtime-v010-preview.md) applies to the previous installation. Rehearse with an isolated project, a protected service root and a dedicated repository. Keep daily installations and pending legacy handoffs intact.
+
+## Connect and inspect
+
+Connect the Runtime Expert or an authenticated Streamable HTTP MCP client to the selected service at `/mcp`. Discover tools and confirm `runtime.status` and `runtime.projects.list` before selecting the workspace and project. The `limited-preview` profile excludes orchestration. A card preview and its text fallback share service permissions. Neither grants approval.
+
+With project `read` permission, pass these arguments to `runtime_read`, replacing the example project ID. Check the draft, active revision and project revision separately.
+
+```json
+{"operation":"orchestration.workflow.inspect","projectId":"demo","input":{}}
+```
+
+For `runtime_write`, also supply the current project `expectedRevision` and a unique `requestId`. Preserve the original arguments and receipt. On revision conflict, read and review the changes before issuing a new mutation. Keep secrets, host login material and provider responses out of requests and logs.
+
+## Configure and start
+
+1. Choose one route per role. Use `host-subagent` for work delegated to the authorized host, `opencode` for service-managed local execution, or mix them across roles. For example, host design can precede OpenCode implementation and host testing. When the host disconnects, host work waits. Ready OpenCode work needs the machine and service running.
+
+2. Check `orchestration.profile.inspect` with `role` and `scope`. This reads bindings without a live model call. Host-only work needs no Runtime model key. OpenCode requires a verified executable, isolated worker and scoped API key reference for the provider and model. Never transfer a host session, assume a fallback or count an unknown model or cost as verified.
+
+3. With `draft.write`, use `orchestration.workflow.save` with `workflow` and `draftRevision` (zero for a new draft). Resolve missing fields. Read `orchestration.workflow.validate` with empty input and review the effective definition and diff against the published Base and active workflow. The authorized owner uses `definition.activate` permission and `orchestration.workflow.activate` with the exact `validationDigest`.
+
+4. Start only with `execution.request`, an admitted lifecycle instance, verified published assets and a protected `run-permit` binding the principal, instance, workflow, repository commit, expiry and task allocations. Supply `instanceId`, `workflowDigest`, `permitDigest` and `automatic` to `orchestration.run.start`. Missing bindings block execution. A client cannot grant itself access.
+
+5. **Preparation can trigger paid execution.** With `automatic: true` the service prepares ready tasks. With `automatic: false` the authorized run owner calls `orchestration.task.prepare` with `instanceId` and `taskId`. Both paths reserve budget and create a task worktree. The worker can launch prepared OpenCode work in either mode.
+
+## Follow one operation
+
+For a host task, retain the preparation receipt. With a current protected `host-session`, call `orchestration.host.claim` with `operationId` and the delegation `intentDigest` (the host preparation receipt's `offerDigest`). Read `orchestration.host.offer` by operation ID. It returns `launch: false`. Only the authorized host can start its subagent. Report the original child ID and generation in the `event` sent with `operationId` to `orchestration.host.report`.
+
+Use the read-only `/overview` and `/monitor` pages. Read `orchestration.run.inspect` and `orchestration.retrospective.inspect` by instance ID and `orchestration.budget.inspect` with empty input. For intervention, `orchestration.run.control` takes `instanceId`, `reasonDigest` and `action` (`PAUSE`, `TAKE_OVER`, `RETURN`, `RESUME` or `CANCEL`). Check outstanding effects even after cancellation.
+
+After a timeout or reconnect, use `runtime.receipt.read` with the original `requestId`, then `orchestration.operation.inspect` with `operationId`. Keep conflicting writes on hold. Never redispatch on lease expiry or an uncertain outcome. Reconcile via `orchestration.task.reconcile` with the same operation ID only after independent terminal readback and a protected `task-proof` from a separate verifier with `decision.record`. A host report or process exit alone cannot settle the task.
+
+## Protected connections and retries
+
+Use `browser-code --connection-ref <file>` for a read-only monitoring session. Even a manager cannot save a draft through this session. During migration use `--mode legacy` for the previous editor. Older HTTP clients omitting the mode retain their existing authority limits. Keep login tokens out of URLs.
+
+The host connector registers `sessionProofDigest` in the protected `host-session` and supplies the corresponding delegation credential through the transport header `x-runtime-delegation`. Generate a separate random 32-byte value, encode as lowercase hex and register the SHA-256 hex digest of that string. Claiming, reading task content and reporting require the original session proof. Keep it out of model input, tool parameters, project files and receipts. Without a connector the task waits. A regular MCP connection alone grants no dispatch authority.
+
+After a failure or rejection, inspect the original operation, independent terminal proof and budget. The authorized owner calls `orchestration.task.retry` with `instanceId`, `taskId`, `previousAttemptId` and a fresh `attemptId`. A changed model binding also requires a protected `model-decision`. Never retry an unknown outcome. Each downstream task consumes the combined verified upstream changes. Before handoff compare the clean integrated repository with the verified candidate content digest.
+
+Only after retry exhaustion can an independent decision maker review `instanceId`, `taskId`, `authorizationId` and `delta` with `orchestration.budget.preview`. After a valid decision is registered in a protected `retry-decision`, call `orchestration.budget.extend` with the same input. Additional retries remain subject to Base limits, repeated failure controls and external call authorization.
+
+### Locate a protected record
+
+When a binding is missing, the service operator can check the private state directory (0700). Use an owner-only regular file (0600, one link, at most 128 KiB) named `<category>-<hash>.json`. The hash is lowercase SHA-256 hex over the UTF-8 canonical JSON array `[workspaceId,projectId,key]`. Use the instance ID for `run-permit`, operation ID for `host-session` and `task-proof`, new attempt ID for `model-decision`, and authorization ID for `retry-decision`. Verify the record against the original grant or independent proof. Never manufacture a missing approval or proof from the task report.
+
+## Acceptance boundary
+
+Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) include real OpenCode work without Codex, two distinct model identities, Desktop cards and disconnect recovery. Track the 87 pre-publication cases separately. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.

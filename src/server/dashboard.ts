@@ -1,3 +1,4 @@
+import {projectRunMonitor} from '../orchestration/monitor.js';
 import {exact,record,reject,ServiceError,string} from './errors.js';
 import {authorize,type Principal} from './security.js';
 import type {RuntimeStore,DashboardEventPage} from './store.js';
@@ -149,10 +150,12 @@ export function monitorSnapshot(store:RuntimeStore,actor:Principal,projectId:str
   if(input.revision!==undefined&&input.revision!==revision)reject('MONITOR_REVISION_CHANGED','Refresh the monitor snapshot before continuing pagination',409);
   if(input.after!==undefined&&input.revision===undefined)reject('MONITOR_REVISION_REQUIRED','Pagination must retain its original project revision');
   const after=input.after===undefined?undefined:string(input.after),page=store.monitorInstances(actor,projectId,after);
+  const runMonitor=projectRunMonitor(store,actor,projectId);
   function project(row:unknown){
     const instance=inspectInstance(row as LifecycleInstance);
     if(instance.pins.projectId!==projectId)reject('CORRUPT_INSTANCE','Stored monitor instance belongs to another project',503);
-    return{id:instance.id,createdAt:instance.createdAt,definitionRevisionId:instance.pins.definitionRevisionId,base:instance.pins.base,goalRef:instance.pins.goalRef,targetRef:instance.pins.targetRef,loopRef:instance.pins.loopRef,candidateDigest:instance.candidateDigest,graph:instance.definition.nodes.map(n=>({id:n.id,source:n.source,stage:n.stage,dependsOn:n.dependsOn,checks:n.checks})),stages:instance.stages,...recoverySnapshot(store,projectId,instance)};
+    const orchestration=runMonitor(instance.id,instance.pinsDigest);
+    return{...(orchestration?{orchestration}:{}),id:instance.id,createdAt:instance.createdAt,definitionRevisionId:instance.pins.definitionRevisionId,base:instance.pins.base,goalRef:instance.pins.goalRef,targetRef:instance.pins.targetRef,loopRef:instance.pins.loopRef,candidateDigest:instance.candidateDigest,graph:instance.definition.nodes.map(n=>({id:n.id,source:n.source,stage:n.stage,dependsOn:n.dependsOn,checks:n.checks})),stages:instance.stages,...recoverySnapshot(store,projectId,instance)};
   }
   const instances:ReturnType<typeof project>[]=[];let bytes=2048;
   for(const row of page.rows){const instance=project(row),size=Buffer.byteLength(JSON.stringify(instance));if(bytes+size>200000)break;instances.push(instance);bytes+=size;}

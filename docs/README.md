@@ -1,6 +1,8 @@
 # Runtime documentation
 
-Start with the [v0.10.0 Preview quickstart](../README.md#quickstart) and [feedback-loop operator guide](runtime-v010-preview.md). The [accepted plan](runtime-v010-preview-plan.md) records the scope. The [fixed inventory](../governance/acceptance-v010.json) records what must be observed for acceptance.
+Start with the [v0.11.0 Preview orchestration guide](runtime-v011-preview.md), [migration and rollback](runtime-v011-migration.md) and [acceptance inventory](../governance/acceptance-v011.json). This version is in development.
+
+For the published v0.10.0 Preview see the [feedback-loop operator guide](runtime-v010-preview.md), [accepted plan](runtime-v010-preview-plan.md) and [fixed inventory](../governance/acceptance-v010.json).
 
 English | [简体中文](zh-CN/README.md)
 

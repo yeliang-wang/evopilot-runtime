@@ -15,6 +15,7 @@ export interface MonitoredAttempt {
  intent:{mode:'dispatch'|'advance';state:'QUEUED'|'CLAIMED'|'STOPPED'|'COMPLETED'}|null;
 }
 export interface MonitoredInstance {
+ orchestration?:RunProjection;
  id:string;createdAt:string;definitionRevisionId:string;base:Base['pin'];goalRef:string;targetRef:string;loopRef:string;
  candidateDigest:string|null;graph:GraphNode[];stages:Record<string,Stage>;
  recovery?:Record<string,{attempts:MonitoredAttempt[];historyComplete:boolean}>;
@@ -26,3 +27,15 @@ export interface MonitoredInstance {
 export interface MonitorPage {projectId:string;revision:number;instances:MonitoredInstance[];nextAfter:string|null;observedAt:string;readOnly:true;}
 export type CompletedAuthorityResponse={status:401;code:'UNAUTHENTICATED'|'BROWSER_SESSION_REVOKED'}|{status:403;code:'FORBIDDEN'};
 export interface Pending {projectId:string;principalId:string;serviceId:string;requestId:string;operation:string;completedAuthorityResponse?:CompletedAuthorityResponse;}
+
+export type ExecutionRoute='host-subagent'|'opencode';
+export interface ObservedAttempt {
+ attemptId:string;operationId:string;decision:'ACCEPT'|'REJECT'|null;evidenceDigest:string|null;
+ hostState:string|null;waiting:string|null;recovery:string;actualRoute:ExecutionRoute|null;
+ callCount:number;observedModel:string|null;requestId:string|null;tokens:number|null;costMicros:number|null;
+}
+export interface ObservedTask {
+ id:string;roleId:string;route:ExecutionRoute;phase:string;dependsOn:string[];
+ waiting:string|null;attemptId:string|null;attempts:ObservedAttempt[];
+}
+export interface RunProjection {control:string;tasks:ObservedTask[];historyDigest:string;}

@@ -1,11 +1,11 @@
 {
   "name": "evopilot-runtime",
-  "version": "0.10.0",
-  "description": "Independent EvoPilot Runtime lifecycle configuration, governed execution and retained evidence.",
+  "version": "0.11.0",
+  "description": "Manage project lifecycles, review role assignments, delegate eligible host tasks and inspect Runtime receipts.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "EvoPilot Runtime Preview",
-    "shortDescription": "Project lifecycle configuration and governed execution"
+    "shortDescription": "Project workflows, delegated tasks and governed execution"
   }
 }

@@ -1,12 +1,14 @@
-# EvoPilot Runtime · v0.10.0 Preview
+# EvoPilot Runtime · v0.11.0 Preview
 
 English | [简体中文](README_CN.md)
 
-This repository documents EvoPilot Runtime 0.10.0 Preview. Expert acceptance uses the exact Runtime package and its installed Expert in an isolated Codex Host, with actual HTTP MCP and synthetic project and owner evidence. Signed-in Codex Desktop, real model turns and live Slack acceptance are deferred. Local automated tests cover provider contracts and the Dashboard. The Release page records the publication, exact source and downloads. [v0.10.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.10.0)
+**In development.** The source version is 0.11.0. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) may be unavailable until publication. For the published version see the [v0.10.0 record](CHANGELOG.md#0100-preview).
 
 Runtime is an independent lifecycle service. It owns project definitions, goals, targets, instances, execution gates, receipts and audit. The Runtime Expert in Codex uses Streamable HTTP MCP for project configuration and readback. The feedback loop delegates coding to Cursor Cloud.
 
-[Feedback-loop guide](docs/runtime-v010-preview.md) · [Documentation](docs/README.md) · [Fixed acceptance](governance/acceptance-v010.json)
+[Orchestration guide](docs/runtime-v011-preview.md) · [Migration and rollback](docs/runtime-v011-migration.md) · [Documentation](docs/README.md) · [Fixed acceptance](governance/acceptance-v011.json)
+
+Choose `host-subagent` or `opencode` per role. The authorized host starts its own subagent. Runtime launches OpenCode locally. Manage workflows through `/mcp` and follow progress on the read-only `/overview` and `/monitor` pages. Real models and signed-in Desktop still require separate acceptance.
 
 **Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
 
@@ -14,9 +16,9 @@ Runtime is an independent lifecycle service. It owns project definitions, goals,
 
 For Project Lifecycle CI, the Expert and read-only monitor can pick up the original pipeline after reconnect. Runtime resumes an authorized action that never reached dispatch and checks the original provider when dispatch is uncertain. See [CI recovery and candidate handoff](docs/runtime-v010-preview.md#resume-a-project-lifecycle).
 
-## From feedback to PR merge
+## From feedback to PR merge in the published v0.10.0
 
-1. Configure an isolated project through the Runtime Expert. Use `/lifecycle` to edit the flow graph and YAML, validate the configuration and save a draft. The named owner reviews and activates the exact candidate separately.
+1. Configure an isolated project through the Runtime Expert. On the v0.10.0 installation, use `/lifecycle` to edit the flow graph and YAML, validate the configuration and save a draft. The named owner reviews and activates the exact candidate separately.
 2. Runtime routes authorized feedback into a Linear issue. When more information is needed, a reply resumes the original issue and instance. Cursor Cloud reproduces the defect and prepares or revises the same GitHub PR. Independent verification evaluates the exact PR head and base.
 3. An acknowledged review notification starts a 60-minute window. A valid veto blocks that head. After the deadline, Runtime rechecks the candidate, evidence, project preauthorization and channel coverage before requesting a protected GitHub rebase merge. Confirmed GitHub readback is required before closure. Use `/monitor` to inspect the current node, visited path, actual return edges and review deadline.
 
@@ -30,13 +32,15 @@ Slack Socket Mode is the first platform adapter. Local contract checks cover the
 
 ### Install a release tarball
 
-After publication, use **Node 24.14.0 on macOS arm64** and obtain all six assets from the owning Release: `evopilot-runtime-0.10.0-darwin-arm64.tar.gz`, `evopilot-next-runtime-0.10.0.tgz`, `distribution-manifest.json`, `runtime-dependency-lock.json`, `source-revision.txt` and `SHA256SUMS`. In a new private download directory:
+For v0.10.0, use the [published installation instructions](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README.md#install-a-release-tarball). The following filenames apply only to a future v0.11.0 distribution.
+
+After publication, use **Node 24.14.0 on macOS arm64** and obtain all six assets from the owning Release: `evopilot-runtime-0.11.0-darwin-arm64.tar.gz`, `evopilot-next-runtime-0.11.0.tgz`, `distribution-manifest.json`, `runtime-dependency-lock.json`, `source-revision.txt` and `SHA256SUMS`. In a new private download directory:
 
 ```sh
 shasum -a 256 -c SHA256SUMS
 cat source-revision.txt
 mkdir -m 700 unpacked
-tar -xzpf evopilot-runtime-0.10.0-darwin-arm64.tar.gz -C unpacked
+tar -xzpf evopilot-runtime-0.11.0-darwin-arm64.tar.gz -C unpacked
 chmod 600 distribution-manifest.json
 ```
 

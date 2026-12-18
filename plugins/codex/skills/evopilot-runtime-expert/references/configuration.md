@@ -52,7 +52,8 @@ definition. Missing, placeholder, unsupported, expired or inaccessible bindings
 leave it a draft. Ask for connection/configuration names or credential references,
 never raw secrets in chat or YAML. Protected operator registration supplies real
 provider/owner/Agent capabilities; inventing a reference string does not create
-one. No Runtime model account is needed.
+one. A host-only workflow needs no Runtime model credentials. OpenCode
+requires a protected and verified API key reference.
 
 Project customizations stay within Base policies: allowed values, stricter
 budgets/checks and registered actions in the four slots. Dependencies inside a
@@ -73,9 +74,10 @@ state and preserve the draft; do not overwrite another client's changes.
 Read back `lifecycle.definition.inspect`, the active revision and its compiled
 definition. Activation changes only the project definition. It does not create
 an instance, start coding/CI, approve assets or authorize a software release.
-The user can also activate this Base Project Lifecycle in Dashboard's
-graph/YAML editor. Feedback configuration has a separate activation workflow
-described below. The monitor is read-only.
+Use the existing graph/YAML editor only on installations where it is still
+available. Keep the original draft and any unsaved changes before migration.
+The monitor remains read-only. A simulated card does not establish that the
+Desktop editor is ready for cutover. Feedback activation is separate.
 
 An imported legacy project/goal/asset-validation Run is historical domain data;
 it does not supply missing lifecycle settings or become an active definition.
@@ -83,6 +85,113 @@ If the service reports a legacy binding, its original records can inform the
 wizard. Keep their scopes, IDs and receipt meanings intact. The separate
 `runtime.legacy.*` transport uses its original family revision; new lifecycle
 mutations continue using the current project revision from this service.
+
+## Role workflows and delegated tasks
+
+Read `orchestration.workflow.inspect` and `orchestration.budget.inspect` with
+empty input. Retain the exact active lifecycle definition ID and the current
+draft revision. Use the project revision for the outer mutation envelope.
+Do not substitute a draft, a historical instance or the latest version label.
+
+1. Save `orchestration.workflow.save` with `{draftRevision, workflow}`. The
+   first draft revision is zero. The workflow contains `definitionRevisionId`,
+   `roles`, `tasks`, `subprocesses` and `budget`. Missing fields can be saved.
+   Use unique role IDs, scoped tools and repository paths, and one profile
+   per role. Set each route to `host-subagent` or `opencode`. Multiple roles
+   may use the same profile. Keep role permissions and metering separate.
+   Give each task its own ID, roleId, purpose, dependsOn and writePaths.
+   A subprocess groups approved extension IDs in one Base slot under an
+   exact ID and version. Select a new version when its contents change.
+2. Run `orchestration.workflow.validate` with empty input. Compare the effective
+   graph, roles, profile bindings, subprocess versions and limits. Preserve
+   unknown YAML fields and presentation data through every graph or language
+   edit. Reject an edit if its round trip cannot preserve them. Do not change
+   mandatory dependencies or approval requirements. Save the corrected
+   draft first, then validate it again.
+3. With current owner authority call `orchestration.workflow.activate` with
+   the exact `validationDigest`. Read back the active digest and revision.
+   Existing instances retain their original workflow. An activation cannot
+   increase an execution grant, start work or approve publication.
+4. Use [governed execution](execution.md) for plan, permit and lifecycle
+   instance admission. Start `orchestration.run.start` with `instanceId`,
+   `workflowDigest`, `permitDigest` and the authorized `automatic` setting.
+   Only the service can resolve the protected permit. Read
+   `orchestration.run.inspect` for that instance. For manual dispatch use
+   `orchestration.task.prepare` with `instanceId` and `taskId` once.
+5. Read `orchestration.operation.inspect` for the original `operationId`.
+   For host delegation obtain the `offerDigest` from task preparation and
+   use that as `intentDigest` for `orchestration.host.claim`. The operation’s
+   journal digest is a separate binding. Preserve the exact claim request
+   and the first response. Read `orchestration.host.offer` to check the
+   original host, scope, claim digest, attempt, generation, worktree,
+   permissions and lease. This readback has `launch: false` and never
+   grants a second launch.
+
+   Use the operator's authenticated connector. The connector supplies
+   session proof in the transport header `x-runtime-delegation` for the
+   original claim, task detail read and every report. Never paste the
+   proof into the conversation or tool inputs. Without the session proof
+   leave the task waiting. A bearer token alone does not identify a child.
+
+   Only the client that performed the first successful claim may invoke the
+   host’s delegated-task command. Require the host’s local atomic register
+   to reserve exactly one launch for that operation and attempt before
+   invoking the command. Record the original child ID against the same
+   reservation. If registration, isolation, current permission or the original
+   outcome cannot be established, stop and reconcile. Never use a replayed
+   claim receipt, expired lease or missing child ID to create another task.
+
+   Use `orchestration.host.report` with the operation ID and a sequenced
+   event. Bind the real child ID, generation, previous digest and sequence.
+   Report `RUNNING` before the terminal observation. Include the result
+   digest only for `SUBMITTED`. A report awaits independent verification.
+   Never impersonate the child, reviewer or owner. Reuse an agent only
+   serially with isolated context and narrowed permissions. A role alias
+   does not establish independence.
+6. OpenCode uses a protected project-scoped API key reference and verified
+   model and endpoint. Keep keys out of YAML, tools, cards, logs and shell
+   arguments. Reject ambient credentials, subscription access and automatic
+   fallback. A missing host or model pauses its dependent tasks. Report
+   unknown usage, cost or identity as unknown. Shared profiles retain
+   aggregate project and credential limits. A second role is not evidence
+   of a distinct model. Check a registered OpenCode binding with
+   `orchestration.profile.inspect`, supplying the selected `role` and
+   `scope` with `dataClasses` and `reservedCostMicros`. A response with
+   `liveRequest: false` verifies the retained registration. Do not claim
+   a fresh provider test without its separate authorized receipt.
+7. For intervention use `orchestration.run.control` with the instance ID,
+   `action` and reviewed `reasonDigest`. Pause before `TAKE_OVER`, check
+   outstanding writes and read the receipt. After `RETURN`, verify changes
+   before `RESUME`. Cancellation leaves uncertain effects under review.
+   Inspect the original operation after disconnect, expiry or restart and
+   use `orchestration.task.reconcile` only for its original service readback.
+   Do not transfer, reset or reissue uncertain work.
+
+Review the exact candidate via `lifecycle.authority.preview` with release
+kind, instance, candidate digest and expiry. Show the evidence and decision
+scope. Only the authenticated decision source supplies evidence for
+`lifecycle.authority.record`. Read back the original decision and receipt.
+Keep publication and release acceptance separate.
+
+## Interactive review and text fallback
+
+When the host presents the [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)
+resource, select the visible project with `runtime.card.select` and empty
+input. This changes the current card context only. Read the selected project’s
+`runtime.status`. Switching the project invalidates the previous cards.
+For `runtime.card.preview`, pass the proposed write operation and its input,
+stable request ID and expected revision. Show the exact scope, change,
+expiry and candidate when relevant. For a confirmed request, submit the
+unchanged returned card as `{card}` to `runtime.card.submit` with the same
+outer project ID, request ID and revision. Inspect the original receipt.
+
+If the host lacks cards, use the original write operation directly through
+`runtime_write` with that same envelope and the same authorization checks.
+After a lost response, first read `runtime.receipt.read` using the original
+request ID. An expired or invalidated card is not a reason to issue a new
+external request. Read current state, reconcile outstanding effects and
+review changes before any new action. Distinguish actual host behavior
+from simulated UI tests in acceptance reports.
 
 ## Feedback-driven lifecycle configuration
 

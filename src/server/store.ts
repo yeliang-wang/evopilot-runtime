@@ -47,7 +47,7 @@ export class RuntimeStore {
       for (const suffix of ['-wal','-shm','-journal']) if (existsSync(path + suffix)) privateFile(path + suffix);
       database = new DatabaseSync(path); this.db = database;
       const version = Number(database.prepare('PRAGMA user_version').get()!.user_version);
-      if (![0, 1, 2, 3, 4, 5].includes(version)) reject('INCOMPATIBLE_STATE', 'Unsupported service state schema', 409);
+      if (![0, 1, 2, 3, 4, 5, 6].includes(version)) reject('INCOMPATIBLE_STATE', 'Unsupported service state schema', 409);
       if (version === 0 && Number(database.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get()!.n) !== 0) reject('INCOMPATIBLE_STATE', 'Existing unrecognized database will not be adopted', 409);
       if (version !== 0) {
         const tables=database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>String(r.name));
@@ -68,6 +68,7 @@ export class RuntimeStore {
       if (meta.workspace_id !== workspaceId || typeof meta.service_id !== 'string' || typeof meta.cursor_key !== 'string' || !/^[a-f0-9]{64}$/.test(meta.cursor_key)) reject('WRONG_WORKSPACE', 'State identity does not match the requested workspace', 409);
       this.serviceId = meta.service_id; this.cursorKey = Buffer.from(meta.cursor_key, 'hex');
       this.verifyLedger();
+      this.verifyOrchestration(version);
       if (version === 0) database.exec('PRAGMA user_version=1;');
       database.exec('COMMIT;');
     } catch (e) { database?.close(); this.lock.close(); throw e; }
@@ -88,6 +89,27 @@ export class RuntimeStore {
       const event=this.db.prepare('SELECT type,data,at FROM events WHERE project_id=? AND revision=?').get(String(row.project_id),Number(receipt.revision))!;
       if(audit.event_digest!==digest({projectId:row.project_id,revision:receipt.revision,type:event.type,data:JSON.parse(String(event.data)) as unknown,at:event.at}))reject('CORRUPT_STATE','Event audit mismatch',503);
     }
+  }
+  // The event is already covered by the ledger audit. Rebuild just the
+  // latest object commitments so a stale page cannot resurrect a spent lease.
+  private verifyOrchestration(version:number):void {
+    const expected=new Map<string,string>();
+    for(const row of this.db.prepare("SELECT data FROM events WHERE json_type(data,'$.orchestrationWrites') IS NOT NULL ORDER BY seq").iterate()){
+      const writes=record(JSON.parse(String(row.data))).orchestrationWrites;
+      if(!Array.isArray(writes))return reject('CORRUPT_STATE','Invalid orchestration journal',503);
+      for(const entry of writes){
+        if(!Array.isArray(entry)||entry.length!==2||!entry.every(x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x)))
+          return reject('CORRUPT_STATE','Invalid orchestration commitment',503);
+        expected.set(entry[0],entry[1]);
+      }
+    }
+    if((version===6)!==(expected.size>0))reject('CORRUPT_STATE','Orchestration state marker mismatch',503);
+    for(const row of this.db.prepare("SELECT project_id,kind,id,data FROM objects WHERE kind GLOB 'orchestration-*'").iterate()){
+      const key=digest([row.project_id,row.kind,row.id]);
+      if(expected.get(key)!==digest(JSON.parse(String(row.data))))reject('CORRUPT_STATE','Orchestration object mismatch',503);
+      expected.delete(key);
+    }
+    if(expected.size)reject('CORRUPT_STATE','Orchestration object missing',503);
   }
   revision(projectId: string): number { this.guard(); slug(projectId); return Number(this.db.prepare('SELECT revision FROM project_revisions WHERE project_id=?').get(projectId)?.revision ?? 0); }
   object(projectId: string, kind: string, id: string): unknown | null {
@@ -117,6 +139,11 @@ export class RuntimeStore {
   /** Internal bounded scan for the owned worker, never an HTTP cross-project read.
    * An existing request alone permits inspection. A first dispatch also needs
    * an authenticated, unclaimed continuation from the same project ledger. */
+  orchestrationPage(after?:{projectId:string;id:string}):{projectId:string;id:string}[]{
+    this.guard();
+    return this.db.prepare("SELECT project_id,id FROM objects WHERE kind='orchestration-run' AND json_extract(data,'$.control.state')='ACTIVE' AND (project_id>? OR (project_id=? AND id>?)) ORDER BY project_id,id LIMIT 50")
+      .all(after?.projectId??'',after?.projectId??'',after?.id??'').map(row=>({projectId:String(row.project_id),id:String(row.id)}));
+  }
   pendingStageRequests(after?:{projectId:string;id:string}):{rows:{projectId:string;id:string}[];next:{projectId:string;id:string}|null}{
     this.guard();if(after){slug(after.projectId);string(after.id);}
     const rows=this.db.prepare("SELECT project_id,id FROM objects WHERE kind='stage-progress' AND json_extract(data,'$.terminal')=0 AND (project_id>? OR (project_id=? AND id>?)) ORDER BY project_id,id LIMIT 50").all(after?.projectId??'',after?.projectId??'',after?.id??'').map(r=>({projectId:String(r.project_id),id:String(r.id)}));
@@ -171,7 +198,13 @@ export class RuntimeStore {
       if (revision !== request.expectedRevision) reject('REVISION_CONFLICT', 'Project revision changed', 409);
       const result = operation();
       if (!result || typeof result !== 'object' || 'then' in result) reject('INVALID_TRANSACTION', 'Transaction callback must be synchronous');
-      canonical(result.value); slug(result.event.type); const eventData = canonical(result.event.data);
+      canonical(result.value); slug(result.event.type); const writes=(result.objects??[]).filter(o=>o.kind.startsWith('orchestration-'))
+        .map(o=>[digest([request.projectId,o.kind,o.id]),digest(o.value)]);
+      if(new Set(writes.map(w=>w[0])).size!==writes.length)reject('DUPLICATE_OBJECT','Conflicting orchestration writes');
+      if(result.event.data && typeof result.event.data==='object' && Object.hasOwn(result.event.data,'orchestrationWrites'))
+        reject('INVALID_EVENT','Reserved orchestration ledger field');
+      const eventValue=writes.length?{...record(result.event.data),orchestrationWrites:writes}:result.event.data;
+      const eventData = canonical(eventValue);
       if (Buffer.byteLength(eventData) > 65536) reject('EVENT_LIMIT', 'Event exceeds 64 KiB', 413);
       for (const item of result.objects ?? []) {
         slug(item.kind); string(item.id);
@@ -179,7 +212,7 @@ export class RuntimeStore {
       }
       // Fail closed when an older writer cannot honor the retained semantics.
       // Later writes must never lower this marker.
-      const featureVersion = result.objects?.some(item=>item.kind==='stage-execution-intent') ? 5 :
+      const featureVersion = writes.length ? 6 : result.objects?.some(item=>item.kind==='stage-execution-intent') ? 5 :
         result.objects?.some(item=>FEEDBACK_STATE_KINDS.has(item.kind)) ? 4 :
         result.objects?.some(item=>item.kind==='lifecycle-loop-budget') ? 3 :
         result.objects?.some(item=>CORRECTION_STATE_KINDS.has(item.kind)) ? 2 : 1;
@@ -192,7 +225,7 @@ export class RuntimeStore {
       const receipt: Receipt = { projectId: request.projectId, requestId: request.requestId, operation: request.operation, principalId: principal.id, revision: revision+1, requestDigest, result: result.value, at };
       this.db.prepare('INSERT INTO project_revisions VALUES(?,?) ON CONFLICT(project_id) DO UPDATE SET revision=excluded.revision').run(request.projectId, revision+1);
       this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?,?)').run(request.projectId,principal.id,request.requestId,requestDigest,canonical(receipt));
-      this.db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?,?)').run(request.projectId,revision+1,principal.id,request.requestId,requestDigest,digest(receipt),digest({projectId:request.projectId,revision:revision+1,type:result.event.type,data:result.event.data,at}));
+      this.db.prepare('INSERT INTO audit VALUES(?,?,?,?,?,?,?)').run(request.projectId,revision+1,principal.id,request.requestId,requestDigest,digest(receipt),digest({projectId:request.projectId,revision:revision+1,type:result.event.type,data:eventValue,at}));
       this.db.prepare('INSERT INTO events(project_id,revision,type,data,at) VALUES(?,?,?,?,?)').run(request.projectId,revision+1,result.event.type,eventData,at);
       this.db.exec('COMMIT;'); return receipt;
     } catch (e) { this.db.exec('ROLLBACK;'); throw e; }

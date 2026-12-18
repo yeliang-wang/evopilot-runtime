@@ -90,3 +90,24 @@ export function clearPending(s:Session,expected?:Pending):void{
  if(expected&&!samePending(loadPending(s),expected))throw new Error('原请求身份已变化，未清除待核对状态。');
  sessionStorage.removeItem(pendingKey(s));
 }
+
+export async function readMonitorPages(projectId:string,pages:number,instanceId=''){
+ let current=await monitor(),count=1;
+ const revision=current.revision,all:MonitorPage['instances']=[],seen=new Set<string>();
+ for(;;){
+  if(current.projectId!==projectId||current.revision!==revision||current.readOnly!==true||
+     !Number.isSafeInteger(revision)||revision<0||!Array.isArray(current.instances))
+   throw new ApiError('SNAPSHOT_STALE','项目或修订变化，请重新核对。',409);
+  for(const item of current.instances){
+   if(seen.has(item.id))throw new ApiError('SNAPSHOT_STALE','实例分页重复，请重新核对。',409);
+   seen.add(item.id);
+   all.push(item);
+  }
+  if(!current.nextAfter||count>=pages&&(!instanceId||seen.has(instanceId)))break;
+  if(!current.instances.length||current.nextAfter!==current.instances.at(-1)?.id)
+   throw new ApiError('SNAPSHOT_STALE','无法确认实例分页位置。',409);
+  count++;
+  current=await monitor(current.nextAfter,revision);
+ }
+ return {...current,instances:all};
+}

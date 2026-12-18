@@ -1,3 +1,6 @@
+import { createOrchestrationService } from '../orchestration/service.js';
+import { ORCHESTRATION_READS, ORCHESTRATION_WRITES } from '../orchestration/operations.js';
+import { createWidgetService } from '../orchestration/widgets.js';
 import { FEEDBACK_ACTIVATE, FEEDBACK_ACTIVATION_PREVIEW, FEEDBACK_PROJECT_INSPECT, FEEDBACK_PROJECT_SAVE, FEEDBACK_PROJECT_VALIDATE, inspectFeedbackProjectDraft, readSavedFeedbackProjectDraft, saveFeedbackProjectDraft } from '../feedback-loop/project.js';
 import { createFeedbackActivationService, feedbackMonitorSnapshot, type FeedbackActivationRegistry } from '../feedback-loop/service.js';
 import { createFeedbackWorkflowWorker, type FeedbackWorkflowRegistration } from '../feedback-loop/worker.js';
@@ -9,7 +12,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { canonical, canonicalReadback, exact, record, reject, ServiceError, slug, string } from './errors.js';
-import { authenticate, authorize, assertCredentials, currentPrincipal } from './security.js';
+import { authenticate, authorize, assertCredentials, currentPrincipal, type Principal } from './security.js';
 import { RuntimeStore,type DashboardEventPage } from './store.js';
 import { handleMcp, HTTP_PROTOCOLS, READ_OPERATIONS, WRITE_OPERATIONS } from './mcp.js';
 import { createDefinitionService, DEFINITION_READS } from '../lifecycle/service.js';
@@ -99,6 +102,9 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
   const agents=createAgentService(store,(actor,projectId,id)=>getExecution().authorizeOriginal(actor,projectId,id));
   const implementationReviews=createImplementationReviewService(store,trustedImplementationReview,id=>currentPrincipal(options.stateRoot,options.workspaceId,id));
   let legacy:ReturnType<typeof createLegacyGateway>|undefined;
+  const cards=createWidgetService();
+  const orchestration=limitedPreview?null:createOrchestrationService(store,{bindings:trustedBindings,
+    admit:async(actor,p,id)=>definitions.read(actor,p,'lifecycle.stage.admission',{instanceId:id,stageId:'implementation'})});
   const feedbackWorkers: ReturnType<ReturnType<typeof createFeedbackWorkflowWorker>['start']>[] = [];
   let feedbackChannels: readonly FeedbackChannelHandle[] = [];
   // Each owner must be closed even if an earlier owner fails. Keep the original
@@ -110,6 +116,7 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
     for (const result of await Promise.allSettled(feedbackWorkers.map(worker=>worker.stop()))) {
       if (result.status==='rejected') errors.push(result.reason);
     }
+    try{await orchestration?.close();}catch(error){errors.push(error);}
     try{await legacy?.close();}catch(error){errors.push(error);}
     finally{
       try{await execution?.close();}catch(error){errors.push(error);}
@@ -138,6 +145,17 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
     }
     if(WRITE_OPERATIONS.includes(operation as typeof WRITE_OPERATIONS[number])){
       exact(envelope,['operation','projectId','input','requestId','expectedRevision']);if(!Number.isSafeInteger(envelope.expectedRevision)||Number(envelope.expectedRevision)<0)reject('INVALID_REVISION','Expected a nonnegative revision');
+      if(operation==='runtime.card.submit'){
+        const next=cards.submit(actor,projectId,input,string(envelope.requestId),Number(envelope.expectedRevision),store.revision(projectId));
+        return dispatch(req,next,reauthenticate);
+      }
+      if(ORCHESTRATION_WRITES.some(x=>x===operation))return (orchestration??previewUnavailable()).write(
+        actor,projectId,operation,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate,req.headers['x-runtime-delegation']);
+      if(operation==='lifecycle.stage.request'&&input.stageId==='implementation'&&
+          !store.findReceipt(actor,projectId,string(envelope.requestId))){
+        if(store.revision(projectId)!==envelope.expectedRevision)reject('REVISION_CONFLICT','Read current project revision',409);
+        orchestration?.checkDelivery(actor,projectId,string(input.instanceId));
+      }
       if (operation===FEEDBACK_PROJECT_SAVE) return saveFeedbackProjectDraft(store,actor,projectId,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate);
       if (operation===FEEDBACK_ACTIVATE) return feedbackActivation.activate(actor,projectId,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate);
       if(QUALIFICATION_WRITES.includes(operation as typeof QUALIFICATION_WRITES[number])){if(!qualifications)reject('QUALIFICATION_UNAVAILABLE','No registered qualification service is configured',409);return qualifications.write(actor,projectId,operation,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate);}
@@ -146,6 +164,9 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
       return service.write(actor,projectId,operation,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate);
     }
     exact(envelope,['operation','projectId','input']);
+    if(operation==='runtime.card.select'){exact(input,[]);return cards.select(actor,projectId);}
+    if(operation==='runtime.card.preview')return cards.preview(actor,projectId,input,store.revision(projectId));
+    if(ORCHESTRATION_READS.some(x=>x===operation))return (orchestration??previewUnavailable()).read(actor,projectId,operation,input,req.headers['x-runtime-delegation']);
     if(QUALIFICATION_READS.includes(operation as typeof QUALIFICATION_READS[number])){if(!qualifications)reject('QUALIFICATION_UNAVAILABLE','No registered qualification service is configured',409);return qualifications.read(actor,projectId,operation,input);}
     if(CORRECTION_READS.includes(operation as typeof CORRECTION_READS[number]))return corrections.read(actor,projectId,operation,input);
     if(USAGE_READS.includes(operation as typeof USAGE_READS[number]))return usage.read(actor,projectId,operation,input);
@@ -240,9 +261,19 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
       const url=boundary(req);
       if(serveDashboard(url.pathname,req.method,res))return;
       if(url.pathname==='/api/v1/dashboard-code'&&req.method==='POST'){
-        const actor=principal(req),input=record(await body(req));exact(input,['projectId']);
+        const actor=principal(req),input=record(await body(req));exact(input,['projectId'],['mode']);
+        // Existing v0.10 editor clients omit mode during migration. A monitor
+        // ticket can never recover the originating manager's permissions.
+        const mode=input.mode===undefined?'legacy':string(input.mode);
+        if(mode!=='monitor'&&mode!=='legacy')reject('BROWSER_MODE','Select monitor or legacy');
         const authorization=req.headers.authorization;
-        json(res,200,{requestId,result:browserSessions.issue(actor,slug(input.projectId),url.origin,()=>authenticate(options.stateRoot,options.workspaceId,authorization))});return;
+        const scoped=(who:Principal):Principal=>mode==='monitor'?{...who,permissions:['read']}:who;
+        authorize(actor,slug(input.projectId),'read');
+        json(res,200,{requestId,result:browserSessions.issue(scoped(actor),slug(input.projectId),url.origin,()=>{
+          const current=authenticate(options.stateRoot,options.workspaceId,authorization);
+          authorize(current,slug(input.projectId),'read');
+          return scoped(current);
+        })});return;
       }
       if(url.pathname.startsWith('/api/v1/dashboard/')){
         const origin=url.origin;
