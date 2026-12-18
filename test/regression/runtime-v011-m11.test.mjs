@@ -55,6 +55,8 @@ test('UI-01/11 bind the exact actor, project selection, scope, validity, revisio
 test('UI-03/04/07/09 management previews unwrap only the original text operation, never arbitrary dispatch or secrets', () => {
   const w = selected();
   for (const [operation,input] of [
+    ['orchestration.profile.test',{checkId:'test',bindingDigest:valueDigest('binding')}],
+    ['orchestration.profile.save',{checkId:'test',bindingDigest:valueDigest('binding')}],
     ['orchestration.workflow.save',{draftRevision:0,workflow:{roles:[]}}],
     ['orchestration.workflow.activate',{validationDigest:valueDigest('preview')}],
     ['orchestration.run.control',{instanceId:'job',action:'TAKE_OVER',reasonDigest:valueDigest('pause')}],

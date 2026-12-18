@@ -85,6 +85,52 @@ async function sendChat(task:OpenCodeTask,body:string,key:string,signal:AbortSig
   return bytes;
 }
 
+/** A protected one-shot metadata check. Never generate text, forward user
+ * content, accept caller URLs, follow redirects or return the response body.
+ * A pre-existing protocol/stream/tool verification remains mandatory. */
+export function profileMetadataEndpoint(binding:OpenCodeTask['binding']){
+  if(binding.protocol!=='openai-chat'||!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/.test(binding.observedModel))
+    reject('PROFILE_CHECK','A bounded OpenAI-compatible metadata check is required',409);
+  return modelEndpoint(binding.endpoint).replace(/\/$/,'')+'/models/'+encodeURIComponent(binding.observedModel);
+}
+
+export async function checkProfileConnection(root:string,actor:Principal,task:Pick<OpenCodeTask,'projectId'|'role'|'scope'|'binding'>,
+                                             authorizeOnce:()=>number){
+  const {projectId,role,scope,binding}=task;
+  const endpoint=profileMetadataEndpoint(binding);
+  let result:{status:'VERIFIED'|'REJECTED';responseDigest:string|null;http:number}|undefined;
+  await new ModelKeyBroker(root,binding.workspaceId).withKey(actor,projectId,role,scope,binding,async key=>{
+    const timeoutMs=Math.min(10000,authorizeOnce()-Date.now());
+    if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1)reject('PROFILE_GRANT','Expired metadata permission',403);
+    const response=await new Promise<IncomingMessage>((resolve,fail)=>{
+      const req=https.request(endpoint,{method:'GET',agent:false,family:4,rejectUnauthorized:true,
+        signal:AbortSignal.timeout(timeoutMs),
+        lookup(host,options,done){
+          lookup(host,{family:4},(error,address)=>{
+            if(error||blocked.check(address))return done(new Error('Destination unavailable'),'',4);
+            done(null,address,4);
+          });
+        },headers:{Authorization:'Bearer '+key,Accept:'application/json'}},resolve);
+      req.on('error',fail);
+      req.end();
+    });
+    const http=response.statusCode??0;
+    if(!http)reject('PROFILE_CHECK','No provider response',409);
+    result={status:'REJECTED',responseDigest:null,http};
+    if(http!==200||!/^application\/json(?:;|$)/i.test(response.headers['content-type']??'')){
+      response.destroy();
+      return;
+    }
+    const body=await bounded(response,65536);
+    if(body.includes(key))return;
+    try{
+      if(record(JSON.parse(body.toString('utf8'))).id===binding.observedModel)
+        result={status:'VERIFIED',responseDigest:byteDigest(body),http};
+    }catch{ /* Completed but malformed responses cannot establish model identity. */ }
+  });
+  return result??reject('PROFILE_CHECK','Missing connection evidence',409);
+}
+
 function total(calls:ProviderCall[]) {
   if (!calls.length) return null;
   let count=0;

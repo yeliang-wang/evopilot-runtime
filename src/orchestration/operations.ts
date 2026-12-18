@@ -17,6 +17,7 @@ export const ORCHESTRATION_READS=[
   'orchestration.operation.inspect','orchestration.budget.preview','orchestration.budget.inspect','orchestration.host.offer'
 ] as const;
 export const ORCHESTRATION_WRITES=[
+  'orchestration.profile.test','orchestration.profile.save','orchestration.profile.reconcile',
   'orchestration.workflow.save','orchestration.workflow.activate','orchestration.run.start',
   'orchestration.run.control','orchestration.task.prepare','orchestration.host.claim',
   'orchestration.host.report','orchestration.task.reconcile','orchestration.budget.extend','orchestration.task.retry'

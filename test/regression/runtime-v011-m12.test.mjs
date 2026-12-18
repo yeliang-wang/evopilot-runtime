@@ -1,6 +1,9 @@
 // Synthetic stakeholders and external facts, real loopback HTTP, MCP SDK,
 // temporary Git repo, lifecycle admission, journal and service restarts.
 import test from 'node:test';
+import https from 'node:https';
+import { Readable } from 'node:stream';
+import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync,realpathSync,rmSync,writeFileSync,mkdirSync } from 'node:fs';
@@ -13,7 +16,9 @@ import { RuntimeStore } from '../../dist/server/store.js';
 import { initializeCredentials,tokenDigest } from '../../dist/server/security.js';
 import { startRuntimeServer } from '../../dist/server/http.js';
 import { createDefinitionService } from '../../dist/lifecycle/service.js';
-import { valueDigest as hash } from '../../dist/lifecycle/base.js';
+import { readBudgetLedger } from '../../dist/orchestration/budget.js';
+import { modelBilling } from '../../dist/orchestration/profiles.js';
+import { byteDigest,valueDigest as hash } from '../../dist/lifecycle/base.js';
 import { compileLifecycle } from '../../dist/lifecycle/compiler.js';
 import { pinInstance,requiredChecksDigest,requestStage,recordStageOutcome } from '../../dist/lifecycle/instance.js';
 import { inspectTaskWorkspace } from '../../dist/orchestration/workspace.js';
@@ -22,7 +27,7 @@ import { lifecycle,yaml,syntheticBindings } from '../fixtures/lifecycle-v090.mjs
 const projectId='alpha',workspaceId='fixture',instanceId='example',expiresAt='2099-01-01T00:00:00Z';
 const actor={id:'operator',projects:[projectId],revision:1,expiresAt,
   permissions:['read','execution.request','draft.write','definition.activate']};
-async function setup(t){
+async function setup(t,concurrency=1){
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'runtime-host-'))),root=join(dir,'state');
   let server,seq=0;
   t.after(async()=>{await server?.close();rmSync(dir,{recursive:true,force:true});});
@@ -32,6 +37,7 @@ async function setup(t){
     {...actor,id:'reviewer',tokenDigest:tokenDigest(tokens.reviewer),permissions:['read','decision.record']}]);
   const data=lifecycle();data.config.plan.budget.timeoutSeconds=120;data.config.verification.budget.timeoutSeconds=120;
   data.config.plan.budget.maxAttempts=2;data.config.verification.budget.maxAttempts=2;
+  if(concurrency>1)for(const stage of [data.config.plan,data.config.verification])stage.budget.maxConcurrency=concurrency;
   const source=yaml(data),definition=compileLifecycle(source,projectId).effective;
   const db=new RuntimeStore(root,workspaceId),bindings=syntheticBindings();
   const definitions=createDefinitionService(db,bindings.provider);
@@ -82,14 +88,16 @@ async function setup(t){
     const {workflowDigest}=await write('orchestration.workflow.activate',{validationDigest});
     const grant={schema:'runtime-orchestration-permit/v1',workspaceId,projectId,instanceId,
       principalId:actor.id,principalRevision:1,pinsDigest:instance.pinsDigest,workflowDigest,repository,baseCommit,
-      expiresAt:Date.now()+120000,tasks:workflow.tasks.map(({id})=>({taskId:id,tokens:null,costMicros:null,wallMs:110000,
+      expiresAt:Date.now()+120000,tasks:workflow.tasks.map(({id,roleId})=>({taskId:id,
+        tokens:workflow.roles.find(r=>r.id===roleId)?.route==='opencode'?100:null,
+        costMicros:null,wallMs:Math.floor(110000/concurrency),
         prompt:'Read the fixture file',dataClasses:['source'],maxCalls:1}))};
     protect('run-permit',instanceId,grant);
     return write('orchestration.run.start',{instanceId,workflowDigest,permitDigest:hash(grant),automatic});
   }
   const restart=async fn=>{await server.close();server=null;const s=new RuntimeStore(root,workspaceId);
     try{fn?.(s);}finally{s.close();}await start();};
-  return {post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,git,repository,baseCommit,
+  return {root,post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,git,repository,baseCommit,
     origin:server.url,headers:headers('operator'),
     async client(){
       const c=new Client({name:'test-neutral-client',version:'1'},{capabilities:{}});
@@ -415,4 +423,150 @@ test('revalidating a child after handback rejects changed bytes in a retained pa
   const {run}=await f.read('orchestration.run.inspect',{instanceId});
   assert.equal(run.control.state,'PAUSED');
   assert.deepEqual(run.tasks.map(t=>t.progress.phase),['VERIFIED','PENDING']);
+});
+
+async function sharedProfile(t){
+  const f=await setup(t,2),{root,workflow}=f;
+  const save=(file,payload)=>writeFileSync(join(root,file),JSON.stringify(payload),{mode:0o600});
+  const roleIds=['design','review'];
+  workflow.roles=roleIds.map(id=>({id,profileId:'shared',route:'opencode',tools:['read'],paths:['src']}));
+  workflow.tasks=roleIds.map(roleId=>({id:roleId,roleId,purpose:'design',dependsOn:[],writePaths:[]}));
+  for(const scope of ['project','instance','profile','credential'])workflow.budget[scope]={...workflow.budget[scope],concurrency:2};
+  const key=randomBytes(32).toString('hex'),endpoint='https://model.example.test/v1',model='example',provider='sample';
+  const credential={id:'one',authentication:'apiKey',state:'ACTIVE',revision:1,expiresAt:Date.now()+120000,
+    principalId:actor.id,principalRevision:1,projectId,identityId:'unit',provider,endpoint,models:[model],keyDigest:byteDigest(key)};
+  mkdirSync(join(root,'model-keys'),{mode:0o700});
+  save('model-keys/one.json',{schema:'runtime-model-api-key/v1',grantDigest:hash({workspaceId,credential}),apiKey:key});
+  const profile={id:'shared',roleIds,revision:1,projectId,bindingId:'binding',provider,endpoint,protocol:'openai-chat',
+    keyRef:'one',model,expectedModel:model,reasoning:['medium'],dataClasses:['source'],maxCostMicros:null,fallback:'disabled'};
+  const challenge=randomBytes(16).toString('hex');
+  const verification={bindingDigest:hash({workspaceId,credential,profile}),identityId:'unit',
+    requestedModel:model,observedModel:model,protocol:profile.protocol,requestId:'probe',
+    challenge,verifiedAt:Date.now()-1,expiresAt:Date.now()+120000,
+    events:[{type:'start'},{type:'tool-call',callId:'one',tool:'echo',input:challenge},
+      {type:'tool-result',callId:'one',outputDigest:hash(challenge)},{type:'complete'}]
+      .map((e,sequence)=>({...e,sequence,requestId:'probe'}))};
+  save('model-profiles.json',{schema:'runtime-model-profiles/v1',workspaceId,credentials:[credential],profiles:[{...profile,verification}]});
+  return {f,root,key,model,roleIds};
+}
+
+test('shared OpenCode profile retains one budget identity for independent task reservations and bills after restart',async t=>{
+  const {f,root,roleIds,model}=await sharedProfile(t);
+  const save=(file,payload)=>writeFileSync(join(root,file),JSON.stringify(payload),{mode:0o600});
+  // Non-running fixture. Exercise preparation and retained billing inputs only.
+  const path=join(root,'opencode'),version='0.0.1',stub='synthetic intent only';
+  writeFileSync(path,stub,{mode:0o700});
+  const pin={workspaceId,path,version,digest:byteDigest(stub),origin:'npm:opencode-darwin-'+process.arch+'@'+version};
+  save('opencode.json',{schema:'runtime-opencode/v1',...pin,qualificationDigest:hash(pin)});
+  await f.activate();
+  for(const taskId of roleIds)await f.write('orchestration.task.prepare',{instanceId,taskId});
+  await f.restart(s=>{
+    const rows=readBudgetLedger(workspaceId,projectId,(kind,id)=>s.object(projectId,kind,id)).reservations;
+    assert.equal(rows.length,2);
+    const bills=rows.map(({request},i)=>{
+      const binding=s.object(projectId,'orchestration-binding',request.operationId),requestId='synthetic-'+i;
+      return modelBilling(binding,{...request,requestId},{origin:'model-service',requestId,identityId:'unit',model,tokens:3+i,costMicros:null});
+    });
+    assert.equal(bills[0].budgetId,bills[1].budgetId);
+    assert.ok(rows.every(({request})=>request.budgetId===bills[0].budgetId));
+    for(const key of ['requestId','operationId','roleId','attemptId','taskId'])assert.notEqual(bills[0][key],bills[1][key]);
+    assert.deepEqual(bills.map(b=>b.costMicros),[null,null]);
+  });
+});
+
+test('UI-03 profile metadata requires exact authority and verified identity, replays safely and saves only a scoped reference',async t=>{
+  const {f,key,model}=await sharedProfile(t);
+  const input={role:f.workflow.roles[0],scope:{dataClasses:['source'],reservedCostMicros:null}};
+  const inspect=()=>f.read('orchestration.profile.inspect',input);
+  const {bindingDigest}=await inspect();
+  const grant=(checkId,overrides={})=>{
+    f.protect('profile-check',checkId,{schema:'runtime-profile-check/v1',workspaceId,projectId,checkId,
+      principalId:actor.id,principalRevision:1,bindingDigest,method:'GET_MODEL',expiresAt:Date.now()+60000,
+      maxRequests:1,maxCostMicros:0,...overrides});
+    return {...input,checkId,bindingDigest};
+  };
+  let calls=0,redirect=false,lost=false;
+  t.mock.method(https,'request',(url,options,done)=>{
+    calls++;
+    assert.equal(url,'https://model.example.test/v1/models/'+model);
+    assert.equal(options.method,'GET');
+    assert.equal(options.agent,false);
+    assert.ok(options.headers.Authorization==='Bearer '+key);
+    const req=new EventEmitter();
+    req.end=()=>{
+      if(lost)return req.emit('error',new Error('lost'));
+      const res=Readable.from([Buffer.from(JSON.stringify({id:model}))]);
+      res.statusCode=redirect?307:200;
+      res.headers={'content-type':'application/json',location:'https://other.invalid'};
+      done(res);
+    };
+    return req;
+  });
+  const testOp='orchestration.profile.test',saveOp='orchestration.profile.save';
+  await f.post(await f.envelope(testOp,grant('foreign',{projectId:'different'})),'operator',403);
+  await f.post(await f.envelope(testOp,grant('paid',{maxCostMicros:1})),'operator',403);
+  const args=grant('first');
+  await f.post(await f.envelope(saveOp,args),'operator',409);
+  assert.equal(calls,0);
+  const request=await f.envelope(testOp,args);
+  const client=await f.client();
+  t.after(()=>client.close());
+  const call=async(operation,input={},write)=>{
+    const response=await client.callTool({name:write?'runtime_write':'runtime_read',arguments:{operation,input,projectId,...write}});
+    assert.ok(!response.isError,response.content[0].text);
+    assert.ok(!response.content[0].text.includes(key));
+    return JSON.parse(response.content[0].text).result;
+  };
+  const submit=async command=>{
+    const {requestId,expectedRevision}=command;
+    const preview=await call('runtime.card.preview',command);
+    await call('runtime.card.submit',preview,{requestId,expectedRevision});
+    return (await call('runtime.receipt.read',{requestId})).result;
+  };
+  await call('runtime.card.select');
+  await submit(request);
+  await f.post(request);
+  assert.equal((await inspect()).connection.status,'VERIFIED');
+  await f.post(await f.envelope(testOp,args),'operator',409);
+  assert.equal(calls,1);
+  const saved=await submit(await f.envelope(saveOp,args));
+  await client.close();
+  await f.restart();
+  const current=await inspect();
+  assert.equal(current.saved.checkDigest,saved.checkDigest);
+  assert.ok(!JSON.stringify(current).includes(key));
+  assert.equal((await f.read('orchestration.profile.inspect',{...input,role:f.workflow.roles[1]})).saved,null);
+  redirect=true;
+  const next=grant('second'),retry=await f.envelope(testOp,next);
+  await f.post(retry);
+  await f.post(retry);
+  await f.post(await f.envelope(saveOp,next),'operator',409);
+  assert.equal(calls,2);
+  assert.equal((await inspect()).connection.status,'REJECTED');
+  redirect=false;lost=true;
+  const missed=await f.envelope(testOp,grant('third'));
+  await f.post(missed,'operator',502);
+  await f.restart();
+  await f.post(missed);
+  const last=(await inspect()).connection;
+  assert.equal(last.status,'UNRESOLVED');
+  const fresh=grant('fourth');
+  await f.post(await f.envelope(testOp,fresh),'operator',409);
+  const action='orchestration.profile.reconcile',subject={checkId:'third',bindingDigest};
+  await f.post(await f.envelope(action,subject),'reviewer',409);
+  t.mock.method(Date,'now',()=>last.deadline+100);
+  const proof={schema:'runtime-profile-check-proof/v1',...subject,projectId,workspaceId,reviewerId:'reviewer',
+    reviewerRevision:1,observedAt:Date.now(),evidenceDigest:hash('readback'),outcome:'NO_EFFECT',
+    permitDigest:last.permitDigest,requestId:last.requestId};
+  f.protect('profile-check-proof','third',{...proof,requestId:'wrong'});
+  await f.post(await f.envelope(action,subject),'reviewer',409);
+  f.protect('profile-check-proof','third',proof);
+  await f.post(await f.envelope(action,subject),'reviewer');
+  assert.equal((await inspect()).connection.status,'RECONCILED');
+  await f.post(await f.envelope(testOp,missed.input),'operator',409);
+  assert.equal(calls,3);
+  lost=false;
+  await f.write(testOp,fresh);
+  assert.equal(calls,4);
+  assert.equal((await inspect()).connection.status,'VERIFIED');
 });

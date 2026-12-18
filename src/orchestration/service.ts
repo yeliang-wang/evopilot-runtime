@@ -1,6 +1,6 @@
 import { validateRole, modelBilling, authorizeModelChange, type ModelBinding, type ModelScope } from './profiles.js';
 import { buildRetrospective } from './retrospective.js';
-import { runOpenCode, openCodeProcessDigest, type WorkerReceipt } from './worker.js';
+import { profileMetadataEndpoint, checkProfileConnection, runOpenCode, openCodeProcessDigest, type WorkerReceipt } from './worker.js';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { valueDigest } from '../lifecycle/base.js';
@@ -30,7 +30,7 @@ const obj=(kind:string,id:string,value:unknown):StoredObject=>({kind,id,value});
 const runObject=(r:Run)=>obj(runs,r.instanceId,r);
 const mutation=(type:string,data:Record<string,unknown>,objects:StoredObject[]):MutationResult=>
   ({objects,value:{...data,releaseAuthorized:false},event:{type,data}});
-const permission=(op:string):Permission=>op==='orchestration.budget.extend'?'decision.record':op==='orchestration.workflow.save'?'draft.write':
+const permission=(op:string):Permission=>op==='orchestration.budget.extend'||op==='orchestration.profile.reconcile'?'decision.record':op==='orchestration.workflow.save'?'draft.write':
   op==='orchestration.workflow.activate'?'definition.activate':'execution.request';
 function taskById(run:Run,id:string){
   return run.tasks.find(t=>t.pin.id===id)??reject('NOT_FOUND','Task not found in this instance',404);
@@ -105,8 +105,11 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       exact(input,['role','scope']);
       const role=validateRole(input.role);
       if(role.route==='host-subagent')return {profileId:role.profileId,route:role.route,observedModel:null,verifiedAt:null};
-      const {profileId,observedModel,verifiedAt,provider}=broker.resolve(actor,p,role,record(input.scope) as unknown as ModelScope);
-      return {profileId,observedModel,verifiedAt,provider,route:role.route,liveRequest:false};
+      const binding=broker.resolve(actor,p,role,record(input.scope) as unknown as ModelScope);
+      const {profileId,observedModel,verifiedAt,provider}=binding,bindingDigest=valueDigest(binding);
+      return {profileId,observedModel,verifiedAt,provider,route:role.route,liveRequest:false,bindingDigest,
+        connection:store.object(p,'orchestration-profile-check',bindingDigest),
+        saved:store.object(p,'orchestration-profile-saved',bindingDigest)};
     }
     if(op==='orchestration.retrospective.inspect'){
       exact(input,['instanceId']);const r=loadRun(store,p,slug(input.instanceId)),w=workflow(p,r.workflowDigest);
@@ -295,7 +298,12 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       links.push(obj('orchestration-retry',attemptId,{previousAttemptId:originalAttempt,previousId,proofDigest:valueDigest(proof)}));
     }
     const ids={workspaceId:ws,projectId:p,instanceId:r.instanceId,taskId:task.pin.id,attemptId,operationId};
+    // The approved profile budget is shared. Operation and attempt IDs remain
+    // independent so retries and role usage can be reconciled separately.
+    const budgetId=binding?valueDigest({workspaceId:ws,projectId:p,policy:w.effective.budget,
+      profileId:binding.profileId,bindingId:binding.bindingId,keyRefDigest:binding.keyRefDigest}).slice(7):null;
     const next=reserveBudget(old??createBudgetLedger(ws,p,w.effective.budget),{...ids,roleId:role.id,profileId:role.profileId,
+      ...(budgetId?{budgetId}:{}),
       keyRefDigest:binding?.keyRefDigest??null,tokens:allocation.tokens,costMicros:allocation.costMicros,wallMs},now);
     const root=join(store.root,'task-trees');ensurePrivateRoot(root);
     const workspace=createTaskWorkspace({repository:grant.repository,root,baseCommit:grant.baseCommit,projectId:p,
@@ -444,6 +452,85 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     // A caller must never reserve a revision that has not happened yet.
     if(expectedRevision!==store.revision(p))reject('REVISION_CONFLICT','Read current project revision',409);
     if(containsInlineSecret(canonical(input)))reject('INLINE_SECRET','Use protected bindings');
+    if(op==='orchestration.profile.reconcile'){
+      exact(input,['checkId','bindingDigest']);
+      const checkId=slug(input.checkId),key=requireDigest(input.bindingDigest),kind='orchestration-profile-check';
+      return save(()=>{
+        const last=record(store.object(p,kind,key));
+        if(last.checkId!==checkId||last.bindingDigest!==key||last.status!=='UNRESOLVED'||
+           last.principalId===actor.id||bounded(last.deadline)>Date.now())
+          reject('PROFILE_PENDING','An expired unresolved check requires independent readback',409);
+        const proof=privateRecord(store,'profile-check-proof',p,checkId);
+        exact(proof,['schema','workspaceId','projectId','checkId','bindingDigest','permitDigest',
+          'requestId','reviewerId','reviewerRevision','evidenceDigest','outcome','observedAt']);
+        if(proof.schema!=='runtime-profile-check-proof/v1'||proof.workspaceId!==ws||proof.projectId!==p||
+           proof.checkId!==checkId||proof.bindingDigest!==key||proof.permitDigest!==last.permitDigest||
+           proof.requestId!==last.requestId||proof.reviewerId!==actor.id||proof.reviewerRevision!==actor.revision||
+           bounded(proof.observedAt)<bounded(last.deadline)||bounded(proof.observedAt)>Date.now()||
+           !['NO_EFFECT','REJECTED'].includes(String(proof.outcome))||typeof proof.outcome!=='string')
+          reject('PROFILE_PROOF','Independent terminal evidence for the original check required',409);
+        const result={...last,status:'RECONCILED',outcome:proof.outcome,
+          evidenceDigest:requireDigest(proof.evidenceDigest),proofDigest:valueDigest(proof)};
+        return mutation('profile-check-reconciled',result,[obj(kind,key,result)]);
+      });
+    }
+    if(op==='orchestration.profile.test'||op==='orchestration.profile.save'){
+      exact(input,['role','scope','checkId','bindingDigest']);
+      const role=validateRole(input.role),scope=record(input.scope) as unknown as ModelScope,checkId=slug(input.checkId);
+      const binding=broker.resolve(actor,p,role,scope),bindingDigest=valueDigest(binding);
+      if(bindingDigest!==input.bindingDigest)reject('MODEL_CHANGED','Inspect the current binding',409);
+      const kind='orchestration-profile-check',used='orchestration-check-grant';
+      const state=()=>store.object(p,kind,bindingDigest) as {checkId:string;status:string;expiresAt:number}|null;
+      const grant=()=>{
+        const g=privateRecord(store,'profile-check',p,checkId);
+        exact(g,['schema','checkId','workspaceId','projectId','principalId','principalRevision','bindingDigest',
+          'expiresAt','method','maxRequests','maxCostMicros']);
+        if(g.schema!=='runtime-profile-check/v1'||g.checkId!==checkId||g.workspaceId!==ws||g.projectId!==p||
+          g.principalId!==actor.id||g.principalRevision!==actor.revision||g.bindingDigest!==bindingDigest||
+          g.method!=='GET_MODEL'||g.maxRequests!==1||g.maxCostMicros!==0||bounded(g.expiresAt)<=Date.now())
+          reject('PROFILE_GRANT','A current one-shot metadata grant is required',403);
+        return g;
+      };
+      const approved=grant(),expiresAt=bounded(approved.expiresAt),permitDigest=valueDigest(approved);
+      const ref={checkId,bindingDigest,profileId:binding.profileId,roleId:role.id,expiresAt,permitDigest};
+      if(op==='orchestration.profile.save')return save(()=>{
+        authorize(actor,p,'draft.write');
+        const last=state();
+        if(!last||last.status!=='VERIFIED'||last.checkId!==checkId||last.expiresAt<=Date.now()||
+           record(last).permitDigest!==permitDigest)reject('PROFILE_CHECK','A matching verified connection is required',409);
+        const data={...ref,checkDigest:valueDigest(last)};
+        return mutation('profile-saved',data,[obj('orchestration-profile-saved',bindingDigest,data)]);
+      });
+      // Persist the original operation before I/O. A crash, timeout or lost
+      // response leaves the slot blocked. Receipt replay never calls the worker.
+      profileMetadataEndpoint(binding);
+      const deadline=Math.min(expiresAt,Date.now()+10000);
+      let claimed=false;
+      const receipt=save(()=>{
+        if(store.object(p,used,checkId)||state()?.status==='UNRESOLVED')
+          reject('RECONCILE_REQUIRED','Inspect the original profile check',409);
+        const data={...ref,status:'UNRESOLVED',requestId,principalId:actor.id,deadline};
+        claimed=true;
+        return mutation('profile-check-requested',data,[obj(used,checkId,ref),obj(kind,bindingDigest,data)]);
+      });
+      if(!claimed)return receipt;
+      const observation=await checkProfileConnection(store.root,actor,{projectId:p,role,scope,binding},()=>{
+        const last=state();
+        if(last?.status!=='UNRESOLVED'||last.checkId!==checkId||valueDigest(grant())!==permitDigest)
+          reject('PROFILE_GRANT','Check permission changed before dispatch',403);
+        return deadline;
+      });
+      const result={...ref,requestId,...observation,checkedAt:Date.now()};
+      store.mutate(actor,{operation:'profile-check-result',projectId:p,requestId:randomUUID(),
+        permission:'execution.request',expectedRevision:store.revision(p),input:result},()=>{
+        const last=state();
+        if(!last||last.checkId!==checkId||last.status!=='UNRESOLVED'||valueDigest(grant())!==permitDigest||
+           valueDigest(broker.resolve(actor,p,role,scope))!==bindingDigest)
+          reject('PROFILE_CHECK','Reconcile the original binding',409);
+        return mutation('profile-check-observed',result,[obj(kind,bindingDigest,result)]);
+      },reauthorize);
+      return receipt;
+    }
     if(op==='orchestration.budget.extend'){
       return save(()=>{
         const {prior,r,request}=extension(p,input);

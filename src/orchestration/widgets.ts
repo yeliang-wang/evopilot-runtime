@@ -10,6 +10,8 @@ const actions = new Map<string,Permission>([
   ['lifecycle.definition.save-and-activate','definition.activate'],
   ['lifecycle.instance.create','execution.request'],
   ['lifecycle.authority.record','decision.record'],
+  ['orchestration.profile.test','execution.request'],
+  ['orchestration.profile.save','execution.request'],
   ['orchestration.workflow.save','draft.write'],
   ['orchestration.workflow.activate','definition.activate'],
   ['orchestration.run.start','execution.request'],
@@ -250,10 +252,22 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
       try {
         await tool('runtime.card.submit',{card:reviewed},{requestId:pending,expectedRevision:reviewed.expectedRevision});
       } catch (error) {
-        if (error instanceof Error && ['CARD_SCOPE','CARD_EXPIRED','CARD_STALE'].includes(error.message)) pending = '';
+        if (error instanceof Error && (['CARD_SCOPE','CARD_EXPIRED','CARD_STALE'].includes(error.message) ||
+          (['orchestration.profile.test','orchestration.profile.save'].includes(String(reviewed.operation)) &&
+            ['BINDING_REQUIRED','PROFILE_GRANT','PROFILE_CHECK','MODEL_CHANGED','RECONCILE_REQUIRED',
+              'REVISION_CONFLICT','FORBIDDEN'].includes(error.message)))) pending = '';
         throw error;
       }
-      return receipt();
+      await receipt();
+      if(reviewed.operation==='orchestration.profile.test'){
+        const {role,scope,checkId,bindingDigest}=data(reviewed.input);
+        const info=await tool('orchestration.profile.inspect',{role,scope});
+        if(info.bindingDigest!==bindingDigest||info.connection?.checkId!==checkId)throw new Error('PROFILE_CHANGED');
+        show(info);
+        note(info.connection.status==='VERIFIED'?'模型元数据已核实，可保存配置引用。':
+          info.connection.status==='REJECTED'?'连接未通过，请检查配置与权限。':'检查未核清。请保留回执，不要重发。');
+      }
+      return;
     }
     clearReview();
     if (action === 'dismiss') return note('已暂缓，未提交请求。');
@@ -313,12 +327,19 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
         set('workflowDigest',team.active?.digest ?? '');
         return show({draftRevision,missing:team.draft?.missing,active:team.active?.digest});
       }
+      case 'testProfile':
+      case 'saveProfile':
       case 'profile': {
         const role = JSON.parse(get('workflow')).roles.find((r:Data) => r.id === get('role'));
         if (!role || role.route !== 'opencode') throw new Error('MODEL_ROLE');
         const scope = {dataClasses:get('classes').split(',').map(x => x.trim()).filter(Boolean),
           reservedCostMicros:get('cost') ? Number(get('cost')) : null};
-        return show(await tool('orchestration.profile.inspect',{role,scope}));
+        const current=await tool('orchestration.profile.inspect',{role,scope});
+        if(action==='profile')return show(current);
+        const checkId=get('checkId');
+        if(!checkId)throw new Error('PROFILE_CHECK_ID');
+        return preview(action==='testProfile'?'orchestration.profile.test':'orchestration.profile.save',
+          {role,scope,checkId,bindingDigest:current.bindingDigest});
       }
       case 'saveTeam': return preview('orchestration.workflow.save',{draftRevision,workflow:JSON.parse(get('workflow'))});
       case 'diff':
@@ -429,7 +450,11 @@ const layout = `
 <label>OpenCode 角色 ID<input id="role"></label>
 <label>数据类别，用英文逗号分隔<input id="classes"></label>
 <label>预留费用，单位为百万分之一货币单位<input id="cost" type="number" min="1"></label>
-<section><button data-action="profile">核对已登记的连接</button><button data-action="saveTeam">保存团队草稿</button>
+<label>受保护的连接检查 ID<input id="checkId"></label>
+<section><button data-action="profile">查看连接结果</button>
+<button data-action="testProfile">测试连接（仅读模型元数据）</button>
+<button data-action="saveProfile">保存已验证的配置引用</button></section>
+<section><button data-action="saveTeam">保存团队草稿</button>
 <button data-action="diff">检查已保存的差异</button><button data-action="activateTeam">审阅启用</button></section>
 </details>
 <label>实例 ID<input id="instance"></label>

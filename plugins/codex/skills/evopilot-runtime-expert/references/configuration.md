@@ -159,6 +159,12 @@ Do not substitute a draft, a historical instance or the latest version label.
    `scope` with `dataClasses` and `reservedCostMicros`. A response with
    `liveRequest: false` verifies the retained registration. Do not claim
    a fresh provider test without its separate authorized receipt.
+   For a protected one-use metadata check, use the returned
+   `bindingDigest` and operator-provided `checkId` with the same role and
+   scope in `orchestration.profile.test`. Read the original receipt and
+   inspect the binding again. Only save a matching VERIFIED result via
+   `orchestration.profile.save`. This saves a scoped reference and never
+   generates model output. Stop on uncertain outcomes. Never ask for keys.
 7. For intervention use `orchestration.run.control` with the instance ID,
    `action` and reviewed `reasonDigest`. Pause before `TAKE_OVER`, check
    outstanding writes and read the receipt. After `RETURN`, verify changes

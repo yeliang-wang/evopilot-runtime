@@ -38,6 +38,12 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 ## 受保护的连接与重试
 
+先核对已验证 OpenCode 登记中的角色与范围。操作员可针对这一份 `bindingDigest` 授权一次元数据请求。在服务数据根目录放置私有 `profile-check` 记录，文件名为 `profile-check-<digest>.json`，摘要取规范化 JSON 数组 `[workspaceId,projectId,checkId]` 的 SHA-256 十六进制值。使用 `runtime-profile-check/v1` 格式，填写 `checkId`、`workspaceId`、`projectId`、`principalId`、`principalRevision`、`bindingDigest` 和毫秒时间戳 `expiresAt`。将 `method` 设为 `GET_MODEL`、`maxRequests` 设为 1、`maxCostMicros` 设为 0。只授权已确认免费的端点。
+
+通过卡片或 `orchestration.profile.test` 提交 `role`、`scope`、`checkId` 和 `bindingDigest`。受限 Worker 会在固定的 OpenAI 兼容地址下发送一次带认证的 `GET /models/{id}`。首次回执记录请求意图。用 `orchestration.profile.inspect` 重新核对同一检查的状态，确认 `VERIFIED` 后用相同输入和新的请求 ID 提交 `orchestration.profile.save`。保存的内容仅为限定范围的引用与证明摘要，不授予执行权限，也不能代替流式响应、工具调用或模型验收。遇到 `UNRESOLVED` 时保留回执并核对原请求，禁止重发或自动切换凭据。
+
+明确拒绝的状态为 `REJECTED`，新检查需要新授权。响应丢失时，具有 `decision.record` 的独立审阅人可以在原检查超时后使用 `checkId` 和 `bindingDigest` 调用 `orchestration.profile.reconcile`。操作员按相同命名规则保存私有 `profile-check-proof` 文件。其 `runtime-profile-check-proof/v1` 记录绑定 `workspaceId`、`projectId`、`checkId`、`bindingDigest`、`permitDigest`、`requestId`、`reviewerId`、`reviewerRevision`、`evidenceDigest`、毫秒时间戳 `observedAt` 和独立核验的 `outcome`。结果只接受 `NO_EFFECT` 或 `REJECTED`。对账不能认定测试成功或恢复已用授权。
+
 默认使用 `browser-code --connection-ref <file>` 获取只读监控会话。即使原用户有管理权限，监控会话也不能保存草稿。旧版迁移临时使用 `--mode legacy`。未指定模式的旧版 HTTP 客户端保留原有权限边界。不得把登录令牌填入浏览器地址。
 
 宿主连接器在受保护的 `host-session` 内登记 `sessionProofDigest`，通过传输层的 `x-runtime-delegation` 提供对应的一次委托凭据。由连接器生成独立的 32 字节随机值，编码为小写十六进制，登记该字符串的 SHA-256 十六进制摘要。领取、读取任务内容和上报必须持有原会话凭据。禁止把凭据写入模型输入、工具参数、项目文件或回执。未配置连接器时保持等待，普通的 MCP 连接不自动取得派发权。
