@@ -1,4 +1,4 @@
-"""Replay redacted native receipts and independent Runtime audit for the R2 scenarios."""
+"""Replay redacted native receipts and independent Runtime audit for the R3 scenarios."""
 from __future__ import annotations
 
 from datetime import datetime, timezone
@@ -26,13 +26,19 @@ PATTERNS = {
 SUBJECT = ('caseId', 'version', 'sourceCommit', 'artifactSha256', 'kind',
            'hostId', 'instanceId', 'operationId')
 HEADER = set(SUBJECT) | {'schema', 'origin', 'receiptId', 'capturedAt', 'facts'}
-MODEL_ACCESS = dict(executor='opencode', route='api', modelAuthentication=['apiKey'],
+EXECUTION_ROUTES = ['host-subagent', 'opencode']
+SUBSCENARIOS = {'HOST-08': 'EXEC-01', 'HOST-03': 'LLM-02', 'ORCH-01': 'ORCH-02', 'ORCH-04': 'HUM-05',
+                'REC-01': 'REC-05', 'AUTH-07': 'AUTH-08', 'BUD-01': 'BUD-02', 'DASH-02': 'DASH-04'}
+MODEL_ACCESS = dict(runtimeLauncher='opencode', route='api', modelAuthentication=['apiKey'],
                     credentialSource='scopedReference', ambientCredentials=False, authenticationFallback=False,
-                    automaticPaidFallback=False, requiredDistinctModels=2)
+                    automaticPaidFallback=False, requiredDistinctModels=2, modelDiversityScope='release-qualification',
+                    hostCredentialImport=False, automaticRouteChange=False)
 PROVIDER_ROLES = {
     'LLM-01': ['developer', 'tester'], 'LLM-03': ['developer', 'tester'], 'LLM-07': ['developer', 'tester'],
     'HOST-03': ['developer'], 'AUTH-01': ['developer'], 'AUTH-02': ['tester'],
     'AUTH-03': ['developer'], 'AUTH-06': ['developer'],
+    'R3-HOST-03': ['developer', 'tester'], 'R3-BUD-01': ['developer', 'tester'],
+    'R3-ORCH-01': ['developer'],
 }
 # These are observed identifiers. The key reference digest covers its opaque registration ID,
 # never the secret or a reusable grant. Compare actual model IDs, not profile labels.
@@ -51,7 +57,13 @@ def private(path, *, folder=False):
 
 def inventory(folder, case):
     private(folder, folder=True)
-    require({p.name for p in folder.iterdir()} == set(case['evidence']), 'Wrong evidence inventory')
+    names = {p.name for p in folder.iterdir()}
+    # An attached scenario has its own inventory and audit. Keep its digest separate
+    # to avoid a circular hash when it binds the parent's original evidence.
+    if case['id'] in SUBSCENARIOS and 'r3' in names:
+        private(folder / 'r3', folder=True)
+        names.remove('r3')
+    require(names == set(case['evidence']), 'Wrong evidence inventory')
     pins = {}
     for name in case['evidence']:
         path = private(folder / name)
@@ -250,11 +262,19 @@ def verify(case, c, folder):
     roles = PROVIDER_ROLES.get(case['id'], [])
     require(case.get('providers', []) == roles, 'Unexpected model verification profile')
     bindings = [_verify_api_call(folder, role, native, audit, receipts) for role in roles]
-    if len(bindings) == 2:
+    if case['id'] in ('R3-HOST-03', 'R3-BUD-01'):
+        first, second = bindings
+        require(first['Request'] != second['Request'] and
+                all(first[k] == second[k] for k in BINDING_FIELDS if k != 'Request'),
+                'Expected separate requests on one shared API profile')
+    elif len(bindings) == 2:
         distinct(*bindings)
     require(all(matches(key, ':id', {}) for key in receipts)
             and len(set(receipts)) == len(receipts), 'Invalid or duplicate receipt identity')
     require(pins == inventory(folder, case), 'Evidence changed during verification')
-    return dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(pins), apiBindings=bindings,
-                operation=canonical_sha(dict(id=native['operationId'])),
-                receipts=[canonical_sha(dict(id=key)) for key in receipts])
+    result = dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(pins), apiBindings=bindings,
+                  operation=canonical_sha(dict(id=native['operationId'])),
+                  receipts=[canonical_sha(dict(id=key)) for key in receipts])
+    if 'parent' in case:
+        result['parentDigest'] = 'sha256:' + native['facts']['parentDigest']
+    return result

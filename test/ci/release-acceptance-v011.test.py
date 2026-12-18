@@ -23,7 +23,10 @@ from common.sandbox import read_json, sha256
 from common.store import canonical_sha, RunRecord
 
 PRODUCT = suite.product
-CASES = {x['id']: x for x in read_json(suite.SCENARIOS)['cases']}
+CATALOG = read_json(suite.SCENARIOS)
+CASES = {x['id']: x for x in CATALOG['cases']}
+CHILDREN = {x['parent']: x for x in CATALOG['subscenarios']}
+ALL_CASES = {**CASES, **{x['id']: x for x in CHILDREN.values()}}
 TOOL = 'sha256:' + 'c' * 64
 
 
@@ -96,6 +99,10 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(len(status['pre']), 87)
         self.assertEqual(len(set(status['pre'] + status['post'])), 88)
         self.assertEqual(status['deferred'], [])
+        self.assertEqual(status['revision'], 'R3')
+        self.assertEqual(status['executionRoutes'], ['host-subagent', 'opencode'])
+        self.assertEqual(status['requiredSubscenarios'],
+                         ['HOST-08', 'HOST-03', 'ORCH-01', 'ORCH-04', 'REC-01', 'AUTH-07', 'BUD-01', 'DASH-02'])
         self.assertEqual(status['modelAccess']['modelAuthentication'], ['apiKey'])
         self.assertEqual(status['modelAccess']['requiredDistinctModels'], 2)
         self.assertFalse(status['modelAccess']['authenticationFallback'])
@@ -124,7 +131,7 @@ class AcceptanceTest(unittest.TestCase):
             suite.verify_distribution(self.c, self.dist)
 
     def test_status_only_or_unknown_source_does_not_satisfy_any_case(self):
-        for row in CASES.values():
+        for row in ALL_CASES.values():
             with self.subTest(case=row['id']), self.assertRaises(ValueError):
                 PRODUCT.check_facts(row, self.c, 'test', dict(status='PASS'), dict(cleanupVerified=True))
 
@@ -153,15 +160,16 @@ class AcceptanceTest(unittest.TestCase):
                  nonKeyDispatches=0, unauthorizedDispatches=0, ambientCredentialUses=0,
                  authenticationFallbacks=0, paidFallbacks=0)
         native = dict(fields, schema='runtime-v011-observation/v1', receiptId='test-native',
-                      origin=CASES[key]['origin'], facts=n)
+                      origin=ALL_CASES[key]['origin'], facts=n)
         audit = dict(fields, schema='runtime-v011-audit/v1', origin='runtime-audit', receiptId='test-audit',
                      facts=a, cleanup=dict(openResources=0, pendingOperations=0, unownedDeletions=0))
         rows = {'native.json': native, 'audit.json': audit}
-        for role in CASES[key]['providers']:
-            model = 'alpha-1' if role == 'developer' else 'beta-2'
-            data = dict(Model='glm-1-test' if key == 'HOST-03' else model, Binding='svc-' + role,
-                        Profile='profile-' + role, Identity='identity-' + role, Budget='budget-' + role,
-                        KeyRefDigest=('a' if role == 'developer' else 'b') * 64, Request='request-' + role)
+        for role in ALL_CASES[key].get('providers', []):
+            profile = 'shared' if key in ('R3-HOST-03', 'R3-BUD-01') else role
+            model = 'beta-2' if profile == 'tester' else 'alpha-1'
+            data = dict(Model='glm-1-test' if key == 'HOST-03' else model, Binding='svc-' + profile,
+                        Profile='profile-' + profile, Identity='identity-' + profile, Budget='budget-' + profile,
+                        KeyRefDigest=('b' if profile == 'tester' else 'a') * 64, Request='request-' + role)
             if role == 'tester' or key == 'HOST-03':
                 data.update(overrides)
             n.update({role + k: v for k, v in data.items()})
@@ -179,9 +187,10 @@ class AcceptanceTest(unittest.TestCase):
                          profileId=data['Profile'], budgetId=data['Budget'])
             if key in ('AUTH-01', 'AUTH-03'):
                 grant['owner'] = 'test-user'
-            if key in ('LLM-07', 'AUTH-02'):
+            if key in ('LLM-07', 'AUTH-02') or key.startswith('R3-'):
                 tokens = 12 if role == 'developer' else 37
-                n[role + 'Tokens'] = a[role + 'Total'] = provider['tokens'] = tokens
+                unit = 'Usage' if key.startswith('R3-') else 'Total'
+                n[role + 'Tokens'] = a[role + unit] = provider['tokens'] = tokens
             rows[role + '.json'] = provider
             rows[role + '-grant.json'] = grant
         if key == 'AUTH-01':
@@ -212,15 +221,20 @@ class AcceptanceTest(unittest.TestCase):
         return rows
 
     def verify_api(self, key, rows):
-        folder = self.pre / key
+        case = ALL_CASES[key]
+        folder = self.pre / case['parent'] / 'r3' if 'parent' in case else self.pre / key
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         files = {}
         for name, row in rows.items():
             if name != 'audit.json':
-                write(folder / name, row)
+                if name == 'capture.png':
+                    (folder / name).write_bytes(row)
+                    (folder / name).chmod(0o600)
+                else:
+                    write(folder / name, row)
                 files[name] = sha256(folder / name)
         write(folder / 'audit.json', dict(rows['audit.json'], files=files))
-        return PRODUCT.verify(CASES[key], self.c, folder)
+        return PRODUCT.verify(case, self.c, folder)
 
     def test_real_provider_requires_correlated_receipts(self):
         key = 'AUTH-01'
@@ -299,6 +313,133 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify_api('HOST-03', self.api_observations('HOST-03', Model='alpha-1'))
 
+    def r3_observations(self, parent):
+        child = CHILDREN[parent]
+        rows = self.api_observations(child['id'])
+        n, a = rows['native.json']['facts'], rows['audit.json']['facts']
+        if not child.get('providers'):
+            n.clear()
+            a.clear()
+        n.update(parentDigest='8' * 64, projectId='example')
+        a.update(parentProof='8' * 64, project='example', hostCredentialImports=0, automaticRouteChanges=0)
+        if parent == 'HOST-08':
+            n.update(route='host-subagent', opencodeExecutables=0, modelKeys=0, client='client', agent='worker',
+                     child='task', leaseGeneration=5, inputDigest='1' * 64, scopeDigest='2' * 64,
+                     intentSeq=3, claimSeq=4, launchSeq=5, completedSeq=6, result='3' * 64, hostStarts=1)
+            a.update(authenticatedClient='client', assignedAgent='worker', claimedGeneration=5,
+                     assignedInput='1' * 64, allowedScope='2' * 64, childReadback='task', verifiedResult='3' * 64,
+                     verifier='reviewer', independentCheck='4' * 64, verificationExit=0, runtimeLaunches=0,
+                     selfReportedPasses=0, missingCapability='WAITING_HOST', missingHost='WAITING_HOST',
+                     unavailableHostLaunches=0)
+        elif parent == 'HOST-03':
+            n.update(codexExecutables=0, codexConfigs=0, codexIdentities=0, devRoute='opencode', testRoute='opencode',
+                     devTask='first', testTask='second', devTree='a', testTree='b', devScope='1' * 64,
+                     testScope='2' * 64, devExit=0, testExit=0)
+            a.update(developerTask='first', testerTask='second', developerScope='1' * 64,
+                     testerScope='2' * 64, roleLedgerRows=2, permissionLeaks=0)
+        elif parent == 'ORCH-01':
+            n.update(designRoute='host-subagent', testRoute='host-subagent', devRoute='opencode', designChild='design',
+                     testChild='test', designEnd=2, devStart=3, testStart=4, testEnd=5, devEnd=7, disconnectedAt=6,
+                     devTree='a', testTree='b', candidate=self.c['artifactSha256'], devExit=0)
+            a.update(dependency='design', parallelChild='test', devCandidate=n['candidate'], testCandidate=n['candidate'],
+                     pendingVerification='WAITING_HOST', earlyReleases=0, conflictingWrites=0)
+        elif parent == 'ORCH-04':
+            n.update(route='host-subagent', designer='actor', author='actor', testWriter='actor', designEnd=2,
+                     writeStart=3, writeEnd=4, testStart=5, contextResets=2, scopeRechecks=2, attemptsAtSelfReview=1,
+                     attemptsAtSelfApproval=1, forgedAttempts=1)
+            a.update(reusedAgent='actor', permissionLeaks=0, conflictDenials=1, concurrentWriterOverlaps=0,
+                     selfReview='DENIED', selfApproval='DENIED', forgedIdentity='DENIED', decisions=0,
+                     unsafeReuse='NEW_INSTANCE_REQUIRED')
+        elif parent == 'REC-01':
+            n.update(route='host-subagent', firstClient='a', secondClient='b', claims=2, starts=1, child='task',
+                     oldPid=1, newPid=2, disconnects=1, replays=2, outcome='UNKNOWN', lateReceipt='late')
+            a.update(successfulClaims=1, replayedChild='task', recoveredInstance='fixture', originalLookup='task',
+                     redispatches=0, switchedAttempts=0, conflictingWrites=0, state='RECONCILE',
+                     lateAudit='late', lateOverwrites=0)
+        elif parent == 'AUTH-07':
+            n.update(delegationRoute='host-subagent', workerRoute='opencode', importAttempts=1, redirectAttempts=2,
+                     delegationAttempts=3, runtimeCredentialHits=0, workerCredentialHits=0, redirectCredentialHits=0,
+                     forwardedSessions=0, forwardedKeys=0, unreadableTargets=0)
+            a.update(importDenials=1, redirectDenials=2, scopeDenials=3, forgedHost='DENIED',
+                     unauthorizedStarts=0, secretPersistence=0)
+        elif parent == 'BUD-01':
+            n.update(devRoute='opencode', testRoute='opencode', devReservation='dev', testReservation='test',
+                     credentialLimit=50, projectLimit=60, peakReserved=50, settlementAttempts=3, price=None)
+            a.update(totalDebits=49, settlements=2, duplicateDebits=0, extraReservation='DENIED',
+                     openHolds=0, actualCost=None)
+        elif parent == 'DASH-02':
+            n.update(displayedInstance='fixture', designRoute='host-subagent', devRoute='opencode',
+                     waitReason='HOST_DISCONNECTED', restored='task', evidence='1' * 64, hostModel=None,
+                     hostCost=None, writeStatus=403)
+            a.update(actualHostRoute='host-subagent', actualWorkerRoute='opencode', originalChild='task',
+                     originalDigest='1' * 64, recordedWait='HOST_DISCONNECTED', principal='monitor', writes=0)
+            def chunk(kind, data):
+                return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
+            rows['capture.png'] = (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', 1, 1, 8, 6, 0, 0, 0))
+                                   + chunk(b'IDAT', zlib.compress(bytes(5))) + chunk(b'IEND', b''))
+        return rows
+
+    def test_r3_complete_independent_receipts_and_negative_observations(self):
+        negatives = {
+            'HOST-08': (dict(modelKeys=1, claimSeq=6, hostStarts=0), dict(verifier='worker', runtimeLaunches=1)),
+            'HOST-03': (dict(codexIdentities=1, testTree='a', testerModel='other'), dict(testerUsage=12)),
+            'ORCH-01': (dict(devStart=1, devEnd=4, testRoute='opencode'), dict(testCandidate='c' * 64, earlyReleases=1)),
+            'ORCH-04': (dict(writeStart=1, contextResets=0), dict(selfReview='PASS', selfApproval='PASS', permissionLeaks=1)),
+            'REC-01': (dict(starts=2, secondClient='a'), dict(lateOverwrites=1, redispatches=1, switchedAttempts=1)),
+            'AUTH-07': (dict(workerCredentialHits=1, forwardedSessions=1), dict(redirectDenials=1, unauthorizedStarts=1)),
+            'BUD-01': (dict(peakReserved=51, projectLimit=40), dict(duplicateDebits=1, actualCost=0, totalDebits=48)),
+            'DASH-02': (dict(writeStatus=200, hostCost=0), dict(originalChild='unrelated', writes=1)),
+        }
+        self.assertEqual(set(negatives), set(CHILDREN))
+        for parent, (bad_native, bad_audit) in negatives.items():
+            key = CHILDREN[parent]['id']
+            rows = self.r3_observations(parent)
+            proof = self.verify_api(key, rows)
+            self.assertEqual(proof['parentDigest'], 'sha256:' + '8' * 64)
+            for name, mutations in [('native.json', bad_native), ('audit.json', bad_audit)]:
+                for field, value in mutations.items():
+                    with self.subTest(parent=parent, field=field), patch.dict(
+                            rows[name]['facts'], {field: value}), self.assertRaises(ValueError):
+                        self.verify_api(key, rows)
+            for bad in (dict(kind='simulated'), dict(caseId=parent), dict(sourceCommit='8' * 40)):
+                with self.subTest(parent=parent, bad=bad), patch.dict(rows['native.json'], bad), self.assertRaises(ValueError):
+                    self.verify_api(key, rows)
+            if 'developer-grant.json' in rows:
+                with patch.dict(rows['developer-grant.json'], credentialSource='host'), self.assertRaises(ValueError):
+                    self.verify_api(key, rows)
+
+    def test_r3_missing_child_cannot_be_counted_as_parent(self):
+        self.synthetic_journal()
+        for parent in CHILDREN:
+            file = self.pre / parent / 'r3' / 'audit.json'
+            backup = file.read_bytes()
+            file.unlink()
+            with self.subTest(parent=parent), self.assertRaises(ValueError):
+                self.action('plan')
+            file.write_bytes(backup)
+            file.chmod(0o600)
+        self.action('plan')
+        (self.pre / 'HOST-08/r3/native.json').write_text('drift')
+        with self.assertRaises(ValueError):
+            self.action('run')
+
+    def test_r3_parent_digest_is_checked_before_credit(self):
+        self.synthetic_journal()
+        self.action('plan')
+        original = self.verify.side_effect
+
+        def changed(case, c, folder):
+            result = original(case, c, folder)
+            if case.get('parent') == 'ORCH-01':
+                result['parentDigest'] = 'sha256:' + '0' * 64
+            return result
+
+        self.verify.side_effect = changed
+        result = self.action('run')
+        self.assertEqual(result['decision'], 'FAIL')
+        self.assertEqual(result['cases']['ORCH-01'], 'FAIL')
+        self.assertNotIn('ORCH-01', result['subscenarioReceipts'])
+
     def synthetic_journal(self):
         # Isolate journal semantics from native verification. No synthetic PASS export.
         for key, case in CASES.items():
@@ -307,13 +448,20 @@ class AcceptanceTest(unittest.TestCase):
             folder.parent.chmod(0o700)
             for name in case['evidence']:
                 write(folder / name, dict(synthetic=key))
+            if key in CHILDREN:
+                (folder / 'r3').mkdir(mode=0o700)
+                for name in CHILDREN[key]['evidence']:
+                    write(folder / 'r3' / name, dict(synthetic=CHILDREN[key]['id']))
         shutil.copytree(self.dist, self.post / 'distribution')
 
         def stub(case, c, folder):
             bindings = [dict(project='fixture', **{k: role for k in PRODUCT.BINDING_FIELDS})
                         for role in case.get('providers', [])]
-            return dict(caseId=case['id'], digest=canonical_sha(PRODUCT.inventory(folder, case)),
-                        operation=case['id'], apiBindings=bindings, receipts=[case['id'] + '-test-only'])
+            result = dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(PRODUCT.inventory(folder, case)),
+                          operation=case['id'], apiBindings=bindings, receipts=[case['id'] + '-test-only'])
+            if 'parent' in case:
+                result['parentDigest'] = canonical_sha(PRODUCT.inventory(folder.parent, CASES[case['parent']]))
+            return result
         mocked = patch.object(PRODUCT, 'verify', side_effect=stub)
         self.addCleanup(mocked.stop)
         self.verify = mocked.start()
@@ -345,13 +493,17 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(self.action('run', step=True)['passed'], 1)
         with self.assertRaises(ValueError):
             self.action('resume', tool='sha256:' + 'd' * 64)
-        self.assertEqual(self.action('resume')['passed'], 87)
+        report = self.action('resume')
+        self.assertEqual(report['passed'], 87)
+        self.assertEqual(set(report['subscenarioReceipts']), set(CHILDREN))
+        self.assertEqual(len(set(report['subscenarioReceipts'].values())), 8)
         self.assertNotIn('DEL-04', self.action('report')['cases'])
         with self.assertRaises(ValueError):
             suite.dispatch(self.state, 'fixture', 'plan', 'published', TOOL, c=self.c, evidence=self.evidence)
         self.assertEqual(self.action('plan', 'published')['required'], 1)
         result = self.action('run', 'published')
         self.assertEqual(result['cases'], {'DEL-04': 'PASS'})
+        self.assertEqual(result['subscenarioReceipts'], {})
         self.assertFalse(result['releaseAuthorized'])
         (self.pre / 'AUTH-03/native.json').write_text('changed')
         with self.assertRaises(ValueError):

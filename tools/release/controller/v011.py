@@ -1,4 +1,4 @@
-"""R2 engineering checks and read-only release preflight for Runtime 0.11.0."""
+"""R3 engineering checks and read-only release preflight for Runtime 0.11.0."""
 from __future__ import annotations
 
 import argparse
@@ -85,13 +85,20 @@ def gate(rs):
                          acceptanceDigest=_pin(GOV / 'acceptance.json'),
                          sharedSourceDigest=_pin(ROOT / 'tools/release/common/sources.json'),
                          contractDigest=_pin(SUITE / '0.11.0-contract.json'),
-                         versionRegistry={VERSION: _pin(SUITE / '0.11.0.json')}), 'RS1 R2 target')
+                         versionRegistry={VERSION: _pin(SUITE / '0.11.0.json')}), 'RS1 R3 target')
     require(packet['paths'] == read(ROOT / 'governance/target-v011.json')['engineering'],
             'Product and sandbox engineering scope differ')
     policy = read(ROOT / 'governance/roadmap-v011.json')
-    require(policy.get('modelAuthentication') == ['apiKey'] and policy.get('executor') == 'opencode'
-            and policy.get('amendmentDigest') == read(GOV / 'roadmap-v011.json')['amendmentSha256'],
-            'Only API-key authentication with OpenCode is permitted')
+    _expect(policy, dict(revision='R3', modelAuthentication=['apiKey'],
+                         executionRoutes=['host-subagent', 'opencode'], runtimeLauncher='opencode',
+                         hostRole='expert-and-delegator', hostCredentialImport=False, hostIndependent=True,
+                         automaticRouteChange=False, credentialSource='scopedReference',
+                         ambientCredentials=False, authenticationFallback=False, monitorWrites=False,
+                         selfApproval=False, sharedAgent='serial-isolated-only', routeSelection='per-role',
+                         profileReuse=True, modelDiversityScope='release-qualification',
+                         requiredDistinctModels=2, desktopSimulation='development-only',
+                         unresolvedEffect='reconcile-before-dispatch'), 'R3 execution policy')
+    require('executor' not in policy, 'Stale exclusive R2 executor')
     tool = _scope(packet['paths'])
     legacy = read(GOV / 'target.json')
     original = read(GOV / 'roadmap.json')
@@ -100,17 +107,25 @@ def gate(rs):
     rs.acceptance.registry(historical, legacy, original)
     roadmap = read(GOV / 'roadmap-v011.json')
     _expect(roadmap, dict(schema='runtime-release-engineering/v1', owner='runtime', milestone='RS1',
-                          revision='0.11.0-R2-api-key', modelAuthentication=['apiKey'],
+                          revision='0.11.0-R3', modelAuthentication=['apiKey'],
+                          executionRoutes=['host-subagent', 'opencode'],
+                          delegationReviewSha256='c6475bcad738f60ef4e9763f86dd070506059f0bf5f598b0eab7bc26126028d3',
+                          requiredSubscenarios=['HOST-08', 'HOST-03', 'ORCH-01', 'ORCH-04',
+                                                'REC-01', 'AUTH-07', 'BUD-01', 'DASH-02'],
                           amendmentSha256='399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519',
                           language='Python', sequence=original['sequence'],
                           upstream=rs.parity()['commit'],
                           reviewSha256='d9ad226990074b5f94e4981385d4a902ae21ce385ed6baa5b9bdd731bd2ea82e',
                           historical=dict(version='0.10.0', source=BASELINE, toolDigest=HISTORICAL_TOOL,
                                           deferred=historical['deferred'], checks=[x.id for x in rs.CHECKS])),
-            'RS1 R2 roadmap')
+            'RS1 R3 roadmap')
+    require(policy.get('amendmentDigest') == roadmap['amendmentSha256']
+            and policy.get('delegationReviewDigest') == roadmap['delegationReviewSha256']
+            and policy.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
+            'Execution policy and engineering evidence mismatch')
     _expect(roadmap['qualification'], dict(**original['qualification'], requireCurrentToolDigest=True,
                                           requireIndependentDecision=True, pre=87, post=['DEL-04'], deferred=[]),
-            'RS1 R2 qualification')
+            'RS1 R3 qualification')
     inventory = read(GOV / 'acceptance.json')
     require(list(inventory['required']) == packet['acceptance'] == ['R%02d' % n for n in range(1, 13)]
             and inventory['allowSkipped'] is False and inventory['productEvidenceIndependent'] is True
@@ -120,6 +135,8 @@ def gate(rs):
     require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 87
             and 'DEL-04' not in c['pre'] and c['post'] == ['DEL-04'] and c['deferred'] == [],
             'Require 87 pre-release cases and DEL-04 after publication')
+    require(c.get('revision') == 'R3' and c.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
+            'R3 requires all eight additional scenario receipts')
     return c, tool
 
 

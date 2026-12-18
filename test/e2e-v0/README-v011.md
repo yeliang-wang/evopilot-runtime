@@ -4,16 +4,33 @@
 
 | 模式 | 计数 | 进入条件 |
 | --- | ---: | --- |
-| candidate | 87 | 专用项目、隔离环境、同一提交的原始 CI 制品和发布前回执 |
+| candidate | 87 | 专用项目、隔离环境、同一提交的原始 CI 制品、发布前回执及 8 个独立子场景回执 |
 | published | 1 | 同一运行的 87 项通过，公开发布对象和匿名下载件已独立核验，再运行 DEL-04 |
 
 ## 执行边界
 
 这是私有证据复核入口。按场景的 setup 和 steps 在获准的真实环境采集原始回执，执行 cleanup 后再运行 Python 核验。发布前核验器只读私有材料。DEL-04 还会以匿名 GET 请求实时访问固定 GitHub 仓库及受限下载地址。两种模式均不会启动 OpenCode、登录、调用模型、发布、安装、采集屏幕或切换日常配置。缺失实际执行材料时不能通过验收。只有标注 fault 的场景可按所列方式注入故障。static 仅核验静态材料。live 要求真实操作，包含实际断连、当前 Mac 上的 Desktop 交互、无 Codex 主机及两个不同模型的真实 API Key 调用。侧栏或纯文本不能代替内嵌卡片。录入前脱敏，禁止密钥、登录材料及受限项目内容进入验收包。
 
-模型访问只允许 OpenCode 使用显式授权的 API Key 引用。禁用订阅、OAuth、会话、匿名模型、凭据自动发现、借用宿主登录、旧授权迁移以及认证和费用回退。引用缺失、过期或撤销时暂停相关任务。Codex Desktop 仍承担 Expert 交互、卡片和重连验证。DEL-04 的匿名 GitHub 读取仅适用于制品核验。
+R3 按角色选择执行路径。每个任务在派发前只绑定一条路径。宿主委托走 host-subagent，由已授权宿主实际创建子任务，经认证的 MCP 客户端领取并回报。Runtime 不接收宿主的模型密钥或会话。宿主缺失或能力不足时等待，未知结果先核对原任务，不自动重派或换路径。宿主自报不足以通过验收。Codex Desktop 的 Expert 交互、卡片、断连与重连仍须真机验证。
+
+opencode 由受限 Worker 启动，只允许显式授权的 API Key 引用。禁用订阅、OAuth、会话、匿名模型、凭据自动发现、借用宿主登录、旧授权迁移以及认证和费用回退。引用缺失、过期或撤销时暂停依赖它的任务。HOST-08 的 MISSING_OPENCODE 和 aiDispatches 只统计指定 OpenCode 的任务。宿主委托、独立确定性检查和人工决定可在原有授权内继续。DEL-04 的匿名 GitHub 读取仅适用于制品核验。
 
 LLM-01、LLM-03 和 LLM-07 分别核对真实连接、同一实例中的研发与测试协作、分角色用量和预算。两次调用须有不同的真实模型 ID、服务绑定、Profile、API 身份、凭据引用、预算和请求。角色名称或调用别名不能证明模型不同。AUTH-02 还会回读 AUTH-01，核对第二个身份及预算独立性，并验证未授权派发次数为零。AUTH-03 验证重启和过期后阻断，AUTH-06 验证轮换、吊销及项目与用户隔离。HOST-03 保留无 Codex 主机通过 OpenCode 和 API Key 调用真实 GLM 的要求。
+
+## R3 必验子场景
+
+下列 8 项分别附于一个发布前主用例。报告通过 requiredSubscenarios 和 subscenarioReceipts 单列主用例 ID 与回执摘要。主用例和子场景都通过才计 1 项，发布前分母仍为 87。共用配置的证明只适用于对应场景，不能抵扣原来的双模型要求。两个模型是发布验收的能力要求，单个项目可以只用宿主或共享一个 OpenCode 配置。
+
+| 主用例 | 关联检查 | 另行采集的实际证据 |
+| --- | --- | --- |
+| HOST-08 | EXEC-01 | 无 OpenCode、无模型密钥时真实宿主的领取、启动、读回和独立验证 |
+| HOST-03 | LLM-02 | 无 Codex 时共享配置的不同任务、权限、工作区、请求和用量 |
+| ORCH-01 | ORCH-02 | 两条路径的依赖、并行隔离、断连后等待和同一候选摘要 |
+| ORCH-04 | HUM-05 | 同一执行者串行复用、权限收缩与上下文隔离，拒绝冲突写入、自审、自批和冒名 |
+| REC-01 | REC-05 | 双客户端争领、重启、重放、原任务对账和迟到回执隔离 |
+| AUTH-07 | AUTH-08 | 宿主凭据不外传，拒绝项目重定向和未授权委托 |
+| BUD-01 | BUD-02 | 共享预算、独立核销、缺失费用保持未知 |
+| DASH-02 | DASH-04 | 只读展示实际路径、等待、恢复与证据，直调写 API 被拒绝 |
 
 记录摘要与事实核验可检测内容漂移、上下文错配和未满足的预期。离线读取本身无法证明材料来源或确认截图语义。独立核查原始来源、安装隔离和实际交互仍由获准操作者负责。单独运行的报告始终没有发布绑定。控制器使用独立的尝试标识和随机值，在 S3 调用同一套验证，并在发布前重新读取。通过报告不授权发布。
 
@@ -26,7 +43,8 @@ EVIDENCE/
   CANDIDATE.json
   source-ci-<runId>/distribution/       原 CI 六件套
   acceptance-v011/
-    pre/<caseId>/                     每个场景一个目录
+    pre/<caseId>/                     每个主用例一个目录
+    pre/<caseId>/r3/                  仅指定的八个主用例需要此独立目录
     post/distribution/                 匿名下载的六件套
     post/DEL-04/                       真实安装、Expert 与文档读回材料
   PUBLISHED.json
@@ -63,9 +81,13 @@ The [product verifier](product_v011.py) interprets each scenario's native and au
 | --- | --- |
 | native.json | schema runtime-v011-observation/v1, scenario origin and exact native facts |
 | audit.json | schema runtime-v011-audit/v1, origin runtime-audit, independent audit facts, files and cleanup |
-| developer.json or tester.json when listed | schema runtime-v011-provider/v2, origin model-service, role, authentication, route, model, requestId, identityId and toolResultSha256. Include tokens for LLM-07 and AUTH-02 |
+| developer.json or tester.json when listed | schema runtime-v011-provider/v2, origin model-service, role, authentication, route, model, requestId, identityId and toolResultSha256. Include tokens for LLM-07, AUTH-02 and all R3 provider observations |
 | developer-grant.json or tester-grant.json when listed | schema runtime-v011-api-key-grant/v1, origin credential-store. Bind the authorization to the same role, authentication, route, model, requestId and identityId as the provider response |
 | capture.png when listed | Redacted static PNG from the actual interaction, bound by its file digest |
+
+Each required R3 directory uses its own complete set of files. Use caseId R3- followed by the parent ID, such as R3-HOST-08. Each submission has its own operation and receipt IDs, observed host and instance, the same candidate pins, an independent audit and cleanup proof. The original audit covers only the parent files. Compute parentDigest as the bare SHA-256 of the canonical JSON map of original file names to sha256-prefixed digests, including audit.json and excluding the r3 directory. Use sorted keys, compact separators and UTF-8. Include it in child native facts and as parentProof in child audit facts. Freeze and recheck both inventories independently. Reusing a receipt, changing a binding or omitting an attachment prevents credit.
+
+For R3-HOST-03 and R3-BUD-01 the API roles share a model, service binding, profile, identity, reference and budget. Each role retains a separate provider request, grant event and token count. R3-ORCH-01 requires a metered OpenCode developer request alongside actual host tasks. Host-only observations carry no model grant. The original LLM cases still require independent model identities.
 
 The capture verifier checks chunk ordering, CRCs, the complete compressed image stream, row lengths and filter bytes, including Adam7 pass boundaries. Each file is limited to 32 MiB, 65,536 chunks, 16,384 pixels per dimension and 128 MiB of decompressed scanlines. Capture integrity alone cannot establish what was displayed or clicked.
 

@@ -1,17 +1,17 @@
 {
   "schema": "evopilot-evolution-target/v1",
-  "id": "runtime-v011-r2-api-key",
+  "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "967aae8540ef8d5592d71bef8612e37cbf3a5abcfcda6b0d707ed6a4c64a3183",
+  "roadmapDigest": "06130f1b9f2f73ebf8a13b95a941d20781a1bd9bcfea056a292b242b21ba45b8",
   "pins": {
-    "governance/roadmap-v011.json": "967aae8540ef8d5592d71bef8612e37cbf3a5abcfcda6b0d707ed6a4c64a3183",
-    "governance/acceptance-v011.json": "14e124a2a7a05ffa7293ad4f9b4d151c059d750aafdd4e9a2f568e0f187f816f",
-    "docs/architecture/runtime-v011-host-independence.md": "1ca33befb07674bb31c3815c7bd6185bd1a44cdf6013de11566056f59cdf0b61",
-    "docs/runtime-v011-migration.md": "b692a6dfff08ac49376f03dbca7dff4df4b5f4a7fb9274c6bbc1a0e1f4acffa6",
-    "docs/zh-CN/runtime-v011-migration.md": "48788fb9c62cb3678222e33a6d7f0ee2f3bf1990e4622d04749e9b4445872ad1",
-    "governance/release/roadmap-v011.json": "4f34ae52802ecfe30c8aab3eefb631c3d64d81bae89d1c70ca55873409c71695",
-    "docs/roadmap.md": "6f8a18b1759a4a4124e44c72f3a24e028a4dff09dc1acd2ce2ba263d4f410299"
+    "governance/roadmap-v011.json": "06130f1b9f2f73ebf8a13b95a941d20781a1bd9bcfea056a292b242b21ba45b8",
+    "governance/acceptance-v011.json": "fbe487b4cf240e607b48a562e6c9603d6fc8d2feaaf48b018c4265c30f999e19",
+    "docs/architecture/runtime-v011-host-independence.md": "b6a397f706892447fbd2a3ce53d1cc82b55d8a82044ff179ebe37b57f8734902",
+    "docs/runtime-v011-migration.md": "946d62087df9590b6eaf80b67a330b8e7390a2c310054f37bae51d2958a11e25",
+    "docs/zh-CN/runtime-v011-migration.md": "e991d65629d30f83446f4642f7a4da665a69ee4d341f32e13b0b54d76888849b",
+    "governance/release/roadmap-v011.json": "79109f174bf6d9139058a0593d38137e3aedfed89122123d3dd52957a25d49c0",
+    "docs/roadmap.md": "794cf4d344c7193b2d550323f5318db839335c4063759e95c1e0f93a1b2b0d1e"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -73,7 +73,8 @@
       "paths": [
         "src/orchestration/executor.ts",
         "src/orchestration/worker.ts",
-        "test/regression/runtime-v011-m2.test.mjs"
+        "test/regression/runtime-v011-m2.test.mjs",
+        "src/orchestration/host-delegation.ts"
       ],
       "acceptance": [
         "EXEC-01",
@@ -280,12 +281,13 @@
   "exclusions": [
     "automatic paid fallback",
     "production data",
-    "additional AI executors",
+    "execution outside host delegation or scoped OpenCode",
     "subscription, OAuth, ambient or anonymous model access",
     "sibling upgrades",
     "automatic policy changes",
     "publication without candidate decision"
   ],
   "releaseAuthorized": false,
-  "amendmentDigest": "399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519"
+  "amendmentDigest": "399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519",
+  "delegationReviewDigest": "c6475bcad738f60ef4e9763f86dd070506059f0bf5f598b0eab7bc26126028d3"
 }

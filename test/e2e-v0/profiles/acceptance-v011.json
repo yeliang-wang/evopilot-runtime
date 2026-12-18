@@ -104,7 +104,6 @@
     ]
   },
   "modelAccess": {
-    "executor": "opencode",
     "route": "api",
     "modelAuthentication": [
       "apiKey"
@@ -113,6 +112,25 @@
     "ambientCredentials": false,
     "authenticationFallback": false,
     "automaticPaidFallback": false,
-    "requiredDistinctModels": 2
-  }
+    "requiredDistinctModels": 2,
+    "runtimeLauncher": "opencode",
+    "modelDiversityScope": "release-qualification",
+    "hostCredentialImport": false,
+    "automaticRouteChange": false
+  },
+  "revision": "R3",
+  "executionRoutes": [
+    "host-subagent",
+    "opencode"
+  ],
+  "requiredSubscenarios": [
+    "HOST-08",
+    "HOST-03",
+    "ORCH-01",
+    "ORCH-04",
+    "REC-01",
+    "AUTH-07",
+    "BUD-01",
+    "DASH-02"
+  ]
 }

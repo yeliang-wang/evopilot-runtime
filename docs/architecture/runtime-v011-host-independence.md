@@ -1,8 +1,10 @@
 # ADR • Runtime v0.11.0 Preview host independence
 
-R2 decision with the API key amendment. This record defines requirements. It grants no installation, provider spending, project execution or publication authority and records no acceptance results.
+R3 replacement ADR for the R2 decision with the API key amendment. This record defines requirements. It grants no installation, provider spending, project execution or publication authority and records no acceptance results.
 
 ## Scope of replacement
+
+R3 supersedes only the R2 requirements that all AI tasks use OpenCode and that the current host act solely as Expert. Runtime retains the durable queue and launches only OpenCode. An authorized host can now delegate a specific task to its own subagent. This adds no Codex CLI launcher, background host dependency for OpenCode or authority to transfer credentials.
 
 For new v0.11 lifecycle work this decision replaces the external-host-only execution constraint and writable Dashboard described by the [earlier independence contract](runtime-v090-independence.md) and v0.10 implementation. It replaces the planned native Codex CLI launch test with real OpenCode execution. Desktop interaction and disconnect tests remain mandatory. A client session cannot own a durable queue because closing it would interrupt authorized work. A generic HTTP MCP client must be able to recover the same request without a Codex account.
 
@@ -10,32 +12,48 @@ Preserve the [feedback loop](runtime-v010-feedback-loop.md), [CI recovery](runti
 
 ## Service and human authority
 
-An OS-managed local macOS service must own installation identity, workspace, lifecycle, SQLite, protected evidence and audit independently of the plugin. Authorized work may advance while Desktop is closed. Sleep and shutdown suspend progress. Missing OpenCode or credentials must block affected AI tasks while leaving independent authorized checks, recovery, reads and human decisions available.
+An OS-managed local macOS service must own installation identity, workspace, lifecycle, SQLite, protected evidence and audit independently of the plugin. Ready OpenCode and deterministic work may advance while Desktop is closed if the machine and service remain available. Sleep and shutdown suspend progress. Missing OpenCode or credentials must block affected AI tasks while leaving independent authorized checks, recovery, reads and human decisions available.
 
 Use one HTTP MCP contract at `/mcp` for discovery, onboarding, validation, control, original receipts and audit. Authenticate the principal at the service and enforce tenant, workspace, project and operation scope on every path. Reject caller assertions of identity. Bind retries across clients to the same authorized operation and input digest. Reject conflicting reuse. A client without protected human confirmation can only open a pending decision. Require an authenticated decision bound to its subject, project, action, relevant revisions, exact candidate and expiry. Reject stale cards and replay without renewed effects.
 
-Codex Expert guides project selection, initialization, provider and team configuration, launch, status, intervention and release review. MCP Apps cards and text share service gates. Preserve unknown YAML fields through graph and natural language edits or reject the edit. Require two read-only Dashboard views after migration, project overview and instance monitoring. Isolate monitoring credentials from administration and deny business writes at the service. Show actual paths, waits, retries, decisions, redacted evidence, usage and stale connections. Resume from a cursor or replace a gapped projection from a trusted snapshot.
+Codex Expert guides project selection, initialization, provider and team configuration, launch, status, intervention and release review. MCP Apps cards and text share service gates. Preserve unknown YAML fields through graph and natural language edits or reject the edit. Require two read-only Dashboard views after migration, project overview and instance monitoring. Isolate monitoring credentials from administration and deny business writes at the service. Show each role’s actual route, observed model when known, waits, disconnect reasons, recovery status, retries, decisions, redacted evidence, usage and stale connections. Resume from a cursor or replace a gapped projection from a trusted snapshot.
 
-## API key amendment
+## One route per task
 
-This decision supersedes the earlier R2 model authentication rules. Remove the named GPT requirement. Keep two real model identities and separate usage ledgers. Two role names or two aliases of the same model cannot prove multi-model execution. Codex is a client for the Expert workflow. Its own account may authenticate the user to that client. Runtime never relies on that account for model execution. The HTTP MCP service authenticates its callers independently of model credentials.
+Select a route per role. Pin exactly one route before dispatch. Permit a project to use either route exclusively or combine them.
 
-At dispatch, retry and restart, verify the provider, current credential reference, access scope and remaining budget. Reject missing, revoked, expired or conflicting bindings before an AI process is started. Preserve the blocked attempt for reconciliation. Allow no fallback to a different authentication method. An explicitly authorized provider change still requires an approved API key, a fresh attempt and reconciliation of the previous effect.
+- **All host.** The Expert guides the current host. An authenticated client claims and reports the task through MCP. Only the capable, authorized host starts its own subagent. No OpenCode installation or Runtime model key is required. Wait for the intended host when absent or incapable. Keep unverifiable model identity and cost unknown.
+- **All OpenCode.** Design, implementation and testing can share one GLM profile without Codex. Keep separate role scopes, workspaces, attempts and usage records. Enforce aggregate project and credential limits across roles. Settle each reservation once.
+- **Mixed.** After verified host design, a ready OpenCode implementation may proceed offline from Desktop. A subsequent host test waits for reconnection. Keep delivery dependent on verified tests against the same integrated candidate.
+
+Default to separate tasks even when profiles are shared. A single actual agent may design, implement and write tests serially only where the adapter supports reuse, enforces fresh least privilege without accumulation and isolates context between roles. Otherwise require a fresh instance. Never allow parallel conflicting writes in one session. Role aliases provide no independent identity. Reject self-review as independent evidence, self-approval and impersonation. Require a separately verified reviewer or the independent verification mechanism mandated by the gate. Protected human decisions remain separate.
+
+## Host delegation and recovery
+
+Persist a separately versioned delegation intent before claim. Bind project, lifecycle instance, role, step, input digest, operations, workspace, budget, route, attempt and lease generation. Bind the actual executor and original external subtask ID to the same record as they become known. Check MCP principal, subtask identity and approval authority separately. Reject project redirection and excessive scope. Fence stale claims and competing clients. A host report is a lead for independent readback and verification.
+
+On disconnection, restart or replay, inspect the original claim, subtask and effects. Freeze conflicting writes while the outcome is uncertain. Late receipts append audit only. Never automatically reassign, switch routes or launch again. Before an authorized route change establish the old terminal outcome, inspect code changes and recheck permission and budget. Link a fresh attempt to its predecessor. Preserve unresolved Flash timeouts as unknown.
+
+## OpenCode API key amendment
+
+Keep the R2 API key amendment for Runtime-managed model access. Release qualification requires two distinct real OpenCode model identities and separate usage ledgers without a named GPT requirement. Two role names or two aliases of the same model cannot prove multi-model execution. Codex may guide and delegate using its own local session. Never transfer host login material or keys to Runtime or OpenCode. Runtime never relies on that account for model execution. The HTTP MCP service authenticates its callers independently of model credentials.
+
+At OpenCode dispatch, retry and restart, verify the provider, current credential reference, access scope and remaining budget. Reject missing, revoked, expired or conflicting bindings before an AI process is started. Preserve the blocked attempt for reconciliation. Allow no fallback to a different authentication method. An explicitly authorized provider change still requires an approved API key, a fresh attempt and reconciliation of the previous effect.
 
 ## Execution and data boundaries
 
 | Binding | Required controls |
 | --- | --- |
-| Provider | Trusted destination, API key only, scoped credential reference, allowed projects and models, capability checks and last verification |
+| OpenCode provider | Trusted destination, API key only, scoped credential reference, allowed projects and models, capability checks and last verification |
 | LLM profile | Provider, model, reasoning settings, permitted data, cost limits and explicit fallback policy |
-| Role | Executor, allowed profiles, tools, paths and least privilege. Separate reviewer identity and authority even with the same model |
+| Role | Route (`host-subagent` or `opencode`), allowed profiles, tools, paths and least privilege. Separate reviewer identity and authority even with the same model |
 | Project Lifecycle | Publisher Base, roles, dependency graph, reusable subprocesses, budgets, published assets and approvers |
 
 Only a restricted local worker may invoke `opencode run` through the executor interface for new AI tasks. Pin executable origin, digest and version. Requalify upgrades. Use a shell-free argument array and explicit provider/model. Isolate configuration, session, auth directory, network egress and commands per task. Use dedicated processes with proven isolation from daily shared services. Deny uncontrolled child tasks, MCP tools, permission bypasses and project overrides. Require an isolated Git worktree per writer, enforce path containment, block conflicts and clean only verified task-owned files. Fail closed when enforcement cannot be established.
 
-Validate destinations before connection tests. Recheck changes, revocation, rotation and redirects. Never forward an existing secret to another origin. Keep API keys in protected storage. Resolve a scoped reference only after validating the authorized principal, project, provider, endpoint and model. Reject OAuth, subscription login, host sessions, implicit environment credentials and unauthenticated requests. An API key carried in an HTTP authorization header must come from the approved reference. The header format alone cannot establish its origin. Store only references and status in SQLite. Exclude secrets and replayable material from arguments, model context, cards, logs, worktrees and evidence packages. Minimize outbound context. Treat all model and tool responses as untrusted.
+For OpenCode, validate destinations before connection tests. Recheck changes, revocation, rotation and redirects. Never forward an existing secret to another origin. Keep API keys in protected storage. Resolve a scoped reference only after validating the authorized principal, project, provider, endpoint and model. Reject OAuth, subscription login, host sessions, implicit environment credentials and unauthenticated requests. An API key carried in an HTTP authorization header must come from the approved reference. The header format alone cannot establish its origin. Store only references and status in SQLite. Exclude secrets and replayable material from arguments, model context, cards, logs, worktrees and evidence packages. Minimize outbound context. Treat all model and tool responses as untrusted.
 
-Track each verified model and its API key binding separately. Verify protocol, streaming, tool round trips and actual identity before enabling a route. Record requested and observed identities separately. Unknown identity blocks reliance on that binding. Distinguish throttling, quota exhaustion, invalid authentication and transport failure. Pause affected tasks. Require specific authority for paid fallback, provider, model or data expansion and record a separate attempt. Unknown usage, price, quota and reset time remain unknown. Separate estimates from actuals and disclose possible in-flight overruns.
+For OpenCode, track each verified model and its API key binding separately. Verify protocol, streaming, tool round trips and actual identity before enabling a route. Record requested and observed identities separately. Unknown identity blocks reliance on that binding. Distinguish throttling, quota exhaustion, invalid authentication and transport failure. Pause affected tasks. Require specific authority for paid fallback, provider, model or data expansion and record a separate attempt. Unknown usage, price, quota and reset time remain unknown. Separate estimates from actuals and disclose possible in-flight overruns.
 
 ## Durable orchestration
 
@@ -47,8 +65,8 @@ Track each verified model and its API key binding separately. Verify protocol, s
 
 ## Evidence and exclusions
 
-Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real no-Codex GLM work, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Text fallback and simulation have separate evidence. Keep v0.10 deferred results unchanged.
+Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real no-Codex GLM work, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Only preliminary Desktop validation may use simulation. Keep text fallback evidence separate. During development unresolved Flash access blocks only the distinct-model path. Require all [eight R3 subscenarios](../roadmap.md#r3-required-subscenarios) with separate evidence before publication. Keep v0.10 deferred results unchanged.
 
 Report the 87 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
 
-No second AI executor, general model gateway, distributed worker, scheduled dispatch, new chat surface, other named client certification, coordinated owner release or production project access is included.
+No execution route beyond host delegation and OpenCode, general model gateway, distributed worker, scheduled dispatch, new chat surface, other named client certification, coordinated owner release or production project access is included.

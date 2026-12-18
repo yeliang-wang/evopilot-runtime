@@ -26,6 +26,12 @@ This is the rehearsal and cutover procedure required by the [host independence A
 
 See the [v0.10.0 guide](runtime-v010-preview.md) and [release sandbox](architecture/runtime-release-sandbox.md).
 
-## Model access after the API key amendment
+## R3 route migration
 
-Keep historical receipts and old login records in their existing stores. Do not import login state or infer an API key from a prior subscription. Quarantine unverified bindings. Register a protected API key reference for each replacement route and verify scope, endpoint, actual model and budget. Reconcile in-flight work against original requests before resuming. Missing keys block only the dependent AI tasks. Verify Expert access, deterministic operations and read-only monitoring independently.
+1. Preserve v0.10 `runtime-codex-handoff-v1` and `runtime-agent-handoff/v1` bytes, digests, receipts and `runtimeStartsAgent:false`. Keep R2 instances on their original bindings. Never convert outstanding handoffs into launches. Use separately versioned delegation records. Apply reviewed role settings only to new instances.
+2. Choose `host-subagent` or `opencode` per role. Check all-host, all-OpenCode and mixed dependencies. Pin one route per task. For host delegation verify MCP caller, host capability, subtask identity and human decision authority separately. Keep host credentials on the host. Wait if unavailable. Record unverifiable model and cost as unknown.
+3. For OpenCode retain old login records in place. Quarantine unverified profiles. Register protected API key references and check project, provider, endpoint, actual model and budget. Never derive keys from subscriptions. Missing keys block only dependent tasks. Verify Expert access, deterministic work and monitoring independently.
+4. Default to separate tasks with shared profiles. Verify role scopes, aggregate project and credential limits and single settlement. Reuse an agent only serially with context isolation and reduced permissions for each role. Otherwise start a new instance. Preserve independent verification and reject self-approval.
+5. Before cutover or rollback compare original intent, input digest, attempt, lease generation, executor, external subtask ID, code and receipts. Check competing claims and reconnect without relaunch. Independently verify host reports. Append late results to audit only. Freeze conflicting writes on unknown outcomes including Flash timeouts. Never switch routes automatically. Require verified termination, code review and current authority before a linked new attempt on another route.
+
+Only preliminary Desktop checks may use simulation. Flash blocks only dual-model development checks. Retain real Desktop, host delegation, no-Codex OpenCode and distinct-model qualification, including [all eight R3 subscenarios](roadmap.md#r3-required-subscenarios).

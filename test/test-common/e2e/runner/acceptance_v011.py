@@ -1,4 +1,4 @@
-"""R2 version adapter for the common Python runner. Only anonymous readback may use the network."""
+"""R3 version adapter for the common Python runner. Only anonymous readback may use the network."""
 from __future__ import annotations
 
 import argparse
@@ -34,7 +34,7 @@ def registry():
     registration = versions / (VERSION + '.json')
     require(path.resolve() == path and registration.resolve() == registration and read_json(registration) ==
             dict(version=VERSION, status='active', contract=path.name, sha256=sha256(path)[7:]),
-            'R2 registration drift')
+            'R3 registration drift')
     c = read_json(path)
     previous = versions / '0.10.0-contract.json'
     required = (SOURCE, SCENARIOS, PROFILE, previous)
@@ -45,19 +45,30 @@ def registry():
             'Version or input drift')
     official, catalog, profiles = read_json(SOURCE), read_json(SCENARIOS), read_json(PROFILE)
     rows = catalog['cases']
-    require(c['revision'] == 'R2-api-key'
-            and canonical_sha(c['modelAccess']) == canonical_sha(profiles['modelAccess']) ==
-            canonical_sha(product.MODEL_ACCESS), 'Only explicitly scoped API key access is permitted')
+    require(all(source['revision'] == 'R3' and source['executionRoutes'] == product.EXECUTION_ROUTES
+                and source['requiredSubscenarios'] == list(product.SUBSCENARIOS)
+                for source in (c, profiles, official)), 'R3 route or subscenario drift')
+    require(canonical_sha(c['modelAccess']) == canonical_sha(profiles['modelAccess']) ==
+            canonical_sha(product.MODEL_ACCESS), 'OpenCode requires scoped API key access')
+    extra = catalog['subscenarios']
+    require([x['parent'] for x in extra] == list(product.SUBSCENARIOS)
+            and official['subscenarios'] == [dict(id='R3-' + x['parent'], parent=x['parent'],
+                paired=product.SUBSCENARIOS[x['parent']], phase='pre', observe=x['expected']) for x in extra]
+            and all(x['id'] == 'R3-' + x['parent'] and x['paired'] == product.SUBSCENARIOS[x['parent']]
+                    and x['parent'] in c['pre'] and x['paired'] in c['pre'] and x['phase'] == 'pre'
+                    and x['kind'] == 'live' and x['native']['parentDigest'] == ':sha'
+                    and x['audit']['parentProof'] == '@parentDigest' for x in extra),
+            'Missing or detached R3 scenario')
     require(official['version'] == VERSION and catalog['schema'] == 'runtime-v011-cases/v1'
             and profiles['schema'] == 'runtime-v011-phases/v1' and catalog['failure']
             and official['cases'] == [dict(id=x['id'], phase=x['phase'], observe=x['expected']) for x in rows]
             and len({x['id'] for x in rows}) == len(rows) == 88 and len(c['pre']) == 87
-            and c['post'] == ['DEL-04'], 'R2 scenario drift')
+            and c['post'] == ['DEL-04'], 'R3 scenario drift')
     for mode, phase in PHASE.items():
         require(c[phase] == [x['id'] for x in rows if x['phase'] == phase]
                 and profiles[mode] == dict(phase=phase, cases=c[phase],
                     requires=[] if phase == 'pre' else ['candidate', 'public-readback']), 'Phase drift')
-    for row in rows:
+    for row in rows + extra:
         roles = product.PROVIDER_ROLES.get(row['id'], [])
         require(row.get('providers', []) == roles, 'Incorrect model roles')
         if roles:
@@ -179,15 +190,18 @@ def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
                 'Missing retained distribution')
         files.add('distribution')
     require({p.name for p in folder.iterdir()} == files, 'Missing or foreign scenario')
-    cases = {x['id']: x for x in read_json(SCENARIOS)['cases']}
+    catalog = read_json(SCENARIOS)
+    cases = {x['id']: x for x in catalog['cases']}
     inputs = {k: canonical_sha(product.inventory(folder / k, cases[k])) for k in ids}
+    attached = {row['parent']: canonical_sha(product.inventory(folder / row['parent'] / 'r3', row))
+                for row in catalog['subscenarios'] if row['parent'] in ids}
     pins = {k: c[k] for k in PINS}
     if phase == 'post':
         pins.update(releaseId=c['releaseId'], assetIds=c['assetIds'])
     return dict(schema='runtime-v011-e2e/v1', version=VERSION, mode=mode, runId=run_id, toolDigest=tool,
                 sourceCommit=c['sourceCommit'], candidate=pins, distribution=digest, evidence=str(evidence),
                 prerequisite=prerequisite, releaseAttempt=binding, contractDigest=canonical_sha(registry()),
-                inputs=inputs)
+                inputs=inputs, subscenarioInputs=attached)
 
 
 class Verifier:
@@ -195,11 +209,19 @@ class Verifier:
         self.plan = plan
         self.public = None
         self.base = Path(plan['evidence']) / 'acceptance-v011' / PHASE[plan['mode']]
-        self.cases = {x['id']: x for x in read_json(SCENARIOS)['cases']}
+        catalog = read_json(SCENARIOS)
+        self.cases = {x['id']: x for x in catalog['cases']}
+        self.attached = {x['parent']: x for x in catalog['subscenarios']}
 
     def read(self, key):
         observed = product.verify(self.cases[key], self.plan['candidate'], self.base / key)
         require(observed['digest'] == self.plan['inputs'][key], 'Observation drift')
+        if key in product.SUBSCENARIOS:
+            child = product.verify(self.attached[key], self.plan['candidate'], self.base / key / 'r3')
+            require(child['caseId'] == 'R3-' + key and child['kind'] == 'live'
+                    and child['digest'] == self.plan['subscenarioInputs'][key]
+                    and child['parentDigest'] == observed['digest'], 'R3 evidence not bound to parent')
+            observed['subscenario'] = child
         if key == 'AUTH-02':
             # Compare to the actual first call even after restart, never to a supplied baseline label.
             first = self.read('AUTH-01')['apiBindings']
@@ -229,7 +251,8 @@ def summarize(record, verifier):
     ids = plan['candidate'][phase]
     rows = (record.state() or {}).get('cases', {})
     require(set(rows) <= {'runtime:' + key for key in ids}, 'Unregistered ledger entries')
-    states, receipts, seen = {}, {}, set()
+    states, receipts, attached, seen = {}, {}, {}, set()
+    required = [key for key in product.SUBSCENARIOS if key in ids]
     for key in ids:
         name = 'runtime:' + key
         row = rows.get(name, {})
@@ -242,12 +265,18 @@ def summarize(record, verifier):
             raw = verifier.read(key)
             require(record.intent(op) == intent and saved == dict(
                 intent=intent, state='PASS', cleanupVerified=True, raw=raw), 'Receipt changed: ' + key)
-            refs = {raw['operation'], *raw['receipts']}
-            require(not seen.intersection(refs), 'Reused operation or receipt')
-            seen.update(refs)
+            proofs = [raw]
+            if key in required:
+                proofs.append(raw['subscenario'])
+                attached[key] = canonical_sha(raw['subscenario'])
+            for proof in proofs:
+                refs = {proof['operation'], *proof['receipts']}
+                require(len(refs) == 1 + len(proof['receipts']) and not seen.intersection(refs),
+                        'Reused operation or receipt')
+                seen.update(refs)
             receipts[key] = canonical_sha(saved)
     passed = len(receipts)
-    decision = 'PASS' if passed == len(ids) else 'INCOMPLETE'
+    decision = 'PASS' if passed == len(ids) and set(attached) == set(required) else 'INCOMPLETE'
     if set(states.values()) - {'PASS', 'PENDING'}:
         decision = 'FAIL'
     if record.pending_writes() or record.pending_intents():
@@ -255,7 +284,8 @@ def summarize(record, verifier):
     return dict(runId=record.run_id, version=VERSION, mode=plan['mode'], phase=phase,
                 sourceCommit=plan['sourceCommit'], planDigest=canonical_sha(plan),
                 releaseBound=plan['releaseAttempt'] is not None, releaseAuthorized=False,
-                required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[])
+                required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[],
+                requiredSubscenarios=required, subscenarioReceipts=attached)
 
 
 def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, binding=None, step=False):
@@ -339,7 +369,9 @@ def cli(argv, tool_digest):
     contract = registry()
     if args.action == 'version-status':
         return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
-                    deferred=[], modelAccess=contract['modelAccess'], releaseAuthorized=False,
+                    deferred=[], revision=contract['revision'], executionRoutes=contract['executionRoutes'],
+                    requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
+                    releaseAuthorized=False,
                     productAcceptance='NOT_EVALUATED')
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')
     require(not args.step or args.action in ('run', 'resume'), 'Step only during run or resume')

@@ -2,24 +2,23 @@
   "schema": "runtime-roadmap/v3",
   "owner": "runtime",
   "targetVersion": "0.11.0",
-  "revision": "R2-api-key",
+  "revision": "R3",
   "baseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
   "reviewDigest": "d9ad226990074b5f94e4981385d4a902ae21ce385ed6baa5b9bdd731bd2ea82e",
   "milestones": {
-    "M1": "Role and model profiles with scoped API keys only",
-    "M2": "Bounded OpenCode execution",
-    "M3": "Dependency scheduling and independent review",
+    "M1": "Per-role routes, reusable profiles and scoped OpenCode API keys",
+    "M2": "Host subagent delegation and restricted OpenCode workers",
+    "M3": "Mixed scheduling, serial reuse and independent review",
     "M4": "Isolated worktrees and conflict handling",
     "M5": "Inherited versioned workflows",
-    "M6": "Restart, reconciliation and human takeover",
-    "M7": "Budgets, reservations and bounded retries",
+    "M6": "Reconciliation, fencing, restart and human takeover",
+    "M7": "Shared budget limits with per-role usage and bounded retries",
     "M8": "Auditable retrospectives and proposed improvements",
-    "M9": "Read-only overview and live monitoring",
+    "M9": "Read-only project overview and live per-task route monitoring",
     "M10": "Pinned Ontology and Harness consumption",
-    "M11": "Codex Expert, interactive management and text parity",
+    "M11": "Expert configuration, host delegation, interactive cards and text parity",
     "M12": "Independent service, common MCP and delivery"
   },
-  "executor": "opencode",
   "hostIndependent": true,
   "monitorWrites": false,
   "pre": 87,
@@ -30,7 +29,7 @@
   "exclusions": [
     "automatic paid fallback",
     "production data",
-    "additional AI executors",
+    "execution outside host delegation or scoped OpenCode",
     "subscription, OAuth, ambient or anonymous model access",
     "sibling upgrades",
     "automatic policy changes",
@@ -40,9 +39,34 @@
   "modelAuthentication": [
     "apiKey"
   ],
-  "hostRole": "expert",
+  "hostRole": "expert-and-delegator",
   "credentialSource": "scopedReference",
   "ambientCredentials": false,
   "authenticationFallback": false,
-  "requiredDistinctModels": 2
+  "requiredDistinctModels": 2,
+  "executionRoutes": [
+    "host-subagent",
+    "opencode"
+  ],
+  "delegationReviewDigest": "c6475bcad738f60ef4e9763f86dd070506059f0bf5f598b0eab7bc26126028d3",
+  "requiredSubscenarios": [
+    "HOST-08",
+    "HOST-03",
+    "ORCH-01",
+    "ORCH-04",
+    "REC-01",
+    "AUTH-07",
+    "BUD-01",
+    "DASH-02"
+  ],
+  "runtimeLauncher": "opencode",
+  "hostCredentialImport": false,
+  "automaticRouteChange": false,
+  "routeSelection": "per-role",
+  "profileReuse": true,
+  "sharedAgent": "serial-isolated-only",
+  "selfApproval": false,
+  "modelDiversityScope": "release-qualification",
+  "desktopSimulation": "development-only",
+  "unresolvedEffect": "reconcile-before-dispatch"
 }

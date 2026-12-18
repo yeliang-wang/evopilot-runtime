@@ -7,7 +7,7 @@ import {evaluateV011,coversMilestone,validateModelAccess} from '../../scripts/ro
 
 const root = resolve(import.meta.dirname,'../..');
 const scope = {mode:'gate',intent:'runtime-v0.11/M2: bounded runner',files:['src/orchestration/executor.ts']};
-test('R2 requires the original 88 conditions',()=>assert.equal(evaluateV011(root,{mode:'check'}).status,'VALID'));
+test('R3 requires the original 88 conditions',()=>assert.equal(evaluateV011(root,{mode:'check'}).status,'VALID'));
 test('a plan does not authorize an implementation file',()=>assert.equal(evaluateV011(root,scope).status,'BLOCKED'));
 test('old grants cannot select an unrecognized work packet',()=>assert.equal(evaluateV011(root,{...scope,intent:'runtime-v0.11/M13: new executor'}).status,'UNKNOWN'));
 test('roadmap check cannot authorize promotion',()=>{
@@ -41,13 +41,17 @@ test('M12 cannot authorize M1 through substring matching or a malformed list',()
   assert.equal(coversMilestone(['M12','M1'],'M1',packets),true);
 });
 
-test('OpenCode accepts only the bound API key route and Codex remains a client',()=>{
+test('OpenCode accepts only the bound API key route and only the host can delegate to a subagent',()=>{
   const policy=JSON.parse(readFileSync(join(root,'governance/roadmap-v011.json')));
   validateModelAccess(policy);
   for (const change of [
     {modelAuthentication:[]},{modelAuthentication:['oauth']},{modelAuthentication:['subscription']},
     {modelAuthentication:['apiKey','anonymous']},{modelAuthentication:['apiKey','apiKey']},
     {credentialSource:'host'},{ambientCredentials:true},{authenticationFallback:true},
-    {hostIndependent:false},{hostRole:'executor'},{executor:'codex'},{requiredDistinctModels:1},
+    {hostCredentialImport:true},{executionRoutes:['opencode']},{executionRoutes:['host-subagent']},
+    {runtimeLauncher:'codex'},{automaticRouteChange:true},{routeSelection:'automatic'},
+    {sharedAgent:'unrestricted'},{selfApproval:true},{monitorWrites:true},{profileReuse:false},
+    {desktopSimulation:'release'},{modelDiversityScope:'per-run'},{unresolvedEffect:'retry'},
+    {requiredSubscenarios:[]},{hostIndependent:false},{hostRole:'executor'},{executor:'codex'},{requiredDistinctModels:1},
   ]) assert.throws(()=>validateModelAccess({...policy,...change}));
 });

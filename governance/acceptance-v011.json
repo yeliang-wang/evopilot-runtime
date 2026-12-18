@@ -399,7 +399,7 @@
     {
       "id": "HOST-08",
       "phase": "pre",
-      "observe": "缺少 OpenCode 时 AI 任务明确阻塞，独立的确定性检查和人工决策仍可用"
+      "observe": "缺少 OpenCode 时仅指定 OpenCode 的 AI 任务明确阻塞，独立的确定性检查和人工决策仍可用"
     },
     {
       "id": "AUTH-01",
@@ -440,6 +440,79 @@
       "id": "AUTH-08",
       "phase": "pre",
       "observe": "检查对话、命令参数、日志、SQLite、工作区和验收包，无密钥或可重放登录材料"
+    }
+  ],
+  "revision": "R3",
+  "executionRoutes": [
+    "host-subagent",
+    "opencode"
+  ],
+  "requiredSubscenarios": [
+    "HOST-08",
+    "HOST-03",
+    "ORCH-01",
+    "ORCH-04",
+    "REC-01",
+    "AUTH-07",
+    "BUD-01",
+    "DASH-02"
+  ],
+  "subscenarios": [
+    {
+      "id": "R3-HOST-08",
+      "parent": "HOST-08",
+      "paired": "EXEC-01",
+      "phase": "pre",
+      "observe": "无 OpenCode 和模型密钥时，真实宿主经 MCP 领取、启动子任务并回读，独立验证结果，宿主自报不放行"
+    },
+    {
+      "id": "R3-HOST-03",
+      "parent": "HOST-03",
+      "paired": "LLM-02",
+      "phase": "pre",
+      "observe": "无 Codex 主机上，两个角色复用同一 OpenCode 模型配置，各自的任务、工作区、权限和用量可区分"
+    },
+    {
+      "id": "R3-ORCH-01",
+      "parent": "ORCH-01",
+      "paired": "ORCH-02",
+      "phase": "pre",
+      "observe": "混合调度先遵守依赖再隔离并行工作区，各角色核对同一候选，宿主断连时已就绪的 OpenCode 继续且不得越过待验步骤"
+    },
+    {
+      "id": "R3-ORCH-04",
+      "parent": "ORCH-04",
+      "paired": "HUM-05",
+      "phase": "pre",
+      "observe": "同一 Agent 在隔离上下文和收缩权限后串行兼任，拒绝并行冲突写入、多角色自审、自批及假身份"
+    },
+    {
+      "id": "R3-REC-01",
+      "parent": "REC-01",
+      "paired": "REC-05",
+      "phase": "pre",
+      "observe": "断连重启、双客户端争领和重放只启动一次，未确认的原任务冻结冲突写入，不自动转派，迟到回执仅记审计"
+    },
+    {
+      "id": "R3-AUTH-07",
+      "parent": "AUTH-07",
+      "paired": "AUTH-08",
+      "phase": "pre",
+      "observe": "宿主凭据不得进入 Runtime 或 OpenCode，项目重定向、伪造身份及越权委托均遭拒绝"
+    },
+    {
+      "id": "R3-BUD-01",
+      "parent": "BUD-01",
+      "paired": "BUD-02",
+      "phase": "pre",
+      "observe": "多角色复用配置时同时执行项目与凭据总限额，重放不重复核销，无法核验的费用保持未知"
+    },
+    {
+      "id": "R3-DASH-02",
+      "parent": "DASH-02",
+      "paired": "DASH-04",
+      "phase": "pre",
+      "observe": "只读监控准确呈现实测路径、等待原因、恢复状态和原始证据，未知模型与费用保持未知，直调写接口被拒绝"
     }
   ]
 }

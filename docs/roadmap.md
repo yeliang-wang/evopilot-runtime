@@ -218,25 +218,25 @@ retain the original paths in historical evidence.
 
 ## v0.11.0 Preview — Autonomous Lifecycle Orchestration
 
-R2 with the API key amendment governs implementation. Product acceptance and publication are pending.
+R3 governs implementation. Product acceptance and publication are pending.
 The [replacement ADR](architecture/runtime-v011-host-independence.md) supersedes
-the original proposal for Runtime to launch Codex CLI. The [migration plan](runtime-v011-migration.md)
+the R2 OpenCode-only task restriction. Runtime still cannot launch Codex CLI. The [migration plan](runtime-v011-migration.md)
 requires equivalent management capability before retiring the existing editor.
 Keep v0.10 receipts, assets and gates bound to their original source.
 
 | Milestone | Required outcome |
 | --- | --- |
-| M1 | Role profiles, API key references scoped to a project and two verified model identities |
-| M2 | A bounded local worker starts OpenCode as the sole new AI executor |
-| M3 | Serial and parallel work with independent review and bounded rework |
+| M1 | Per-role routes, reusable profiles and project-scoped OpenCode API key references |
+| M2 | Host subagent delegation and restricted local OpenCode workers |
+| M3 | Mixed scheduling and isolated serial agent reuse with independent review and bounded rework |
 | M4 | Isolated workspaces, permission limits, conflict checks and safe cleanup |
 | M5 | Versioned project workflows and reusable subflows that preserve Base gates |
 | M6 | Pause, takeover, handback and selective recovery without duplicate dispatch |
-| M7 | Usage and concurrency budgets, bounded retries and repeated-failure detection |
+| M7 | Per-role usage, shared budget and concurrency limits, bounded retries and repeated-failure detection |
 | M8 | Evidence-linked retrospectives with no automatic policy changes |
-| M9 | Read-only project overview and live monitor after management parity |
+| M9 | Read-only project overview and live route and recovery monitor after management parity |
 | M10 | Pin published Ontology and Harness assets without modifying them |
-| M11 | Codex Expert, interactive cards, equivalent text operations and real Desktop tests |
+| M11 | Codex Expert, host delegation, interactive cards, equivalent text operations and real Desktop tests |
 | M12 | Independent service and generic HTTP MCP operation on a host without Codex |
 
 Follow the [engineering sequence](../governance/release/roadmap-v011.json) before
@@ -248,13 +248,32 @@ Before a separate candidate decision require 87 cases, applicable regressions,
 CI and live private R12 qualification. DEL-04 requires anonymous public readback,
 fresh installation and real verification after publication. No deferred cases.
 
-Codex serves as the Expert interface. Its plugin, cards, text commands and HTTP MCP
-connection support configuration, inspection and decisions. Runtime owns scheduling,
-budgets, recovery and evidence. Only OpenCode may run model tasks. Reject subscription,
-OAuth, anonymous access and inherited credentials at dispatch, retry and restart.
-A missing key pauses the affected work. Authorized deterministic steps and the
-Python release sandbox remain independent of the chat host and model access.
+Each role selects `host-subagent` or `opencode`. Pin one route per task.
+Only the current authorized host starts a subagent through an MCP delegation.
+Only the restricted Runtime worker launches OpenCode. For OpenCode reject
+subscription, OAuth, anonymous access and inherited credentials at dispatch,
+retry and restart. Missing prerequisites pause dependent work without changing routes.
+Runtime owns scheduling, budgets, recovery and evidence. Authorized deterministic
+steps and the Python release sandbox remain independent of chat and model access.
+
+### R3 required subscenarios
+
+Collect separate evidence for all eight within the existing pre-publication conditions.
+Desktop simulation is limited to preliminary development checks. During development
+Flash availability gates only the two-model path. Retain unknown timeout outcomes
+for reconciliation. Release qualification still requires real Desktop and model runs.
+
+| Condition and related check | Required evidence |
+| --- | --- |
+| HOST-08 / EXEC-01 | Real host claim, dispatch, readback and independent verification without OpenCode or model keys. Missing OpenCode affects only its tasks |
+| HOST-03 / LLM-02 | Multiple roles share one OpenCode model without Codex, with distinct scope and usage |
+| ORCH-01 / ORCH-02 | Mixed routes respect dependencies, isolate parallel work and verify the same candidate digest |
+| ORCH-04 / HUM-05 | Isolated serial agent reuse, with rejection of self-review, self-approval and false identities |
+| REC-01 / REC-05 | Disconnect, restart, replay and competing claims never duplicate launches or reassign uncertain effects |
+| AUTH-07 / AUTH-08 | No host credentials reach Runtime or OpenCode. Reject project redirection and unauthorized delegation |
+| BUD-01 / BUD-02 | Shared limits hold across roles, settlement occurs once and unverifiable cost remains unknown |
+| DASH-02 / DASH-04 | Actual routes, waits, recovery and evidence are visible. Direct writes are denied |
 
 Use a dedicated test project. No production DataRig work, sibling upgrades,
-shared personal credentials, implicit paid fallback, alternative AI executor,
+shared personal credentials, implicit paid fallback, third execution route,
 new LLM gateway, distributed scheduling or WorkBuddy qualification.

@@ -81,6 +81,21 @@ class VersionTest(PrivateTest):
         self.assertNotEqual(result['toolDigest'], current.HISTORICAL_TOOL)
         self.assertEqual(result['version'], '0.11.0')
 
+    def test_r3_no_implicit_delegation_or_release_waiver(self):
+        read = current.read
+        for key, value in (('executionRoutes', ['opencode']), ('automaticRouteChange', True),
+                           ('hostCredentialImport', True), ('selfApproval', True),
+                           ('runtimeLauncher', 'codex'), ('desktopSimulation', 'release'),
+                           ('requiredDistinctModels', 1), ('authenticationFallback', True)):
+            def changed(path):
+                data = read(path)
+                if path == current.ROOT / 'governance/roadmap-v011.json':
+                    data[key] = value
+                return data
+            with self.subTest(key=key), patch.object(current, 'read', side_effect=changed):
+                with self.assertRaisesRegex(ValueError, 'R3 execution policy'):
+                    current.gate(rs)
+
     def test_expanded_target_and_unknown_sandbox_files_fail(self):
         paths = list(current.PACKET)
         with self.assertRaisesRegex(ValueError, 'work packet'):
