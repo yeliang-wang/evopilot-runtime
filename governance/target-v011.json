@@ -3,15 +3,15 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "06130f1b9f2f73ebf8a13b95a941d20781a1bd9bcfea056a292b242b21ba45b8",
+  "roadmapDigest": "ebdb24c219309d3fac873d4c36a5a3f22ecff2ac7bbd2ac2fd1f5b14dec59c41",
   "pins": {
-    "governance/roadmap-v011.json": "06130f1b9f2f73ebf8a13b95a941d20781a1bd9bcfea056a292b242b21ba45b8",
+    "governance/roadmap-v011.json": "ebdb24c219309d3fac873d4c36a5a3f22ecff2ac7bbd2ac2fd1f5b14dec59c41",
     "governance/acceptance-v011.json": "fbe487b4cf240e607b48a562e6c9603d6fc8d2feaaf48b018c4265c30f999e19",
-    "docs/architecture/runtime-v011-host-independence.md": "b6a397f706892447fbd2a3ce53d1cc82b55d8a82044ff179ebe37b57f8734902",
-    "docs/runtime-v011-migration.md": "946d62087df9590b6eaf80b67a330b8e7390a2c310054f37bae51d2958a11e25",
-    "docs/zh-CN/runtime-v011-migration.md": "e991d65629d30f83446f4642f7a4da665a69ee4d341f32e13b0b54d76888849b",
+    "docs/architecture/runtime-v011-host-independence.md": "570f3e788376bdd03d0f8d07771ddb9ba0061c75571c7aa6d451c5bc785be09c",
+    "docs/runtime-v011-migration.md": "18d52c1d6d9b652af9f0e68bbe26384128d532dc1e2dd198e03ddbf56b9b17ef",
+    "docs/zh-CN/runtime-v011-migration.md": "fd5cdf4f6ee84b5724f72146e452f5b035235456451f838b8bd0ab08c7ee7833",
     "governance/release/roadmap-v011.json": "79109f174bf6d9139058a0593d38137e3aedfed89122123d3dd52957a25d49c0",
-    "docs/roadmap.md": "794cf4d344c7193b2d550323f5318db839335c4063759e95c1e0f93a1b2b0d1e"
+    "docs/roadmap.md": "4ad3f73f935c680fd5d90705d51e75bfc18f68a1a403b4aa5b6d43afb2d0818a"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -260,7 +260,9 @@
         "docs/architecture/runtime-release-sandbox.md",
         "docs/zh-CN/runtime-release-sandbox.md",
         "test/acceptance/v011/real-journey.mjs",
-        "test/acceptance/v011/release-readback.mjs"
+        "test/acceptance/v011/release-readback.mjs",
+        "test/regression/cli.test.mjs",
+        "test/regression/reference.test.mjs"
       ],
       "acceptance": [
         "DEL-01",
@@ -289,5 +291,6 @@
   ],
   "releaseAuthorized": false,
   "amendmentDigest": "399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519",
-  "delegationReviewDigest": "c6475bcad738f60ef4e9763f86dd070506059f0bf5f598b0eab7bc26126028d3"
+  "delegationReviewDigest": "c6475bcad738f60ef4e9763f86dd070506059f0bf5f598b0eab7bc26126028d3",
+  "versionScopeDigest": "b84ca8c2742e7a8de0889a3524451afff643c80450c784e42964389a4cab36b0"
 }

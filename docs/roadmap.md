@@ -239,6 +239,10 @@ Keep v0.10 receipts, assets and gates bound to their original source.
 | M11 | Codex Expert, host delegation, interactive cards, equivalent text operations and real Desktop tests |
 | M12 | Independent service and generic HTTP MCP operation on a host without Codex |
 
+The [M12 scope amendment](architecture/runtime-v011-host-independence.md#m12-replacement-decision-for-version-checks)
+adds only four version expectations across the CLI and package API tests.
+Keep strict `0.11.0` comparisons and the full historical regression inventory.
+
 Follow the [engineering sequence](../governance/release/roadmap-v011.json) before
 product implementation. The [Target](../governance/target-v011.json) binds the
 [machine roadmap](../governance/roadmap-v011.json) and [88 conditions](../governance/acceptance-v011.json).

@@ -70,3 +70,14 @@ Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the
 Report the 87 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
 
 No execution route beyond host delegation and OpenCode, general model gateway, distributed worker, scheduled dispatch, new chat surface, other named client certification, coordinated owner release or production project access is included.
+
+## M12 replacement decision for version checks
+
+This decision supersedes the M12 file list only for the CLI and package
+version assertions in `test/regression/cli.test.mjs` and
+`test/regression/reference.test.mjs`. Each file changes two expected
+values from `0.10.0` to `0.11.0`. Pin both files before and after the
+change. Keep the independent literal comparisons, original test names and
+baseline inventory. Require a new implementation binding for the revised
+Target. Runtime behavior, execution authority, the 87 pre-release cases,
+eight subscenarios, private R12 and post-release DEL-04 remain unchanged.

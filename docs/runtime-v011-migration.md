@@ -35,3 +35,10 @@ See the [v0.10.0 guide](runtime-v010-preview.md) and [release sandbox](architect
 5. Before cutover or rollback compare original intent, input digest, attempt, lease generation, executor, external subtask ID, code and receipts. Check competing claims and reconnect without relaunch. Independently verify host reports. Append late results to audit only. Freeze conflicting writes on unknown outcomes including Flash timeouts. Never switch routes automatically. Require verified termination, code review and current authority before a linked new attempt on another route.
 
 Only preliminary Desktop checks may use simulation. Flash blocks only dual-model development checks. Retain real Desktop, host delegation, no-Codex OpenCode and distinct-model qualification, including [all eight R3 subscenarios](roadmap.md#r3-required-subscenarios).
+
+## M12 regression compatibility
+
+Update the two CLI and two package API expectations with the source version.
+No stored state, public API, credentials or v0.10 assets change. For rollback,
+restore the original tests and product version together at the original
+revision. The previous Target binding cannot authorize the amended scope.

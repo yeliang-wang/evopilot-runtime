@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = 'd45f62fc60f8ec089e0bb4ea0ed580ba1df0f0d0f9ed37aaa39c08235022c95b';
+const pin = 'bbccc95dd01c8d3dcea9ad3fb2bb0ae96cf69d18b3a911ebf322dc74f67caa8c';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -43,6 +43,21 @@ export function validateModelAccess(policy) {
   assert.equal(policy.requiredDistinctModels,2);
 }
 
+// The amended Target covers one atomic pair of literal-only test updates.
+export function validateVersionScope(target,roadmap,read) {
+  const scope=roadmap.versionScope;
+  assert.equal(target.versionScopeDigest,scope.reviewSha256);
+  const files=['test/regression/cli.test.mjs','test/regression/reference.test.mjs'];
+  assert.deepEqual(Object.keys(scope.files),files);
+  for(const file of files) {
+    const owners=Object.keys(target.workPackets).filter(key=>target.workPackets[key].paths.includes(file));
+    assert.deepEqual(owners,['M12']);
+  }
+  const states=files.map(file=>hash(read(file)));
+  assert(['before','after'].some(state=>files.every((file,i)=>states[i]===scope.files[file][state])),
+    'M12 requires the reviewed pair of exact version assertions');
+}
+
 export function evaluateV011(root,request) {
   try {
     const base = realpathSync(root);
@@ -57,6 +72,7 @@ export function evaluateV011(root,request) {
     for (const [file,digest] of Object.entries(target.pins)) assert.equal(hash(read(file)),digest,'Contract drift in '+file);
     const roadmap=JSON.parse(read('governance/roadmap-v011.json'));
     validateModelAccess(roadmap);
+    validateVersionScope(target,roadmap,read);
     const engineering=JSON.parse(read('governance/release/roadmap-v011.json'));
     assert.equal(roadmap.amendmentDigest,engineering.amendmentSha256);
     assert.deepEqual(roadmap.modelAuthentication,engineering.modelAuthentication);
@@ -116,6 +132,11 @@ export function evaluateV011(root,request) {
     assert.equal(a.delegationReviewDigest,roadmap.delegationReviewDigest);
     assert.equal(hash(readFileSync(a.delegationReviewRef)),a.delegationReviewDigest);
     assert.equal(a.delegationDecision,'Y');
+    assert.equal(a.versionScopeDecision,'Y');
+    assert.equal(a.previousTargetDigest,roadmap.versionScope.priorTarget);
+    assert.equal(a.versionScopeDigest,target.versionScopeDigest);
+    assert.equal(hash(readFileSync(a.versionScopeRef)),a.versionScopeDigest);
+    assert.equal(hash(readFileSync(a.versionPatchRef)),roadmap.versionScope.patchSha256);
     assert.equal(a.releaseAuthorized,false);
     assert.equal(a.extraSpendAuthorized,false);
     if (!coversMilestone(a.milestones,key,target.workPackets))

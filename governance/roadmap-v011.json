@@ -68,5 +68,20 @@
   "selfApproval": false,
   "modelDiversityScope": "release-qualification",
   "desktopSimulation": "development-only",
-  "unresolvedEffect": "reconcile-before-dispatch"
+  "unresolvedEffect": "reconcile-before-dispatch",
+  "versionScope": {
+    "priorTarget": "d45f62fc60f8ec089e0bb4ea0ed580ba1df0f0d0f9ed37aaa39c08235022c95b",
+    "reviewSha256": "b84ca8c2742e7a8de0889a3524451afff643c80450c784e42964389a4cab36b0",
+    "patchSha256": "5028737e4d571884fabf50088bbb276c81c396554578633e9d2f21fdd81179fd",
+    "files": {
+      "test/regression/cli.test.mjs": {
+        "before": "fbd0abb7e90757086e6621abd736a019aeeac6317567c093a815f3ecfd73dc28",
+        "after": "7d8bf3f8c567714b24beeeff1359ca7531880ddcc42b361ca8ca74ab4ae4c749"
+      },
+      "test/regression/reference.test.mjs": {
+        "before": "08d8286b56a9c2c3849b666d14e63cc29e79c4770dd44af15f2274ac41f604ab",
+        "after": "9f18beebb27984eee039b74b42353289f7f20d78b3bb9eeef8a97212b776c084"
+      }
+    }
+  }
 }

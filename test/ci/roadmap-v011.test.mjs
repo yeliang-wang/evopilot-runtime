@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,writeFileSync,copyFileSync,rmSync,mkdirSync} from 'node:fs';
 import {resolve,dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {evaluateV011,coversMilestone,validateModelAccess} from '../../scripts/roadmap-v011.mjs';
+import {evaluateV011,coversMilestone,validateModelAccess,validateVersionScope} from '../../scripts/roadmap-v011.mjs';
 
 const root = resolve(import.meta.dirname,'../..');
 const scope = {mode:'gate',intent:'runtime-v0.11/M2: bounded runner',files:['src/orchestration/executor.ts']};
@@ -54,4 +54,19 @@ test('OpenCode accepts only the bound API key route and only the host can delega
     {desktopSimulation:'release'},{modelDiversityScope:'per-run'},{unresolvedEffect:'retry'},
     {requiredSubscenarios:[]},{hostIndependent:false},{hostRole:'executor'},{executor:'codex'},{requiredDistinctModels:1},
   ]) assert.throws(()=>validateModelAccess({...policy,...change}));
+});
+
+test('M12 allows only the paired version correction and leaves test behavior intact',()=>{
+  const target=JSON.parse(readFileSync(join(root,'governance/target-v011.json')));
+  const roadmap=JSON.parse(readFileSync(join(root,'governance/roadmap-v011.json')));
+  const files=Object.keys(roadmap.versionScope.files);
+  const before=file=>readFileSync(join(root,file),'utf8').replaceAll("'0.11.0'","'0.10.0'");
+  const after=file=>before(file).replaceAll("'0.10.0'","'0.11.0'");
+  for(const file of files) assert.equal(before(file).split("'0.10.0'").length-1,2);
+  for(const version of [before,after])validateVersionScope(target,roadmap,version);
+  for(const bad of [f=>f===files[0]?before(f):after(f), f=>after(f).replace('assert.equal','assert.notEqual')])
+    assert.throws(()=>validateVersionScope(target,roadmap,bad),/reviewed pair/);
+  const other=structuredClone(target);
+  other.workPackets.M1.paths.push(files[0]);
+  assert.throws(()=>validateVersionScope(other,roadmap,after));
 });
