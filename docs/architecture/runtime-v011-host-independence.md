@@ -1,6 +1,6 @@
 # ADR • Runtime v0.11.0 Preview host independence
 
-R2 decision for implementation. This record defines requirements. It grants no installation, provider spending, project execution or publication authority and records no acceptance results.
+R2 decision with the API key amendment. This record defines requirements. It grants no installation, provider spending, project execution or publication authority and records no acceptance results.
 
 ## Scope of replacement
 
@@ -16,20 +16,26 @@ Use one HTTP MCP contract at `/mcp` for discovery, onboarding, validation, contr
 
 Codex Expert guides project selection, initialization, provider and team configuration, launch, status, intervention and release review. MCP Apps cards and text share service gates. Preserve unknown YAML fields through graph and natural language edits or reject the edit. Require two read-only Dashboard views after migration, project overview and instance monitoring. Isolate monitoring credentials from administration and deny business writes at the service. Show actual paths, waits, retries, decisions, redacted evidence, usage and stale connections. Resume from a cursor or replace a gapped projection from a trusted snapshot.
 
+## API key amendment
+
+This decision supersedes the earlier R2 model authentication rules. Remove the named GPT requirement. Keep two real model identities and separate usage ledgers. Two role names or two aliases of the same model cannot prove multi-model execution. Codex is a client for the Expert workflow. Its own account may authenticate the user to that client. Runtime never relies on that account for model execution. The HTTP MCP service authenticates its callers independently of model credentials.
+
+At dispatch, retry and restart, verify the provider, current credential reference, access scope and remaining budget. Reject missing, revoked, expired or conflicting bindings before an AI process is started. Preserve the blocked attempt for reconciliation. Allow no fallback to a different authentication method. An explicitly authorized provider change still requires an approved API key, a fresh attempt and reconciliation of the previous effect.
+
 ## Execution and data boundaries
 
 | Binding | Required controls |
 | --- | --- |
-| Provider | Trusted destination, auth method, scoped credential reference, allowed projects and models, capability checks and last verification |
+| Provider | Trusted destination, API key only, scoped credential reference, allowed projects and models, capability checks and last verification |
 | LLM profile | Provider, model, reasoning settings, permitted data, cost limits and explicit fallback policy |
 | Role | Executor, allowed profiles, tools, paths and least privilege. Separate reviewer identity and authority even with the same model |
 | Project Lifecycle | Publisher Base, roles, dependency graph, reusable subprocesses, budgets, published assets and approvers |
 
 Only a restricted local worker may invoke `opencode run` through the executor interface for new AI tasks. Pin executable origin, digest and version. Requalify upgrades. Use a shell-free argument array and explicit provider/model. Isolate configuration, session, auth directory, network egress and commands per task. Use dedicated processes with proven isolation from daily shared services. Deny uncontrolled child tasks, MCP tools, permission bypasses and project overrides. Require an isolated Git worktree per writer, enforce path containment, block conflicts and clean only verified task-owned files. Fail closed when enforcement cannot be established.
 
-Validate destinations before connection tests. Recheck changes, revocation, rotation and redirects. Never forward an existing secret to another origin. Keep API secrets in protected storage and personal authorization in a separately protected OpenCode login. Never import Desktop sessions or share personal subscriptions across users or unauthorized projects. Store only references and status in SQLite. Exclude secrets and replayable material from arguments, model context, cards, logs, worktrees and evidence packages. Minimize outbound context. Treat all model and tool responses as untrusted.
+Validate destinations before connection tests. Recheck changes, revocation, rotation and redirects. Never forward an existing secret to another origin. Keep API keys in protected storage. Resolve a scoped reference only after validating the authorized principal, project, provider, endpoint and model. Reject OAuth, subscription login, host sessions, implicit environment credentials and unauthenticated requests. An API key carried in an HTTP authorization header must come from the approved reference. The header format alone cannot establish its origin. Store only references and status in SQLite. Exclude secrets and replayable material from arguments, model context, cards, logs, worktrees and evidence packages. Minimize outbound context. Treat all model and tool responses as untrusted.
 
-Separate GPT personal subscription, GPT API and GLM routes and accounting. Verify protocol, streaming, tool round trips and actual identity before enabling a route. Record requested and observed identities separately. Unknown identity blocks reliance on that binding. Distinguish throttling, quota exhaustion, invalid authentication and transport failure. Pause affected tasks. Require specific authority for paid fallback, provider, model or data expansion and record a separate attempt. Unknown usage, price, quota and reset time remain unknown. Separate estimates from actuals and disclose possible in-flight overruns.
+Track each verified model and its API key binding separately. Verify protocol, streaming, tool round trips and actual identity before enabling a route. Record requested and observed identities separately. Unknown identity blocks reliance on that binding. Distinguish throttling, quota exhaustion, invalid authentication and transport failure. Pause affected tasks. Require specific authority for paid fallback, provider, model or data expansion and record a separate attempt. Unknown usage, price, quota and reset time remain unknown. Separate estimates from actuals and disclose possible in-flight overruns.
 
 ## Durable orchestration
 
@@ -41,7 +47,7 @@ Separate GPT personal subscription, GPT API and GLM routes and accounting. Verif
 
 ## Evidence and exclusions
 
-Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real no-Codex GLM work, both GPT authentication paths, mixed GPT and GLM execution, disconnect and restart reconciliation, and actual Mac card interaction. Text fallback and simulation have separate evidence. Keep v0.10 deferred results unchanged.
+Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real no-Codex GLM work, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Text fallback and simulation have separate evidence. Keep v0.10 deferred results unchanged.
 
 Report the 87 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
 

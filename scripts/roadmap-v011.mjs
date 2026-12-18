@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '4699a6468843fd86efc7851e15700acbf7afffb1843059e3647a694c54459090';
+const pin = '660c0dc27601fc5bc834094f8bed1a0df75c6e9aaf6caba1cb17f94fe73727ec';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -14,6 +14,20 @@ export function coversMilestone(grants,key,packets) {
     grants.length === new Set(grants).size &&
     grants.every(id=>typeof id==='string' && Object.hasOwn(packets,id)) &&
     grants.includes(key);
+}
+
+// Admission of a change to the authentication contract. Runtime still validates
+// the actual credential before each dispatch and when resuming an operation.
+export function validateModelAccess(policy) {
+  assert.equal(policy.revision,'R2-api-key');
+  assert.equal(policy.executor,'opencode');
+  assert.equal(policy.hostRole,'expert');
+  assert.equal(policy.hostIndependent,true);
+  assert.deepEqual(policy.modelAuthentication,['apiKey']);
+  assert.equal(policy.credentialSource,'scopedReference');
+  assert.equal(policy.ambientCredentials,false);
+  assert.equal(policy.authenticationFallback,false);
+  assert.equal(policy.requiredDistinctModels,2);
 }
 
 export function evaluateV011(root,request) {
@@ -29,6 +43,11 @@ export function evaluateV011(root,request) {
     const target=JSON.parse(targetBytes);
     for (const [file,digest] of Object.entries(target.pins)) assert.equal(hash(read(file)),digest,'Contract drift in '+file);
     const roadmap=JSON.parse(read('governance/roadmap-v011.json'));
+    validateModelAccess(roadmap);
+    const engineering=JSON.parse(read('governance/release/roadmap-v011.json'));
+    assert.equal(roadmap.amendmentDigest,engineering.amendmentSha256);
+    assert.deepEqual(roadmap.modelAuthentication,engineering.modelAuthentication);
+    assert.equal(target.amendmentDigest,roadmap.amendmentDigest);
     const {cases}=JSON.parse(read('governance/acceptance-v011.json'));
     assert.equal(target.roadmapDigest,target.pins['governance/roadmap-v011.json']);
     assert.equal(target.releaseAuthorized,false);
@@ -48,7 +67,7 @@ export function evaluateV011(root,request) {
       if(!allowed.has(name))return result('BOUNDARY_CHANGE','Change outside R2 scope: '+name);
       read(name);
     }
-    if(request.mode==='check')return result('VALID','R2 contracts, scope and 87 + 1 inventory verified.');
+    if(request.mode==='check')return result('VALID','R2 API key amendment, scope and 87 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
     if(!key || request.mode!=='gate')return result('UNKNOWN','Expected runtime-v0.11/Mn: specific work');
@@ -63,6 +82,8 @@ export function evaluateV011(root,request) {
     assert.equal(a.targetDigest,pin);
     assert.equal(a.reviewDigest,roadmap.reviewDigest);
     assert.equal(hash(readFileSync(a.reviewRef)),a.reviewDigest);
+    assert.equal(a.amendmentDigest,roadmap.amendmentDigest);
+    assert.equal(hash(readFileSync(a.amendmentRef)),a.amendmentDigest);
     assert.equal(a.releaseAuthorized,false);
     assert.equal(a.extraSpendAuthorized,false);
     if (!coversMilestone(a.milestones,key,target.workPackets))

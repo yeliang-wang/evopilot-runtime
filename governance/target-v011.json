@@ -1,17 +1,17 @@
 {
   "schema": "evopilot-evolution-target/v1",
-  "id": "runtime-v011-r2",
+  "id": "runtime-v011-r2-api-key",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "4efe92b680f7e2039abc95bc72ce777597dc178e51287d9541003af874d6695f",
+  "roadmapDigest": "967aae8540ef8d5592d71bef8612e37cbf3a5abcfcda6b0d707ed6a4c64a3183",
   "pins": {
-    "governance/roadmap-v011.json": "4efe92b680f7e2039abc95bc72ce777597dc178e51287d9541003af874d6695f",
-    "governance/acceptance-v011.json": "0ae900f51649514b81b1d7c638523dd4893a53285443e9f0f85e9d3f237701f0",
-    "docs/architecture/runtime-v011-host-independence.md": "8505c89417968c0b5d2ee68bef4f5ffa4f0ef176bbfc198dbec2890ac74aa546",
-    "docs/runtime-v011-migration.md": "811be78834e5ae058c2ec1e329ec922b5af3f7294c48a3d74492e4d19d7cc2cd",
-    "docs/zh-CN/runtime-v011-migration.md": "d49a7c32a807d5bb7adc565fc22e443bfaed4ec41e8648892c6de5e1accd7ac2",
-    "governance/release/roadmap-v011.json": "9aef5dbcac2f97875d353a0c5ee4c5c036fe465fc334f463135d958d794f91a1",
-    "docs/roadmap.md": "388e686bc2c95418b024e7a7cafee66f90ee94002101b8dcfe35466709da61b8"
+    "governance/roadmap-v011.json": "967aae8540ef8d5592d71bef8612e37cbf3a5abcfcda6b0d707ed6a4c64a3183",
+    "governance/acceptance-v011.json": "14e124a2a7a05ffa7293ad4f9b4d151c059d750aafdd4e9a2f568e0f187f816f",
+    "docs/architecture/runtime-v011-host-independence.md": "1ca33befb07674bb31c3815c7bd6185bd1a44cdf6013de11566056f59cdf0b61",
+    "docs/runtime-v011-migration.md": "b692a6dfff08ac49376f03dbca7dff4df4b5f4a7fb9274c6bbc1a0e1f4acffa6",
+    "docs/zh-CN/runtime-v011-migration.md": "48788fb9c62cb3678222e33a6d7f0ee2f3bf1990e4622d04749e9b4445872ad1",
+    "governance/release/roadmap-v011.json": "4f34ae52802ecfe30c8aab3eefb631c3d64d81bae89d1c70ca55873409c71695",
+    "docs/roadmap.md": "6f8a18b1759a4a4124e44c72f3a24e028a4dff09dc1acd2ce2ba263d4f410299"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -281,10 +281,11 @@
     "automatic paid fallback",
     "production data",
     "additional AI executors",
-    "shared personal subscriptions",
+    "subscription, OAuth, ambient or anonymous model access",
     "sibling upgrades",
     "automatic policy changes",
     "publication without candidate decision"
   ],
-  "releaseAuthorized": false
+  "releaseAuthorized": false,
+  "amendmentDigest": "399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519"
 }

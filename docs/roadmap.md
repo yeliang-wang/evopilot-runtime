@@ -218,7 +218,7 @@ retain the original paths in historical evidence.
 
 ## v0.11.0 Preview — Autonomous Lifecycle Orchestration
 
-R2 approved for implementation. Product acceptance and publication are pending.
+R2 with the API key amendment governs implementation. Product acceptance and publication are pending.
 The [replacement ADR](architecture/runtime-v011-host-independence.md) supersedes
 the original proposal for Runtime to launch Codex CLI. The [migration plan](runtime-v011-migration.md)
 requires equivalent management capability before retiring the existing editor.
@@ -226,7 +226,7 @@ Keep v0.10 receipts, assets and gates bound to their original source.
 
 | Milestone | Required outcome |
 | --- | --- |
-| M1 | Role profiles, separate GPT subscription and API authentication, GLM and scoped credentials |
+| M1 | Role profiles, API key references scoped to a project and two verified model identities |
 | M2 | A bounded local worker starts OpenCode as the sole new AI executor |
 | M3 | Serial and parallel work with independent review and bounded rework |
 | M4 | Isolated workspaces, permission limits, conflict checks and safe cleanup |
@@ -242,11 +242,18 @@ Keep v0.10 receipts, assets and gates bound to their original source.
 Follow the [engineering sequence](../governance/release/roadmap-v011.json) before
 product implementation. The [Target](../governance/target-v011.json) binds the
 [machine roadmap](../governance/roadmap-v011.json) and [88 conditions](../governance/acceptance-v011.json).
-Require real Desktop disconnection, independent OpenCode execution, GPT and GLM
-collaboration and both GPT authentication paths. Preserve fault injection labels.
+Require real Desktop disconnection, independent OpenCode execution and collaboration
+between two distinct models with separately authorized API key bindings. Preserve fault injection labels.
 Before a separate candidate decision require 87 cases, applicable regressions,
 CI and live private R12 qualification. DEL-04 requires anonymous public readback,
 fresh installation and real verification after publication. No deferred cases.
+
+Codex serves as the Expert interface. Its plugin, cards, text commands and HTTP MCP
+connection support configuration, inspection and decisions. Runtime owns scheduling,
+budgets, recovery and evidence. Only OpenCode may run model tasks. Reject subscription,
+OAuth, anonymous access and inherited credentials at dispatch, retry and restart.
+A missing key pauses the affected work. Authorized deterministic steps and the
+Python release sandbox remain independent of the chat host and model access.
 
 Use a dedicated test project. No production DataRig work, sibling upgrades,
 shared personal credentials, implicit paid fallback, alternative AI executor,

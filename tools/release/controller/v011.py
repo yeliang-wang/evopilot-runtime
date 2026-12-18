@@ -88,6 +88,10 @@ def gate(rs):
                          versionRegistry={VERSION: _pin(SUITE / '0.11.0.json')}), 'RS1 R2 target')
     require(packet['paths'] == read(ROOT / 'governance/target-v011.json')['engineering'],
             'Product and sandbox engineering scope differ')
+    policy = read(ROOT / 'governance/roadmap-v011.json')
+    require(policy.get('modelAuthentication') == ['apiKey'] and policy.get('executor') == 'opencode'
+            and policy.get('amendmentDigest') == read(GOV / 'roadmap-v011.json')['amendmentSha256'],
+            'Only API-key authentication with OpenCode is permitted')
     tool = _scope(packet['paths'])
     legacy = read(GOV / 'target.json')
     original = read(GOV / 'roadmap.json')
@@ -96,7 +100,9 @@ def gate(rs):
     rs.acceptance.registry(historical, legacy, original)
     roadmap = read(GOV / 'roadmap-v011.json')
     _expect(roadmap, dict(schema='runtime-release-engineering/v1', owner='runtime', milestone='RS1',
-                          revision='0.11.0-R2', language='Python', sequence=original['sequence'],
+                          revision='0.11.0-R2-api-key', modelAuthentication=['apiKey'],
+                          amendmentSha256='399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519',
+                          language='Python', sequence=original['sequence'],
                           upstream=rs.parity()['commit'],
                           reviewSha256='d9ad226990074b5f94e4981385d4a902ae21ce385ed6baa5b9bdd731bd2ea82e',
                           historical=dict(version='0.10.0', source=BASELINE, toolDigest=HISTORICAL_TOOL,

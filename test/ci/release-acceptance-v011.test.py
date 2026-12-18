@@ -96,6 +96,9 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(len(status['pre']), 87)
         self.assertEqual(len(set(status['pre'] + status['post'])), 88)
         self.assertEqual(status['deferred'], [])
+        self.assertEqual(status['modelAccess']['modelAuthentication'], ['apiKey'])
+        self.assertEqual(status['modelAccess']['requiredDistinctModels'], 2)
+        self.assertFalse(status['modelAccess']['authenticationFallback'])
         previous = read_json(suite.BASE / 'versions/0.10.0-contract.json')
         self.assertEqual(previous['deferred'], ['EXPERT-REAL', 'CHANNEL-REAL', 'FRESH-REPLAY'])
         self.assertTrue(set(previous['deferred']).isdisjoint(CASES))
@@ -138,49 +141,163 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check('RET-01', dict(queuedMs=1, startMs=3, endMs=7), dict(waitMs=2, workMs=3))
         with self.assertRaises(ValueError):
-            check('LLM-07', dict(gptTokens=2, glmTokens=7, price=None),
-                  dict(gptTotal=2, glmTotal=7, missingCost=0))
-        with self.assertRaises(ValueError):
             check('EXEC-02', dict(launches=False, children=0), dict(denial='NO_AUTHORITY', dispatches=0))
 
-    def test_real_provider_requires_correlated_receipts(self):
-        # Synthetic documents exercise parsing locally. Never feed these to a release controller.
-        case = CASES['AUTH-01']
-        folder = self.base / case['id']
-        folder.mkdir(mode=0o700)
-        fields = dict(caseId=case['id'], version=suite.VERSION, sourceCommit=self.c['sourceCommit'],
+    def api_observations(self, key, **overrides):
+        # Test-only identifiers in an isolated folder. Never export them as product evidence.
+        fields = dict(caseId=key, version=suite.VERSION, sourceCommit=self.c['sourceCommit'],
                       artifactSha256=self.c['artifactSha256'], instanceId='fixture', hostId='test-host',
-                      operationId='test-operation', capturedAt='2026-01-01T12:00:00Z', kind='live')
-        native = dict(fields, schema='runtime-v011-observation/v1', receiptId='test-native', origin='opencode',
-                      facts=dict(executor='opencode', route='subscription', apiKeys=0, desktopImports=0,
-                                 request='request-1', model='gpt-1-test', exit=0))
-        provider = dict(fields, schema='runtime-v011-provider/v1', origin='gpt', receiptId='test-gpt',
-                        requestId='request-1', model='gpt-1-test', route='subscription', toolResultSha256='d' * 64)
+                      operationId='test-operation-' + key, capturedAt='2026-01-01T12:00:00Z', kind='live')
+        n = dict(executor='opencode', route='api', projectId='example')
+        a = dict(authentication='apiKey', credentialSource='scopedReference', project='example',
+                 nonKeyDispatches=0, unauthorizedDispatches=0, ambientCredentialUses=0,
+                 authenticationFallbacks=0, paidFallbacks=0)
+        native = dict(fields, schema='runtime-v011-observation/v1', receiptId='test-native',
+                      origin=CASES[key]['origin'], facts=n)
         audit = dict(fields, schema='runtime-v011-audit/v1', origin='runtime-audit', receiptId='test-audit',
-                     facts=dict(owner='test-user', subscriptionRequest='request-1', apiCalls=0, actualModel='gpt-1-test'),
-                     cleanup=dict(openResources=0, pendingOperations=0, unownedDeletions=0))
+                     facts=a, cleanup=dict(openResources=0, pendingOperations=0, unownedDeletions=0))
+        rows = {'native.json': native, 'audit.json': audit}
+        for role in CASES[key]['providers']:
+            model = 'alpha-1' if role == 'developer' else 'beta-2'
+            data = dict(Model='glm-1-test' if key == 'HOST-03' else model, Binding='svc-' + role,
+                        Profile='profile-' + role, Identity='identity-' + role, Budget='budget-' + role,
+                        KeyRefDigest=('a' if role == 'developer' else 'b') * 64, Request='request-' + role)
+            if role == 'tester' or key == 'HOST-03':
+                data.update(overrides)
+            n.update({role + k: v for k, v in data.items()})
+            a[role + 'ActualModel'] = data['Model']
+            a[role + 'RequestId'] = data['Request']
+            a[role + 'BilledBudget'] = data['Budget']
+            details = dict(fields, role=role, model=data['Model'], identityId=data['Identity'],
+                           authentication='apiKey', route='api', requestId=data['Request'])
+            provider = dict(details, schema='runtime-v011-provider/v2', origin='model-service',
+                            receiptId=role + '-service', toolResultSha256='d' * 64)
+            grant = dict(details, schema='runtime-v011-api-key-grant/v1', origin='credential-store',
+                         receiptId=role + '-grant', state='ACTIVE', credentialSource='scopedReference',
+                         projectId='example', executor='opencode', legacyImports=0, ambientCredentialUses=0,
+                         bindingId=data['Binding'], keyRefDigest=data['KeyRefDigest'],
+                         profileId=data['Profile'], budgetId=data['Budget'])
+            if key in ('AUTH-01', 'AUTH-03'):
+                grant['owner'] = 'test-user'
+            if key in ('LLM-07', 'AUTH-02'):
+                tokens = 12 if role == 'developer' else 37
+                n[role + 'Tokens'] = a[role + 'Total'] = provider['tokens'] = tokens
+            rows[role + '.json'] = provider
+            rows[role + '-grant.json'] = grant
+        if key == 'AUTH-01':
+            n.update(exit=0)
+            a.update(owner='test-user', authorizedCalls=1, legacyImports=0)
+        elif key == 'AUTH-02':
+            n.update(exit=0, nonKeyAttempts=5, missingReference='BLOCKED')
+            a.update(firstBudgetDebits=0, nonKeyDenials=5, missingReferenceDispatches=0)
+        elif key == 'AUTH-03':
+            n.update(desktopProcesses=0, restarts=1, owner='test-user', beforeRestart='a' * 64, exit=0)
+            a.update(principal='test-user', afterExpiry='BLOCKED', dispatchesAfterExpiry=0)
+        elif key == 'AUTH-06':
+            n.update(old='REVOKED', new='ACTIVE', oldKeyRefDigest='e' * 64, foreignProject='DENIED', otherUser='DENIED')
+            a.update(authorizedCalls=1, oldUses=0, foreignUses=0, legacyImports=0)
+        elif key == 'LLM-01':
+            n.update(toolResults=2)
+            a.update(verifiedBindings=2)
+        elif key == 'LLM-03':
+            n.update(devTree='work-a', testTree='work-b', devExit=0, testExit=0)
+            a.update(devInstance='fixture', testInstance='fixture', toolResults=2)
+        elif key == 'LLM-07':
+            n.update(price=None)
+            a.update(missingCost=None, crossBudgetDebits=0)
+        elif key == 'HOST-03':
+            n.update(codexExecutables=0, codexConfigs=0, codexIdentities=0, before='1' * 64, after='2' * 64,
+                     exit=0, tests=1, failures=0)
+            a.update(tested='2' * 64, sandbox='PREPARED', publishes=0)
+        return rows
 
-        def verify(first=native, second=provider, third=audit):
-            write(folder / 'native.json', first)
-            write(folder / 'gpt.json', second)
-            files = {k: sha256(folder / k) for k in ('native.json', 'gpt.json')}
-            write(folder / 'audit.json', dict(third, files=files))
-            return PRODUCT.verify(case, self.c, folder)
+    def verify_api(self, key, rows):
+        folder = self.pre / key
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        files = {}
+        for name, row in rows.items():
+            if name != 'audit.json':
+                write(folder / name, row)
+                files[name] = sha256(folder / name)
+        write(folder / 'audit.json', dict(rows['audit.json'], files=files))
+        return PRODUCT.verify(CASES[key], self.c, folder)
 
-        self.assertEqual(verify()['caseId'], case['id'])
-        for change in (dict(kind='simulated'), dict(origin='glm'), dict(model='gpt-2-test'), dict(route='api'),
+    def test_real_provider_requires_correlated_receipts(self):
+        key = 'AUTH-01'
+        rows = self.api_observations(key)
+        self.assertEqual(self.verify_api(key, rows)['caseId'], key)
+        for change in (dict(kind='simulated'), dict(origin='client'), dict(model='beta-2'), dict(route='subscription'),
                        dict(sourceCommit='d' * 40), dict(requestId='other'), dict(instanceId='other'),
-                       dict(receiptId='test-audit'), dict(capturedAt='2099-12-12T12:30:00Z')):
+                       dict(receiptId='test-audit'), dict(capturedAt='2099-12-12T12:30:00Z'),
+                       dict(schema='runtime-v011-provider/v1', route='api'), dict(identityId='other')):
+            with self.subTest(change=change), patch.dict(rows['developer.json'], change), self.assertRaises(ValueError):
+                self.verify_api(key, rows)
+        with patch.dict(rows['native.json'], status='PASS'), self.assertRaises(ValueError):
+            self.verify_api(key, rows)
+        with patch.dict(rows['audit.json']['cleanup'], pendingOperations=1), self.assertRaises(ValueError):
+            self.verify_api(key, rows)
+        self.verify_api(key, rows)
+        (self.pre / key / 'developer-grant.json').unlink()
+        with self.assertRaises(ValueError):
+            PRODUCT.verify(CASES[key], self.c, self.pre / key)
+
+    def test_route_alone_cannot_convert_legacy_grants(self):
+        rows = self.api_observations('AUTH-01')
+        for bad in ('subscription', 'oauth', 'anonymous', 'host', 'session', 'automatic'):
+            for name in ('developer.json', 'developer-grant.json'):
+                with self.subTest(mode=bad, source=name), patch.dict(
+                        rows[name], route='api', authentication=bad), self.assertRaises(ValueError):
+                    self.verify_api('AUTH-01', rows)
+        for bad in (dict(legacyImports=1), dict(ambientCredentialUses=1), dict(credentialSource='auto'),
+                    dict(state='EXPIRED'), dict(state='REVOKED'), dict(projectId='other'),
+                    dict(keyRefDigest='e' * 64), dict(executor='other'), dict(budgetId='other'),
+                    dict(capturedAt='2026-01-01T12:01:00Z')):
+            with self.subTest(change=bad), patch.dict(rows['developer-grant.json'], bad), self.assertRaises(ValueError):
+                self.verify_api('AUTH-01', rows)
+
+    def test_real_models_are_distinct_even_with_separate_roles(self):
+        for key in ('LLM-01', 'LLM-03', 'LLM-07'):
+            self.assertEqual(len(self.verify_api(key, self.api_observations(key))['apiBindings']), 2)
+            for bad in (dict(Model='alpha-1'), dict(Model='ALPHA-1'), dict(Model='alias/alpha-1'),
+                        dict(Profile='profile-developer'), dict(Identity='identity-developer'),
+                        dict(Binding='svc-developer'), dict(KeyRefDigest='a' * 64),
+                        dict(Budget='budget-developer'), dict(Request='request-developer')):
+                with self.subTest(case=key, change=bad), self.assertRaises(ValueError):
+                    self.verify_api(key, self.api_observations(key, **bad))
+        rows = self.api_observations('LLM-07')
+        with patch.dict(rows['audit.json']['facts'], missingCost=0), self.assertRaises(ValueError):
+            self.verify_api('LLM-07', rows)
+        with patch.dict(rows['tester.json'], tokens=12), self.assertRaises(ValueError):
+            self.verify_api('LLM-07', rows)
+
+    def test_second_api_identity_is_checked_against_retained_first_call(self):
+        inputs = {}
+        verifier = suite.Verifier(dict(mode='candidate', evidence=str(self.evidence), candidate=self.c, inputs=inputs))
+        for key in ('AUTH-01', 'AUTH-02'):
+            inputs[key] = self.verify_api(key, self.api_observations(key))['digest']
+        self.assertEqual(verifier.read('AUTH-02')['caseId'], 'AUTH-02')
+        for change in (dict(Budget='budget-developer'), dict(KeyRefDigest='a' * 64),
+                       dict(Identity='identity-developer'), dict(Model='ALPHA-1')):
+            inputs['AUTH-02'] = self.verify_api('AUTH-02', self.api_observations('AUTH-02', **change))['digest']
             with self.subTest(change=change), self.assertRaises(ValueError):
-                verify(second=dict(provider, **change))
+                verifier.read('AUTH-02')
+
+    def test_non_key_dispatch_fallback_expiry_rotation_and_host(self):
+        for key, bad in (('AUTH-02', dict(nonKeyDispatches=1)), ('AUTH-02', dict(unauthorizedDispatches=1)),
+                         ('AUTH-02', dict(missingReferenceDispatches=1)), ('AUTH-02', dict(firstBudgetDebits=1)),
+                         ('AUTH-03', dict(dispatchesAfterExpiry=1)), ('AUTH-03', dict(authenticationFallbacks=1)),
+                         ('AUTH-03', dict(paidFallbacks=1)), ('AUTH-06', dict(oldUses=1)),
+                         ('AUTH-06', dict(foreignUses=1)), ('HOST-03', dict(ambientCredentialUses=1))):
+            rows = self.api_observations(key)
+            self.verify_api(key, rows)
+            with self.subTest(case=key, change=bad), patch.dict(rows['audit.json']['facts'], bad), self.assertRaises(ValueError):
+                self.verify_api(key, rows)
+        for key, bad in (('AUTH-03', dict(beforeRestart='b' * 64)), ('AUTH-06', dict(oldKeyRefDigest='a' * 64))):
+            rows = self.api_observations(key)
+            with self.subTest(case=key), patch.dict(rows['native.json']['facts'], bad), self.assertRaises(ValueError):
+                self.verify_api(key, rows)
         with self.assertRaises(ValueError):
-            verify(first=dict(native, status='PASS'))
-        with self.assertRaises(ValueError):
-            verify(third=dict(audit, cleanup=dict(openResources=0, pendingOperations=1, unownedDeletions=0)))
-        verify()
-        (folder / 'gpt.json').unlink()
-        with self.assertRaises(ValueError):
-            PRODUCT.verify(case, self.c, folder)
+            self.verify_api('HOST-03', self.api_observations('HOST-03', Model='alpha-1'))
 
     def synthetic_journal(self):
         # Isolate journal semantics from native verification. No synthetic PASS export.
@@ -193,8 +310,10 @@ class AcceptanceTest(unittest.TestCase):
         shutil.copytree(self.dist, self.post / 'distribution')
 
         def stub(case, c, folder):
+            bindings = [dict(project='fixture', **{k: role for k in PRODUCT.BINDING_FIELDS})
+                        for role in case.get('providers', [])]
             return dict(caseId=case['id'], digest=canonical_sha(PRODUCT.inventory(folder, case)),
-                        operation=case['id'], receipts=[case['id'] + '-test-only'])
+                        operation=case['id'], apiBindings=bindings, receipts=[case['id'] + '-test-only'])
         mocked = patch.object(PRODUCT, 'verify', side_effect=stub)
         self.addCleanup(mocked.stop)
         self.verify = mocked.start()
@@ -207,7 +326,7 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises((OSError, ValueError)):
             self.action('plan')
         self.synthetic_journal()
-        path = self.pre / 'AUTH-01/gpt.json'
+        path = self.pre / 'AUTH-01/developer.json'
         path.unlink()
         with self.assertRaises(ValueError):
             self.action('plan')

@@ -45,6 +45,9 @@ def registry():
             'Version or input drift')
     official, catalog, profiles = read_json(SOURCE), read_json(SCENARIOS), read_json(PROFILE)
     rows = catalog['cases']
+    require(c['revision'] == 'R2-api-key'
+            and canonical_sha(c['modelAccess']) == canonical_sha(profiles['modelAccess']) ==
+            canonical_sha(product.MODEL_ACCESS), 'Only explicitly scoped API key access is permitted')
     require(official['version'] == VERSION and catalog['schema'] == 'runtime-v011-cases/v1'
             and profiles['schema'] == 'runtime-v011-phases/v1' and catalog['failure']
             and official['cases'] == [dict(id=x['id'], phase=x['phase'], observe=x['expected']) for x in rows]
@@ -55,6 +58,14 @@ def registry():
                 and profiles[mode] == dict(phase=phase, cases=c[phase],
                     requires=[] if phase == 'pre' else ['candidate', 'public-readback']), 'Phase drift')
     for row in rows:
+        roles = product.PROVIDER_ROLES.get(row['id'], [])
+        require(row.get('providers', []) == roles, 'Incorrect model roles')
+        if roles:
+            require(row['kind'] == 'live' and row['native']['executor'] == 'opencode'
+                    and row['native']['route'] == 'api' and row['audit']['authentication'] == 'apiKey'
+                    and row['audit']['credentialSource'] == 'scopedReference'
+                    and row['evidence'][2:] == [r + s for r in roles for s in ('.json', '-grant.json')],
+                    'Missing real service or API key grant evidence')
         require(all(row[k] for k in ('setup', 'steps', 'expected', 'origin', 'native', 'audit', 'cleanup'))
                 and row['kind'] in ('live', 'fault', 'static')
                 and row['evidence'][:2] == ['native.json', 'audit.json'], 'Incomplete case: ' + row['id'])
@@ -189,6 +200,12 @@ class Verifier:
     def read(self, key):
         observed = product.verify(self.cases[key], self.plan['candidate'], self.base / key)
         require(observed['digest'] == self.plan['inputs'][key], 'Observation drift')
+        if key == 'AUTH-02':
+            # Compare to the actual first call even after restart, never to a supplied baseline label.
+            first = self.read('AUTH-01')['apiBindings']
+            second = observed['apiBindings']
+            require(len(first) == len(second) == 1, 'Missing API identity evidence')
+            product.distinct(first[0], second[0])
         if key == 'DEL-04':
             # Re-read for each invocation, including report, but only once within its lock.
             if self.public is None:
@@ -322,7 +339,8 @@ def cli(argv, tool_digest):
     contract = registry()
     if args.action == 'version-status':
         return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
-                    deferred=[], releaseAuthorized=False, productAcceptance='NOT_EVALUATED')
+                    deferred=[], modelAccess=contract['modelAccess'], releaseAuthorized=False,
+                    productAcceptance='NOT_EVALUATED')
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')
     require(not args.step or args.action in ('run', 'resume'), 'Step only during run or resume')
     require(bool(args.binding) == bool(args.evidence_dir) == (args.action == 'plan'),

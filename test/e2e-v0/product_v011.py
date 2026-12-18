@@ -20,12 +20,24 @@ PATTERNS = {
     ':id': r'[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}',
     ':version': r'[0-9]+\.[0-9]+\.[0-9]+(?:[-+][A-Za-z0-9.-]+)?',
     ':sha': r'[a-f0-9]{64}',
-    ':gpt': r'gpt-[0-9][a-zA-Z0-9.-]*',
-    ':glm': r'glm-[0-9][a-zA-Z0-9.-]*',
+    ':model': r'[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}',
+    ':glm': r'(?i)glm-[0-9][a-z0-9.-]*',
 }
 SUBJECT = ('caseId', 'version', 'sourceCommit', 'artifactSha256', 'kind',
            'hostId', 'instanceId', 'operationId')
 HEADER = set(SUBJECT) | {'schema', 'origin', 'receiptId', 'capturedAt', 'facts'}
+MODEL_ACCESS = dict(executor='opencode', route='api', modelAuthentication=['apiKey'],
+                    credentialSource='scopedReference', ambientCredentials=False, authenticationFallback=False,
+                    automaticPaidFallback=False, requiredDistinctModels=2)
+PROVIDER_ROLES = {
+    'LLM-01': ['developer', 'tester'], 'LLM-03': ['developer', 'tester'], 'LLM-07': ['developer', 'tester'],
+    'HOST-03': ['developer'], 'AUTH-01': ['developer'], 'AUTH-02': ['tester'],
+    'AUTH-03': ['developer'], 'AUTH-06': ['developer'],
+}
+# These are observed identifiers. The key reference digest covers its opaque registration ID,
+# never the secret or a reusable grant. Compare actual model IDs, not profile labels.
+BINDING_FIELDS = ('Model', 'Binding', 'Profile', 'Identity', 'KeyRefDigest', 'Budget', 'Request')
+
 
 
 def private(path, *, folder=False):
@@ -174,6 +186,47 @@ def check_capture(path):
         offset += stride
 
 
+def distinct(first, second):
+    require(first['project'] == second['project']
+            and all(first[k] != second[k] for k in BINDING_FIELDS),
+            'Expected two independent model calls, bindings, API identities and budgets in one project')
+
+
+def _verify_api_call(folder, role, native, audit, receipts):
+    facts = native['facts']
+    grant = read_json(folder / (role + '-grant.json'))
+    provider = read_json(folder / (role + '.json'))
+    identity = facts[role + 'Identity']
+    model, request = facts[role + 'Model'], facts[role + 'Request']
+    # A route label cannot identify the credential used. Bind the explicit authorization
+    # event and independent service response to the same role, identity and request.
+    common = dict(role=role, authentication='apiKey', route='api', model=model,
+                  requestId=request, identityId=identity)
+    grant_fields = dict(common, schema='runtime-v011-api-key-grant/v1', origin='credential-store',
+                        executor='opencode', credentialSource='scopedReference', state='ACTIVE',
+                        legacyImports=0, ambientCredentialUses=0, projectId=facts['projectId'],
+                        bindingId=facts[role + 'Binding'], profileId=facts[role + 'Profile'],
+                        keyRefDigest=facts[role + 'KeyRefDigest'], budgetId=facts[role + 'Budget'])
+    if native['caseId'] in ('AUTH-01', 'AUTH-03'):
+        grant_fields['owner'] = audit['facts'].get('owner', facts.get('owner'))
+    provider_fields = dict(common, schema='runtime-v011-provider/v2', origin='model-service')
+    if role + 'Tokens' in facts:
+        provider_fields['tokens'] = facts[role + 'Tokens']
+    require(matches(provider.get('toolResultSha256'), ':sha', {}), 'Missing provider tool result')
+    provider_fields['toolResultSha256'] = provider['toolResultSha256']
+    envelope = {k: native[k] for k in SUBJECT}
+    for row, fields in ((grant, grant_fields), (provider, provider_fields)):
+        require(set(row) == set(fields) | set(SUBJECT) | {'receiptId', 'capturedAt'}
+                and canonical_sha({k: row[k] for k in fields}) == canonical_sha(fields)
+                and all(row[k] == v for k, v in envelope.items()) and row['kind'] == 'live',
+                'Unbound API key grant or model receipt')
+    require(timestamp(grant['capturedAt']) <= timestamp(provider['capturedAt']) <= timestamp(audit['capturedAt']),
+            'API key grant or response outside the observed execution')
+    receipts.extend((grant['receiptId'], provider['receiptId'], request))
+    return dict(project=canonical_sha(dict(id=facts['projectId'])),
+                **{k: canonical_sha(dict(id=facts[role + k].casefold())) for k in BINDING_FIELDS})
+
+
 def verify(case, c, folder):
     pins = inventory(folder, case)
     native = read_json(folder / 'native.json')
@@ -194,26 +247,14 @@ def verify(case, c, folder):
     if 'capture.png' in pins:
         check_capture(folder / 'capture.png')
     receipts = [native['receiptId'], audit['receiptId']]
-    for family, model, *fields in case.get('providers', []):
-        # Provider evidence must identify an independent server request for this operation.
-        provider = read_json(folder / (family + '.json'))
-        require(set(provider) == (HEADER - {'facts'}) | {'model', 'route', 'requestId', 'toolResultSha256'}
-                and provider['schema'] == 'runtime-v011-provider/v1'
-                and provider['origin'] == family and provider['kind'] == 'live'
-                and all(native[k] == provider[k] for k in SUBJECT)
-                and provider['model'] == native['facts'][model]
-                and matches(provider['requestId'], ':id', {})
-                and matches(provider['toolResultSha256'], ':sha', {})
-                and provider['route'] in ('api', 'subscription')
-                and (family != 'glm' or provider['route'] == 'api')
-                and (not fields or provider['requestId'] == native['facts'][fields[0]])
-                and (len(fields) < 2 or provider['route'] == fields[1])
-                and timestamp(provider['capturedAt']) <= timestamp(audit['capturedAt']),
-                'Missing or mismatched provider receipt')
-        receipts.extend((provider['receiptId'], provider['requestId']))
+    roles = PROVIDER_ROLES.get(case['id'], [])
+    require(case.get('providers', []) == roles, 'Unexpected model verification profile')
+    bindings = [_verify_api_call(folder, role, native, audit, receipts) for role in roles]
+    if len(bindings) == 2:
+        distinct(*bindings)
     require(all(matches(key, ':id', {}) for key in receipts)
             and len(set(receipts)) == len(receipts), 'Invalid or duplicate receipt identity')
     require(pins == inventory(folder, case), 'Evidence changed during verification')
-    return dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(pins),
+    return dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(pins), apiBindings=bindings,
                 operation=canonical_sha(dict(id=native['operationId'])),
                 receipts=[canonical_sha(dict(id=key)) for key in receipts])

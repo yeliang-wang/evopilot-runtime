@@ -230,9 +230,22 @@
     "AUTH-08"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "0ae900f51649514b81b1d7c638523dd4893a53285443e9f0f85e9d3f237701f0",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "06566a4c92f5905fd04b1372b4bfe59a4eab7b5442e553996de948243a85fe3a",
-    "test/e2e-v0/profiles/acceptance-v011.json": "510f2e1f1cab53e33d221b61ea87d19776c070a97a03052b5b0bf7e29db90b8e",
+    "governance/acceptance-v011.json": "14e124a2a7a05ffa7293ad4f9b4d151c059d750aafdd4e9a2f568e0f187f816f",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "82aa089415a4844053737422621117abd02953caad9deb9c7886333218b1ac11",
+    "test/e2e-v0/profiles/acceptance-v011.json": "c9dc83f2cfd3899ea579f8ac128322fe3c54478cf7d9eac2d4f1d8588683b2af",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
+  },
+  "revision": "R2-api-key",
+  "modelAccess": {
+    "executor": "opencode",
+    "route": "api",
+    "modelAuthentication": [
+      "apiKey"
+    ],
+    "credentialSource": "scopedReference",
+    "ambientCredentials": false,
+    "authenticationFallback": false,
+    "automaticPaidFallback": false,
+    "requiredDistinctModels": 2
   }
 }

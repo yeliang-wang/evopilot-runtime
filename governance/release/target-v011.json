@@ -3,12 +3,12 @@
   "id": "runtime-sandbox-RS1-v011",
   "targetVersion": "0.11.0",
   "engineeringBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "9aef5dbcac2f97875d353a0c5ee4c5c036fe465fc334f463135d958d794f91a1",
+  "roadmapDigest": "4f34ae52802ecfe30c8aab3eefb631c3d64d81bae89d1c70ca55873409c71695",
   "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
-  "contractDigest": "4fd2aad991a0d239350d2b7d0323fc0106cd4872b9971d53a16798c4b604b139",
+  "contractDigest": "98a487f27ec7071b12433d7b82e1c89960a494795cd7c73842e06bc1122eec63",
   "sharedSourceDigest": "f86e7f13ef6dea8a1b9a531bcec38f503f3a72dfef30ae8dcd71effe54fa3095",
   "versionRegistry": {
-    "0.11.0": "450fdebc1c66297f1babba6c4cb6a44890ab4debab8a4657db2ae4c5a95342ce"
+    "0.11.0": "a821780c51902824de7bbfdc996af0e59554fc5051bf5dde92f390bb8fea0de0"
   },
   "workPackets": {
     "RS1": {

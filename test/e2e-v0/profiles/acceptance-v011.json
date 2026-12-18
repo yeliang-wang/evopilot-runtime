@@ -102,5 +102,17 @@
     "cases": [
       "DEL-04"
     ]
+  },
+  "modelAccess": {
+    "executor": "opencode",
+    "route": "api",
+    "modelAuthentication": [
+      "apiKey"
+    ],
+    "credentialSource": "scopedReference",
+    "ambientCredentials": false,
+    "authenticationFallback": false,
+    "automaticPaidFallback": false,
+    "requiredDistinctModels": 2
   }
 }

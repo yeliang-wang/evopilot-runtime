@@ -254,7 +254,7 @@
     {
       "id": "LLM-01",
       "phase": "pre",
-      "observe": "注册两个独立服务并核验真实连接和身份"
+      "observe": "通过 OpenCode 分别以独立 API Key 引用连接两个服务绑定，核验两个不同模型的真实身份和工具往返"
     },
     {
       "id": "LLM-02",
@@ -264,7 +264,7 @@
     {
       "id": "LLM-03",
       "phase": "pre",
-      "observe": "同一实例真实 GPT 研发与 GLM 测试，分别留存服务端证据"
+      "observe": "同一实例以 OpenCode 调用两个不同真实模型，研发与测试角色分别留存独立 API Key 身份、请求和预算回执"
     },
     {
       "id": "LLM-04",
@@ -284,7 +284,7 @@
     {
       "id": "LLM-07",
       "phase": "pre",
-      "observe": "按模型独立核算用量，费用缺失不计零"
+      "observe": "两个不同真实模型经独立 API Key 调用，按角色和预算核对各自用量，费用缺失不计零"
     },
     {
       "id": "LLM-08",
@@ -374,7 +374,7 @@
     {
       "id": "HOST-03",
       "phase": "pre",
-      "observe": "无 Codex 主机以 OpenCode + GLM 完成代码修改、本地测试及专用发布沙箱准备"
+      "observe": "无 Codex 主机以 OpenCode 通过 API Key 调用真实 GLM，完成代码修改、本地测试及专用发布沙箱准备"
     },
     {
       "id": "HOST-04",
@@ -404,17 +404,17 @@
     {
       "id": "AUTH-01",
       "phase": "pre",
-      "observe": "符合资格的个人用户独立登录 ChatGPT，未提供 API Key 时完成真实 GPT 任务并核验认证路径"
+      "observe": "OpenCode 仅凭显式授权且有效的 API Key 引用完成真实模型任务，核对服务端身份、请求及授权范围"
     },
     {
       "id": "AUTH-02",
       "phase": "pre",
-      "observe": "独立 API 身份完成真实 GPT 调用，费用归属和预算与订阅分离"
+      "observe": "第二个独立 API Key 身份完成真实调用，核对用量和预算隔离，拒绝其他认证且非 Key 及未授权派发均为零"
     },
     {
       "id": "AUTH-03",
       "phase": "pre",
-      "observe": "验证受保护的个人授权在关闭 Desktop、服务重启后能否用于本人获准的后台任务，失效时不得静默切换"
+      "observe": "关闭 Desktop 并重启服务后，OpenCode 以原受限 API Key 引用完成真实后台任务，过期后阻断且无认证或付费回退"
     },
     {
       "id": "AUTH-04",
@@ -429,7 +429,7 @@
     {
       "id": "AUTH-06",
       "phase": "pre",
-      "observe": "轮换和吊销凭据后旧引用失效，新引用只在获准项目生效，个人订阅不可跨用户挪用"
+      "observe": "轮换并吊销 API Key 后旧引用失效，新引用只供获准项目和用户使用，旧凭据不得回退或迁移复用"
     },
     {
       "id": "AUTH-07",

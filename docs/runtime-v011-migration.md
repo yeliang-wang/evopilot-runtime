@@ -25,3 +25,7 @@ This is the rehearsal and cutover procedure required by the [host independence A
 3. Keep unresolved scopes paused. If later data cannot be represented safely, preserve both snapshots and require a reviewed recovery plan. Resume only after confirming the chosen store, single writer, current permissions and original outcomes. Record recovery separately from release acceptance.
 
 See the [v0.10.0 guide](runtime-v010-preview.md) and [release sandbox](architecture/runtime-release-sandbox.md).
+
+## Model access after the API key amendment
+
+Keep historical receipts and old login records in their existing stores. Do not import login state or infer an API key from a prior subscription. Quarantine unverified bindings. Register a protected API key reference for each replacement route and verify scope, endpoint, actual model and budget. Reconcile in-flight work against original requests before resuming. Missing keys block only the dependent AI tasks. Verify Expert access, deterministic operations and read-only monitoring independently.

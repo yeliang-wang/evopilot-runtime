@@ -2,11 +2,11 @@
   "schema": "runtime-roadmap/v3",
   "owner": "runtime",
   "targetVersion": "0.11.0",
-  "revision": "R2",
+  "revision": "R2-api-key",
   "baseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
   "reviewDigest": "d9ad226990074b5f94e4981385d4a902ae21ce385ed6baa5b9bdd731bd2ea82e",
   "milestones": {
-    "M1": "Model and role profiles",
+    "M1": "Role and model profiles with scoped API keys only",
     "M2": "Bounded OpenCode execution",
     "M3": "Dependency scheduling and independent review",
     "M4": "Isolated worktrees and conflict handling",
@@ -21,7 +21,6 @@
   },
   "executor": "opencode",
   "hostIndependent": true,
-  "subscriptionFallbackToPaid": false,
   "monitorWrites": false,
   "pre": 87,
   "post": [
@@ -32,9 +31,18 @@
     "automatic paid fallback",
     "production data",
     "additional AI executors",
-    "shared personal subscriptions",
+    "subscription, OAuth, ambient or anonymous model access",
     "sibling upgrades",
     "automatic policy changes",
     "publication without candidate decision"
-  ]
+  ],
+  "amendmentDigest": "399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519",
+  "modelAuthentication": [
+    "apiKey"
+  ],
+  "hostRole": "expert",
+  "credentialSource": "scopedReference",
+  "ambientCredentials": false,
+  "authenticationFallback": false,
+  "requiredDistinctModels": 2
 }

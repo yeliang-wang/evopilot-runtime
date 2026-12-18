@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,readFileSync,writeFileSync,copyFileSync,rmSync,mkdirSync} from 'node:fs';
 import {resolve,dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {evaluateV011,coversMilestone} from '../../scripts/roadmap-v011.mjs';
+import {evaluateV011,coversMilestone,validateModelAccess} from '../../scripts/roadmap-v011.mjs';
 
 const root = resolve(import.meta.dirname,'../..');
 const scope = {mode:'gate',intent:'runtime-v0.11/M2: bounded runner',files:['src/orchestration/executor.ts']};
@@ -39,4 +39,15 @@ test('M12 cannot authorize M1 through substring matching or a malformed list',()
   }
   assert.equal(coversMilestone(['M12'],'M12',packets),true);
   assert.equal(coversMilestone(['M12','M1'],'M1',packets),true);
+});
+
+test('OpenCode accepts only the bound API key route and Codex remains a client',()=>{
+  const policy=JSON.parse(readFileSync(join(root,'governance/roadmap-v011.json')));
+  validateModelAccess(policy);
+  for (const change of [
+    {modelAuthentication:[]},{modelAuthentication:['oauth']},{modelAuthentication:['subscription']},
+    {modelAuthentication:['apiKey','anonymous']},{modelAuthentication:['apiKey','apiKey']},
+    {credentialSource:'host'},{ambientCredentials:true},{authenticationFallback:true},
+    {hostIndependent:false},{hostRole:'executor'},{executor:'codex'},{requiredDistinctModels:1},
+  ]) assert.throws(()=>validateModelAccess({...policy,...change}));
 });

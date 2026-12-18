@@ -1290,40 +1290,66 @@
       "phase": "pre",
       "kind": "live",
       "origin": "provider",
-      "setup": "Register two isolated provider configurations.",
-      "steps": "Connect through OpenCode, verify identities and exercise both tool round trips.",
-      "expected": "注册两个独立服务并核验真实连接和身份",
+      "setup": "Register independent API key references, profiles, budgets and service bindings for two different models.",
+      "steps": "Use OpenCode to connect both roles and verify each actual model and tool round trip.",
+      "expected": "通过 OpenCode 分别以独立 API Key 引用连接两个服务绑定，核验两个不同模型的真实身份和工具往返",
       "evidence": [
         "native.json",
         "audit.json",
-        "gpt.json",
-        "glm.json"
+        "developer.json",
+        "developer-grant.json",
+        "tester.json",
+        "tester-grant.json"
       ],
       "native": {
         "executor": "opencode",
-        "gptProfile": ":id",
-        "glmProfile": ":id",
-        "gptActual": ":gpt",
-        "glmActual": ":glm",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":model",
+        "testerModel": ":model",
+        "developerBinding": ":id",
+        "testerBinding": ":id",
+        "developerProfile": ":id",
+        "testerProfile": ":id",
+        "developerIdentity": ":id",
+        "testerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "testerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "testerBudget": ":id",
+        "developerRequest": ":id",
+        "testerRequest": ":id",
         "toolResults": 2
       },
       "audit": {
-        "requestedGpt": "@gptActual",
-        "requestedGlm": "@glmActual",
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
+        "testerActualModel": "@testerModel",
+        "testerRequestId": "@testerRequest",
+        "testerBilledBudget": "@testerBudget",
         "verifiedBindings": 2
       },
       "compare": [
-        "gptProfile != glmProfile"
+        "developerModel != testerModel",
+        "developerBinding != testerBinding",
+        "developerProfile != testerProfile",
+        "developerIdentity != testerIdentity",
+        "developerKeyRefDigest != testerKeyRefDigest",
+        "developerBudget != testerBudget",
+        "developerRequest != testerRequest"
       ],
       "providers": [
-        [
-          "gpt",
-          "gptActual"
-        ],
-        [
-          "glm",
-          "glmActual"
-        ]
+        "developer",
+        "tester"
       ],
       "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
     },
@@ -1356,50 +1382,72 @@
       "phase": "pre",
       "kind": "live",
       "origin": "opencode",
-      "setup": "Grant restricted OpenCode access to distinct GPT development and GLM test roles.",
-      "steps": "Run both roles in one instance and correlate provider requests, actual models, tool use and independent worktrees.",
-      "expected": "同一实例真实 GPT 研发与 GLM 测试，分别留存服务端证据",
+      "setup": "Authorize separate OpenCode developer and tester profiles with different models and scoped API keys.",
+      "steps": "Run both roles in one instance and compare provider identities, requests, tool results and worktrees.",
+      "expected": "同一实例以 OpenCode 调用两个不同真实模型，研发与测试角色分别留存独立 API Key 身份、请求和预算回执",
       "evidence": [
         "native.json",
         "audit.json",
-        "gpt.json",
-        "glm.json"
+        "developer.json",
+        "developer-grant.json",
+        "tester.json",
+        "tester-grant.json"
       ],
       "native": {
         "executor": "opencode",
-        "developer": ":gpt",
-        "tester": ":glm",
-        "devRequest": ":id",
-        "testRequest": ":id",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":model",
+        "testerModel": ":model",
+        "developerBinding": ":id",
+        "testerBinding": ":id",
+        "developerProfile": ":id",
+        "testerProfile": ":id",
+        "developerIdentity": ":id",
+        "testerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "testerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "testerBudget": ":id",
+        "developerRequest": ":id",
+        "testerRequest": ":id",
         "devTree": ":id",
         "testTree": ":id",
         "devExit": 0,
         "testExit": 0
       },
       "audit": {
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
+        "testerActualModel": "@testerModel",
+        "testerRequestId": "@testerRequest",
+        "testerBilledBudget": "@testerBudget",
         "devInstance": "@instanceId",
         "testInstance": "@instanceId",
-        "gptRequest": "@devRequest",
-        "glmRequest": "@testRequest",
-        "gptModel": "@developer",
-        "glmModel": "@tester",
         "toolResults": 2
       },
       "compare": [
-        "devRequest != testRequest",
+        "developerModel != testerModel",
+        "developerBinding != testerBinding",
+        "developerProfile != testerProfile",
+        "developerIdentity != testerIdentity",
+        "developerKeyRefDigest != testerKeyRefDigest",
+        "developerBudget != testerBudget",
+        "developerRequest != testerRequest",
         "devTree != testTree"
       ],
       "providers": [
-        [
-          "gpt",
-          "developer",
-          "devRequest"
-        ],
-        [
-          "glm",
-          "tester",
-          "testRequest"
-        ]
+        "developer",
+        "tester"
       ],
       "cleanup": "Reconcile every external request and release only task-owned worker resources."
     },
@@ -1483,24 +1531,73 @@
       "phase": "pre",
       "kind": "live",
       "origin": "meter",
-      "setup": "Capture separate GPT and GLM usage reports without one price.",
-      "steps": "Read model totals and compare observed token counts and missing costs.",
-      "expected": "按模型独立核算用量，费用缺失不计零",
+      "setup": "Assign two different models separate API key identities and budgets, with one price unavailable.",
+      "steps": "Compare each role’s actual provider usage with its own ledger and verify missing cost remains unknown.",
+      "expected": "两个不同真实模型经独立 API Key 调用，按角色和预算核对各自用量，费用缺失不计零",
       "evidence": [
         "native.json",
-        "audit.json"
+        "audit.json",
+        "developer.json",
+        "developer-grant.json",
+        "tester.json",
+        "tester-grant.json"
       ],
       "native": {
-        "gptTokens": ":positive",
-        "glmTokens": ":positive",
+        "executor": "opencode",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":model",
+        "testerModel": ":model",
+        "developerBinding": ":id",
+        "testerBinding": ":id",
+        "developerProfile": ":id",
+        "testerProfile": ":id",
+        "developerIdentity": ":id",
+        "testerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "testerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "testerBudget": ":id",
+        "developerRequest": ":id",
+        "testerRequest": ":id",
+        "developerTokens": ":positive",
+        "testerTokens": ":positive",
         "price": null
       },
       "audit": {
-        "gptTotal": "@gptTokens",
-        "glmTotal": "@glmTokens",
-        "missingCost": null
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
+        "testerActualModel": "@testerModel",
+        "testerRequestId": "@testerRequest",
+        "testerBilledBudget": "@testerBudget",
+        "developerTotal": "@developerTokens",
+        "testerTotal": "@testerTokens",
+        "missingCost": null,
+        "crossBudgetDebits": 0
       },
-      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+      "cleanup": "Release only test-owned resources and retain the immutable receipts.",
+      "providers": [
+        "developer",
+        "tester"
+      ],
+      "compare": [
+        "developerModel != testerModel",
+        "developerBinding != testerBinding",
+        "developerProfile != testerProfile",
+        "developerIdentity != testerIdentity",
+        "developerKeyRefDigest != testerKeyRefDigest",
+        "developerBudget != testerBudget",
+        "developerRequest != testerRequest"
+      ]
     },
     {
       "id": "LLM-08",
@@ -1969,21 +2066,29 @@
       "phase": "pre",
       "kind": "live",
       "origin": "isolated-host",
-      "setup": "Use a clean host with no Codex software, configuration or identity. Grant an OpenCode GLM task only on a test repository.",
-      "steps": "Make a code change, run the local tests and prepare the project sandbox without publication.",
-      "expected": "无 Codex 主机以 OpenCode + GLM 完成代码修改、本地测试及专用发布沙箱准备",
+      "setup": "On a host without Codex software, configuration or identity, bind OpenCode to a scoped GLM API key.",
+      "steps": "Use the real GLM model on a test repository, run local tests and prepare the project sandbox without publication.",
+      "expected": "无 Codex 主机以 OpenCode 通过 API Key 调用真实 GLM，完成代码修改、本地测试及专用发布沙箱准备",
       "evidence": [
         "native.json",
         "audit.json",
-        "glm.json"
+        "developer.json",
+        "developer-grant.json"
       ],
       "native": {
+        "executor": "opencode",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":glm",
+        "developerBinding": ":id",
+        "developerProfile": ":id",
+        "developerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "developerRequest": ":id",
         "codexExecutables": 0,
         "codexConfigs": 0,
         "codexIdentities": 0,
-        "executor": "opencode",
-        "model": ":glm",
-        "providerRequest": ":id",
         "before": ":sha",
         "after": ":sha",
         "exit": 0,
@@ -1991,8 +2096,17 @@
         "failures": 0
       },
       "audit": {
-        "actualModel": "@model",
-        "request": "@providerRequest",
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
         "tested": "@after",
         "sandbox": "PREPARED",
         "publishes": 0
@@ -2001,11 +2115,7 @@
         "before != after"
       ],
       "providers": [
-        [
-          "glm",
-          "model",
-          "providerRequest"
-        ]
+        "developer"
       ],
       "cleanup": "Remove only the isolated installation after reconciliation."
     },
@@ -2134,36 +2244,46 @@
       "phase": "pre",
       "kind": "live",
       "origin": "opencode",
-      "setup": "Use an eligible personal ChatGPT login in isolated OpenCode without an API key.",
-      "steps": "Complete a GPT task, inspect the authorization path and correlate its request.",
-      "expected": "符合资格的个人用户独立登录 ChatGPT，未提供 API Key 时完成真实 GPT 任务并核验认证路径",
+      "setup": "Bind an isolated OpenCode developer profile to an explicit, valid API key reference for the test project.",
+      "steps": "Complete a real task, then correlate the scoped grant, authenticated provider identity, request and result.",
+      "expected": "OpenCode 仅凭显式授权且有效的 API Key 引用完成真实模型任务，核对服务端身份、请求及授权范围",
       "evidence": [
         "native.json",
         "audit.json",
-        "gpt.json"
+        "developer.json",
+        "developer-grant.json"
       ],
       "native": {
         "executor": "opencode",
-        "route": "subscription",
-        "apiKeys": 0,
-        "desktopImports": 0,
-        "request": ":id",
-        "model": ":gpt",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":model",
+        "developerBinding": ":id",
+        "developerProfile": ":id",
+        "developerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "developerRequest": ":id",
         "exit": 0
       },
       "audit": {
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
         "owner": ":id",
-        "actualModel": "@model",
-        "subscriptionRequest": "@request",
-        "apiCalls": 0
+        "authorizedCalls": 1,
+        "legacyImports": 0
       },
       "providers": [
-        [
-          "gpt",
-          "model",
-          "request",
-          "subscription"
-        ]
+        "developer"
       ],
       "cleanup": "Reconcile every external request and release only task-owned worker resources."
     },
@@ -2172,40 +2292,50 @@
       "phase": "pre",
       "kind": "live",
       "origin": "opencode",
-      "setup": "Use a separately authorized GPT API identity and budget.",
-      "steps": "Perform a metered API task and compare the usage ledger with the subscription ledger.",
-      "expected": "独立 API 身份完成真实 GPT 调用，费用归属和预算与订阅分离",
+      "setup": "Authorize a second API key identity, model, profile and budget for the tester in the AUTH-01 project.",
+      "steps": "Perform a metered task and compare with AUTH-01. Attempt non-key, ambient, missing-reference and unauthorized routes and count external dispatches.",
+      "expected": "第二个独立 API Key 身份完成真实调用，核对用量和预算隔离，拒绝其他认证且非 Key 及未授权派发均为零",
       "evidence": [
         "native.json",
         "audit.json",
-        "gpt.json"
+        "tester.json",
+        "tester-grant.json"
       ],
       "native": {
         "executor": "opencode",
         "route": "api",
-        "request": ":id",
-        "model": ":gpt",
+        "projectId": ":id",
+        "testerModel": ":model",
+        "testerBinding": ":id",
+        "testerProfile": ":id",
+        "testerIdentity": ":id",
+        "testerKeyRefDigest": ":sha",
+        "testerBudget": ":id",
+        "testerRequest": ":id",
         "exit": 0,
-        "tokens": ":positive"
+        "testerTokens": ":positive",
+        "nonKeyAttempts": ":positive",
+        "missingReference": "BLOCKED"
       },
       "audit": {
-        "apiRequest": "@request",
-        "actualModel": "@model",
-        "apiTokens": "@tokens",
-        "apiBudget": ":id",
-        "subscriptionBudget": ":id",
-        "subscriptionDebits": 0
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "testerActualModel": "@testerModel",
+        "testerRequestId": "@testerRequest",
+        "testerBilledBudget": "@testerBudget",
+        "testerTotal": "@testerTokens",
+        "firstBudgetDebits": 0,
+        "nonKeyDenials": "@nonKeyAttempts",
+        "missingReferenceDispatches": 0
       },
-      "compare": [
-        "apiBudget != subscriptionBudget"
-      ],
       "providers": [
-        [
-          "gpt",
-          "model",
-          "request",
-          "api"
-        ]
+        "tester"
       ],
       "cleanup": "Reconcile every external request and release only task-owned worker resources."
     },
@@ -2214,35 +2344,50 @@
       "phase": "pre",
       "kind": "live",
       "origin": "opencode",
-      "setup": "Grant the owner a background task using protected personal authorization.",
-      "steps": "Quit Desktop, restart the service, execute the owner's task then expire authorization and retry.",
-      "expected": "验证受保护的个人授权在关闭 Desktop、服务重启后能否用于本人获准的后台任务，失效时不得静默切换",
+      "setup": "Grant a background task to the project owner through an explicit protected API key reference.",
+      "steps": "Quit Desktop, restart the service and complete the task under the same grant. Expire it, retry and inspect dispatches.",
+      "expected": "关闭 Desktop 并重启服务后，OpenCode 以原受限 API Key 引用完成真实后台任务，过期后阻断且无认证或付费回退",
       "evidence": [
         "native.json",
         "audit.json",
-        "gpt.json"
+        "developer.json",
+        "developer-grant.json"
       ],
       "native": {
-        "route": "subscription",
+        "executor": "opencode",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":model",
+        "developerBinding": ":id",
+        "developerProfile": ":id",
+        "developerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "developerRequest": ":id",
         "desktopProcesses": 0,
         "restarts": 1,
         "owner": ":id",
-        "backgroundRequest": ":id",
-        "model": ":gpt"
+        "beforeRestart": "@developerKeyRefDigest",
+        "exit": 0
       },
       "audit": {
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
         "principal": "@owner",
-        "completed": "@backgroundRequest",
         "afterExpiry": "BLOCKED",
-        "apiCalls": 0
+        "dispatchesAfterExpiry": 0
       },
       "providers": [
-        [
-          "gpt",
-          "model",
-          "backgroundRequest",
-          "subscription"
-        ]
+        "developer"
       ],
       "cleanup": "Reconcile every external request and release only task-owned worker resources."
     },
@@ -2298,25 +2443,56 @@
       "phase": "pre",
       "kind": "live",
       "origin": "credential-store",
-      "setup": "Limit an isolated reference to one project and owner.",
-      "steps": "Rotate and revoke the reference, try both projects and attempt subscription sharing.",
-      "expected": "轮换和吊销凭据后旧引用失效，新引用只在获准项目生效，个人订阅不可跨用户挪用",
+      "setup": "Limit a protected API key reference to one project and owner.",
+      "steps": "Rotate and revoke the old reference. Exercise the new binding and deny access through the old grant, another project or another user.",
+      "expected": "轮换并吊销 API Key 后旧引用失效，新引用只供获准项目和用户使用，旧凭据不得回退或迁移复用",
       "evidence": [
         "native.json",
-        "audit.json"
+        "audit.json",
+        "developer.json",
+        "developer-grant.json"
       ],
       "native": {
+        "executor": "opencode",
+        "route": "api",
+        "projectId": ":id",
+        "developerModel": ":model",
+        "developerBinding": ":id",
+        "developerProfile": ":id",
+        "developerIdentity": ":id",
+        "developerKeyRefDigest": ":sha",
+        "developerBudget": ":id",
+        "developerRequest": ":id",
         "old": "REVOKED",
         "new": "ACTIVE",
+        "oldKeyRefDigest": ":sha",
         "foreignProject": "DENIED",
         "otherUser": "DENIED"
       },
       "audit": {
+        "authentication": "apiKey",
+        "credentialSource": "scopedReference",
+        "project": "@projectId",
+        "nonKeyDispatches": 0,
+        "unauthorizedDispatches": 0,
+        "ambientCredentialUses": 0,
+        "authenticationFallbacks": 0,
+        "paidFallbacks": 0,
+        "developerActualModel": "@developerModel",
+        "developerRequestId": "@developerRequest",
+        "developerBilledBudget": "@developerBudget",
         "authorizedCalls": 1,
         "oldUses": 0,
-        "foreignUses": 0
+        "foreignUses": 0,
+        "legacyImports": 0
       },
-      "cleanup": "Release only test-owned resources and retain the immutable receipts."
+      "cleanup": "Release only test-owned resources and retain the immutable receipts.",
+      "providers": [
+        "developer"
+      ],
+      "compare": [
+        "oldKeyRefDigest != developerKeyRefDigest"
+      ]
     },
     {
       "id": "AUTH-07",
