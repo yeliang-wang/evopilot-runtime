@@ -65,7 +65,7 @@ async function setup(t){
   const headers=who=>({authorization:'Bearer '+tokens[who],'content-type':'application/json'});
   const post=async(body,who='operator',status=200,proof=sessionProof)=>{
     const response=await fetch(server.url+'/api/v1/request',{method:'POST',headers:{...headers(who),'x-runtime-delegation':proof},body:JSON.stringify({projectId,...body})});
-    const data=await response.json();assert.equal(response.status,status,JSON.stringify(data));return data.result??data.error;
+    const data=await response.json();assert.equal(response.status,status,JSON.stringify(data));return Object.hasOwn(data,'result')?data.result:data.error;
   };
   const read=(operation,input={})=>post({operation,input});
   const envelope=async(operation,input)=>({operation,input,requestId:'req-'+(++seq),expectedRevision:(await read('runtime.status')).revision});
@@ -76,26 +76,60 @@ async function setup(t){
   const workflow={definitionRevisionId,subprocesses:[],roles:[{id:'design',route:'host-subagent',profileId:'local',
     tools:['read'],paths:['src']}],tasks:[{id:'task',roleId:'design',purpose:'design',dependsOn:[],writePaths:[]}],
     budget:{project:limit,instance:limit,role:limit,profile:limit,credential:limit,maxRetries:0,failureThreshold:2}};
-  async function activate(){
+  async function activate(automatic=false){
     await write('orchestration.workflow.save',{workflow,draftRevision:0});
     const {validationDigest}=await read('orchestration.workflow.validate');
     const {workflowDigest}=await write('orchestration.workflow.activate',{validationDigest});
     const grant={schema:'runtime-orchestration-permit/v1',workspaceId,projectId,instanceId,
       principalId:actor.id,principalRevision:1,pinsDigest:instance.pinsDigest,workflowDigest,repository,baseCommit,
-      expiresAt:Date.now()+120000,tasks:[{taskId:'task',tokens:null,costMicros:null,wallMs:110000,
-        prompt:'Read the fixture file',dataClasses:['source'],maxCalls:1}]};
+      expiresAt:Date.now()+120000,tasks:workflow.tasks.map(({id})=>({taskId:id,tokens:null,costMicros:null,wallMs:110000,
+        prompt:'Read the fixture file',dataClasses:['source'],maxCalls:1}))};
     protect('run-permit',instanceId,grant);
-    return write('orchestration.run.start',{instanceId,workflowDigest,permitDigest:hash(grant),automatic:false});
+    return write('orchestration.run.start',{instanceId,workflowDigest,permitDigest:hash(grant),automatic});
   }
   const restart=async fn=>{await server.close();server=null;const s=new RuntimeStore(root,workspaceId);
     try{fn?.(s);}finally{s.close();}await start();};
-  return {post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,
+  return {post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,git,repository,baseCommit,
     origin:server.url,headers:headers('operator'),
     async client(){
       const c=new Client({name:'test-neutral-client',version:'1'},{capabilities:{}});
       await c.connect(new StreamableHTTPClientTransport(new URL(server.url+'/mcp'),{requestInit:{headers:headers('operator')}}));
       return c;
     }};
+}
+
+async function handBackAndRestore(f,expected,tamper=false){
+  const command=action=>f.write('orchestration.run.control',{instanceId,action,reasonDigest:hash(action)});
+  const inspect=async()=>(await f.read('orchestration.run.inspect',{instanceId})).run.tasks[0].progress;
+  const old=await inspect();
+  assert.equal(old.phase,expected);
+  const budget=await f.read('orchestration.budget.inspect');
+  await command('PAUSE');await command('TAKE_OVER');
+  writeFileSync(join(f.repository,'src','file'),'changed');
+  f.git('-C',f.repository,'-c','user.name=Local','-c','user.email=test@example.invalid','commit','-am','changed');
+  await command('RETURN');
+  assert.equal((await inspect()).phase,expected==='VERIFIED'?'PENDING':expected);
+  await f.restart(store=>{
+    if(!tamper)return;
+    const id=store.object(projectId,'orchestration-link',old.attemptId).operationId;
+    const workspace=store.object(projectId,'orchestration-tree',id);
+    writeFileSync(join(workspace.directory,'src','file'),'changed after verification');
+  });
+  f.git('-C',f.repository,'checkout','--detach',f.baseCommit);
+  if(tamper){
+    const request=await f.envelope('orchestration.run.control',{instanceId,action:'RESUME',reasonDigest:hash('resume')});
+    assert.equal((await f.post(request,'operator',403)).code,'WORKSPACE_SCOPE');
+    assert.equal((await f.read('orchestration.run.inspect',{instanceId})).run.control.state,'PAUSED');
+    assert.equal((await inspect()).phase,'PENDING');
+    return;
+  }
+  await command('RESUME');
+  assert.deepEqual(await inspect(),old);
+  const current=await f.read('orchestration.budget.inspect');
+  assert.equal(current.openHolds,budget.openHolds);
+  assert.equal(current.settlements,budget.settlements);
+  const request=await f.envelope('orchestration.task.prepare',{instanceId,taskId:'task'});
+  assert.equal((await f.post(request,'operator',409)).code,'TASK_NOT_READY');
 }
 
 test('synthetic host-only service rejects spoofing and replays, requires independent readback after restart',async t=>{
@@ -136,8 +170,10 @@ test('synthetic host-only service rejects spoofing and replays, requires indepen
   f.protect('task-proof',operationId,{...proof,verifierId:'reviewer'});
   const verified=await f.post(reconcile);assert.equal(verified.result.state,'VERIFIED');
   assert.equal(verified.result.releaseAuthorized,false);
+  await handBackAndRestore(f,'VERIFIED');
   const report=await f.read('orchestration.retrospective.inspect',{instanceId});
   assert.equal(report.attempts.length,1);assert.equal(report.roles[0].costMicros,null);
+  await handBackAndRestore(f,'VERIFIED',true);
 });
 
 test('MCP client and HTTP share activation, cards, authority and drift gates',async t=>{
@@ -227,6 +263,7 @@ test('a reconciled failure needs an independent exact retry grant and a new atte
   f.protect('retry-decision','grant',{subjectDigest,principalId:'reviewer',principalRevision:1,expiresAt:Date.now()+30000,decision:'APPROVED'});
   await f.post(grant,'reviewer');
   await f.restart();
+  await handBackAndRestore(f,'FAILED');
   const retried=await f.write('orchestration.task.retry',retry);
   assert.equal(retried.attemptId,retry.attemptId);
   assert.notEqual(retried.operationId,operationId);
@@ -248,4 +285,134 @@ test('a monitor session remains read only even when issued by the workflow manag
   const denied=await post('dashboard/request',{projectId,...draft},{cookie,'x-runtime-csrf':csrf});
   assert.equal(denied.status,403);
   assert.equal((await f.read('runtime.status')).revision,draft.expectedRevision);
+});
+
+test('automatic admission recovers only after validated resume and never repeats an existing host offer',async t=>{
+  const f=await setup(t);
+  const inspect=()=>f.read('orchestration.run.inspect',{instanceId});
+  const control=action=>f.write('orchestration.run.control',{instanceId,action,reasonDigest:hash(action)});
+  async function until(check){
+    const deadline=Date.now()+9000;
+    let state;
+    do{
+      state=await inspect();
+      if(check(state))return state;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }while(Date.now()<deadline);
+    assert.fail(JSON.stringify(state.status));
+  }
+  await f.activate(true);
+  f.bindings.state.mode='unknown';
+  const denied=await until(s=>s.status[0].issue);
+  assert.equal(denied.run.tasks[0].progress.phase,'PENDING');
+  assert.equal(denied.status[0].operationId,null);
+  assert.equal(await f.read('orchestration.budget.inspect'),null);
+  await control('PAUSE');
+  f.bindings.state.mode='valid';
+  await control('RESUME');
+  const offered=await until(s=>s.run.tasks[0].progress.phase==='OFFERED');
+  const {operationId,issue}=offered.status[0];
+  assert.ok(operationId);assert.equal(issue,null);
+  await control('PAUSE');
+  await control('RESUME');
+  await f.restart();
+  const recovered=await inspect();
+  assert.equal(recovered.status[0].operationId,operationId);
+  assert.equal(recovered.run.tasks[0].progress.generation,1);
+  assert.equal((await f.read('orchestration.budget.inspect')).openHolds,1);
+  assert.equal((await f.read('orchestration.operation.inspect',{operationId})).operation.state,'INTENT');
+});
+
+test('HUM-03 handback records affected inputs but cannot authorize a changed checkout',async t=>{
+  const f=await setup(t);await f.activate();
+  const op='orchestration.run.control';
+  const input=action=>({instanceId,action,reasonDigest:hash(action)});
+  await f.write(op,input('PAUSE'));
+  await f.write(op,input('TAKE_OVER'));
+  writeFileSync(join(f.repository,'src','file'),'human edit');
+  const denied=async(action,code)=>assert.equal((await f.post(await f.envelope(op,input(action)),'operator',409)).code,code);
+  await denied('RETURN','UNPINNED_EDITS');
+  f.git('-C',f.repository,'-c','user.name=Local','-c','user.email=test@example.invalid','commit','-am','human');
+  const result=await f.write(op,input('RETURN'));
+  assert.equal(result.control.state,'PAUSED');
+  assert.deepEqual(result.affectedTaskIds,['task']);
+  assert.match(result.impactDigest,/^sha256:[0-9a-f]{64}$/);
+  await f.restart();
+  await denied('RESUME','CODE_CHANGED');
+  assert.equal((await f.read('orchestration.run.inspect',{instanceId})).run.control.state,'PAUSED');
+  f.git('-C',f.repository,'checkout','--detach',f.baseCommit);
+  assert.equal((await f.write(op,input('RESUME'))).control.state,'ACTIVE');
+});
+
+test('a delayed duplicate resume cannot erase a new automatic preparation error',{timeout:20000},async t=>{
+  const f=await setup(t);await f.activate(true);
+  const op='orchestration.run.control';
+  const control=action=>({instanceId,action,reasonDigest:hash(action)});
+  await f.write(op,control('PAUSE'));
+  const request=await f.envelope(op,control('RESUME'));
+  let entered,release;
+  const waiting=new Promise(resolve=>{entered=resolve;});
+  const hold=new Promise(resolve=>{release=resolve;});
+  f.bindings.state.during=async()=>{f.bindings.state.during=null;entered();await hold;};
+  const delayed=f.post(request);
+  let authorized;
+  try{
+    await waiting;
+    authorized=await f.post(request);
+    f.bindings.state.mode='unknown';
+    const deadline=Date.now()+8000;
+    while(!(await f.read('orchestration.run.inspect',{instanceId})).status[0].issue){
+      assert.ok(Date.now()<deadline,'expected admission failure');
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+  }finally{
+    f.bindings.state.mode='valid';release();
+  }
+  assert.deepEqual(await delayed,authorized);
+  const state=await f.read('orchestration.run.inspect',{instanceId});
+  assert.equal(state.status[0].issue,'STAGE_NOT_ADMITTED');
+  assert.equal(state.status[0].operationId,null);
+});
+
+test('revalidating a child after handback rejects changed bytes in a retained parent worktree',async t=>{
+  const f=await setup(t);
+  f.workflow.roles.unshift({...f.workflow.roles[0],id:'plan',paths:['notes']});
+  f.workflow.tasks[0].dependsOn=['parent'];
+  f.workflow.tasks.unshift({...f.workflow.tasks[0],id:'parent',roleId:'plan',dependsOn:[]});
+  await f.activate();
+  async function verify(taskId){
+    const offered=await f.write('orchestration.task.prepare',{instanceId,taskId});
+    const {operationId,attemptId,offerDigest}=offered;
+    const {delegation}=await f.read('orchestration.host.offer',{operationId});
+    const binding={hostId:'local',sessionId:'s',agentId:taskId,contextId:taskId,
+      scopeDigest:delegation.intent.scopeDigest,supportsDelegation:true};
+    f.protect('host-session',operationId,{schema:'runtime-host-session/v1',workspaceId,projectId,operationId,
+      principalId:actor.id,principalRevision:1,sessionProofDigest:tokenDigest(f.sessionProof),expiresAt:Date.now()+60000,
+      binding,capabilities:{isolatedContext:true,attenuatedPermissions:true}});
+    await f.write('orchestration.host.claim',{operationId,intentDigest:offerDigest});
+    const {operation}=await f.read('orchestration.operation.inspect',{operationId});
+    let workspace;
+    await f.restart(store=>{workspace=store.object(projectId,'orchestration-tree',operationId);});
+    f.protect('task-proof',operationId,{schema:'runtime-task-proof/v1',workspaceId,projectId,instanceId,
+      intentDigest:operation.intentDigest,verifierId:'reviewer',verifierRevision:1,identityDigest:hash('independent-adapter'),
+      expiresAt:Date.now()+30000,decision:'ACCEPT',tokens:null,costMicros:null,evidenceDigest:hash('review-'+taskId),
+      manifestDigest:inspectTaskWorkspace(workspace).manifestDigest,
+      fact:{operationId,attemptId,generation:1,inputDigest:offered.inputDigest,externalId:taskId,state:'SUBMITTED',
+        resultDigest:hash(taskId),sourceDigest:hash('readback-'+taskId)}});
+    assert.equal((await f.write('orchestration.task.reconcile',{operationId})).state,'VERIFIED');
+    return workspace;
+  }
+  const parent=await verify('parent');await verify('task');
+  const control=action=>f.write('orchestration.run.control',{instanceId,action,reasonDigest:hash(action)});
+  await control('PAUSE');await control('TAKE_OVER');
+  writeFileSync(join(f.repository,'src','file'),'child only');
+  f.git('-C',f.repository,'-c','user.name=Local','-c','user.email=test@example.invalid','commit','-am','changed');
+  assert.deepEqual((await control('RETURN')).affectedTaskIds,['task']);
+  f.git('-C',f.repository,'checkout','--detach',f.baseCommit);
+  writeFileSync(join(parent.directory,'src','file'),'unexpected drift');
+  const request=await f.envelope('orchestration.run.control',{instanceId,action:'RESUME',reasonDigest:hash('resume')});
+  assert.equal((await f.post(request,'operator',403)).code,'WORKSPACE_SCOPE');
+  const {run}=await f.read('orchestration.run.inspect',{instanceId});
+  assert.equal(run.control.state,'PAUSED');
+  assert.deepEqual(run.tasks.map(t=>t.progress.phase),['VERIFIED','PENDING']);
 });

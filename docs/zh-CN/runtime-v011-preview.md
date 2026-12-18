@@ -46,6 +46,12 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 当且仅当重试次数耗尽，独立决策人使用 `orchestration.budget.preview` 审阅 `instanceId`、`taskId`、`authorizationId` 和 `delta`。在受保护的 `retry-decision` 登记有效决定后，用相同输入调用 `orchestration.budget.extend`。追加次数不能覆盖基准流程上限、重复失败保护或外部调用授权。
 
+### 干预后恢复
+
+自动任务在派发前未通过检查时，修复原绑定，暂停实例后请求 `RESUME`。重新核验通过后，还没有尝试记录的待办任务可再次准备。已发出的任务保留原操作 ID。已领取或结果未知的任务须先对账再决定是否重试。
+
+执行 `TAKE_OVER` 后，先提交人工改动，再用 `RETURN` 归还。Runtime 将干净的 Git 工作树与原授权提交对比，在回执中列出直接受影响的任务和影响摘要，同时使下游依赖的证据失效。恢复前先检查暂停中的实例。原许可只覆盖原提交。保留新提交需要在新实例中审阅。如需恢复原实例，先恢复原审阅版本。失败尝试保留原有重试限制。对受影响的成功任务，Runtime 再次核对原结算记录、独立审阅、输入摘要与工作区清单。全部通过后才可复用，否则实例保持暂停。
+
 ### 排查受保护记录
 
 绑定缺失时，由服务管理员检查私有状态目录（0700）。记录名为 `<category>-<hash>.json`，须为服务用户独占的普通文件（0600、单一链接、最大 128 KiB）。将规范 JSON 数组 `[workspaceId,projectId,key]` 按 UTF-8 编码，取 SHA-256 的小写十六进制值作为 hash。按类别选择 key。用实例 ID 查 `run-permit`，操作 ID 查 `host-session` 和 `task-proof`，新尝试 ID 查 `model-decision`，授权 ID 查 `retry-decision`。依据原授权或独立证据核对记录。禁止根据任务自报补造缺失的批准或证明。

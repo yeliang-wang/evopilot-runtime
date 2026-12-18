@@ -19,7 +19,7 @@ import { cancelUnclaimed, readOperation, prepareOperation, operationObject, clai
   type ExternalFact, type Operation } from './journal.js';
 import { bounded, hostContext, lifecycle, loadRun, permit, privateRecord,
   ORCHESTRATION_WRITES, type Run, type Permit } from './operations.js';
-import { agentIdentity, assertReusable, initialControl, intervene, outstanding, type HostUse, type Intervention } from './recovery.js';
+import { agentIdentity, assertReusable, initialControl, intervene, outstanding, type ChangeReadback, type HostUse, type Intervention } from './recovery.js';
 import { freshProgress, schedulingDecision, taskInput, verifySubmission, overlaps, unresolved, type ScheduledTask } from './scheduler.js';
 import { initialCandidateDigest, verifyIntegratedCandidate, inspectRepository, createTaskWorkspace, inspectTaskWorkspace, prepareWorkspaceMerge, type TaskWorkspace, type WorkspaceManifest } from './workspace.js';
 import { activateWorkflow, pinWorkflow, readWorkflowRevision, resolveWorkflowBase, saveWorkflowDraft, validateWorkflow,
@@ -181,6 +181,50 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       return {workspace:tree(r.projectId,id),manifest};
     });
   }
+  // A handback never creates a new attempt. Reuse an invalidated success
+  // only on the original checkout, after rechecking its complete input chain.
+  function restoreVerified(actor:Principal,r:Run,w:WorkflowRevision,task:ScheduledTask,now:number){
+    const p=r.projectId;
+    const history=ledger(p)??reject('NO_BUDGET','Original task ledger required',409);
+    const last=budgetStatus(history,r.instanceId,task.pin.id,now);
+    if(last.state!=='SUCCEEDED'||!last.lastAttemptId)
+      reject('RECONCILE_REQUIRED','Review original task settlement before resuming',409);
+    const attempt=slug(last.lastAttemptId);
+    const previous=store.object(p,'orchestration-handback',attempt) as ScheduledTask|null;
+    if(!previous||previous.progress.phase!=='VERIFIED'||previous.progress.attemptId!==attempt||
+       previous.progress.generation!==task.progress.generation||valueDigest(previous.pin)!==valueDigest(task.pin))
+      return reject('RECONCILE_REQUIRED','Original verified attempt required',409);
+    const id=slug(record(store.object(p,'orchestration-link',attempt)).operationId);
+    const op=readOperation(store,p,id),proof=record(store.object(p,'orchestration-proof',id));
+    const reviewer=currentPrincipal(store.root,ws,slug(proof.verifierId));
+    if(!reviewer||reviewer.revision!==proof.verifierRevision||reviewer.id===actor.id||
+       proof.decision!=='ACCEPT'||bounded(proof.expiresAt)<=now||proof.intentDigest!==op.intentDigest||
+       proof.evidenceDigest!==previous.progress.evidenceDigest||op.state!=='SUBMITTED'||
+       op.intent.instanceId!==r.instanceId||op.intent.taskId!==task.pin.id||op.intent.attemptId!==attempt||
+       op.resultDigest!==previous.progress.resultDigest)
+      return reject('REVIEW_REQUIRED','Independent task review is no longer current',409);
+    authorize(reviewer,p,'decision.record',now);
+    const workspace=tree(p,id),manifest=inspectTaskWorkspace(workspace);
+    const parents=dependencies(r,task);
+    if(parents.length!==manifest.parentManifestDigests.length||parents.some(parent=>
+        !manifest.parentManifestDigests.includes(parent.manifest.manifestDigest)||
+        valueDigest(inspectTaskWorkspace(parent.workspace))!==valueDigest(parent.manifest)))
+      reject('CANDIDATE_DRIFT','Revalidate changed upstream task output',409);
+    if(manifest.manifestDigest!==proof.manifestDigest||
+       valueDigest(manifest)!==valueDigest(store.object(p,'orchestration-manifest',attempt)))
+      reject('CANDIDATE_DRIFT','Revalidate changed task output',409);
+    const role=w.effective.roles.find(role=>role.id===task.pin.roleId)!;
+    const grant=permit(store,actor,lifecycle(store,p,r.instanceId),w,now);
+    const a=grant.tasks.find(a=>a.taskId===task.pin.id)!;
+    const binding=role.route==='host-subagent'?null:
+      broker.resolve(actor,p,role,{dataClasses:a.dataClasses,reservedCostMicros:a.costMicros},now);
+    const input=taskInput(task,r.tasks,valueDigest({pins:r.pinsDigest,workflow:r.workflowDigest,
+      authority:r.authorityDigest,code:r.control.codeDigest,candidate:manifest.inputCandidateDigest,assets:r.assetDigest,binding}));
+    if(valueDigest(grant)!==r.authorityDigest||valueDigest(grant.baseCommit)!==r.control.codeDigest||
+       input!==op.intent.inputDigest||input!==previous.progress.inputDigest)
+      reject('REVIEW_REQUIRED','Original task inputs changed',409);
+    task.progress=previous.progress;
+  }
   function checkDelivery(actor:Principal,p:string,instanceId:string){
     if(!store.object(p,runs,instanceId))return;
     const r=loadRun(store,p,instanceId);
@@ -209,6 +253,8 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     const host=role.route==='host-subagent';
     // Preparation persists an offer only. It never assumes that a host is online.
     const originalAttempt=task.progress.attemptId;
+    if(!retryId&&task.progress.phase==='PENDING'&&task.progress.generation!==0)
+      reject('RECONCILE_REQUIRED','Revalidate the previous attempt before preparing work',409);
     if(retryId)task.progress=freshProgress(task.progress.generation);
     const decision=schedulingDecision(task,r.tasks,{hostConnected:true,hostDelegation:true,
       openCodeAvailable:true,usableProfiles:[role.profileId]});
@@ -456,16 +502,33 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       }
       exact(input,['instanceId','action','reasonDigest']);
       const action=string(input.action) as Intervention;
-      let readback={codeDigest:r.control.codeDigest,affectedTaskIds:[] as string[]};
+      let readback:ChangeReadback={codeDigest:r.control.codeDigest,affectedTaskIds:[]};
       if(action==='RETURN'||action==='RESUME'||action==='TAKE_OVER'){
         checkOwner(r,actor);
         const {grant}=await qualify(actor,p,r.instanceId,w,r);
-        readback=inspectRepository(grant.repository,grant.baseCommit,r.tasks);
+        readback=inspectRepository(grant.repository,grant.baseCommit,r.tasks.map(({pin})=>({
+          pin,paths:w.effective.roles.find(role=>role.id===pin.roleId)!.paths
+        })));
+        // Handback records impact; it cannot silently authorize a different base.
+        if(action==='RESUME'&&readback.codeDigest!==valueDigest(grant.baseCommit))
+          reject('CODE_CHANGED','Restore the pinned commit or review a new instance for the changed base',409);
       }
-      return save(()=>{
+      let transitioned=false;
+      const result=save(()=>{
         const change=intervene(p,r.control,r.tasks,actor,action,requireDigest(input.reasonDigest),readback,Date.now());
-        r.tasks=change.tasks;r.control=change.control;
         const objects:StoredObject[]=[];
+        const before=r.tasks;
+        r.tasks=change.tasks;r.control=change.control;
+        for(const [index,task] of r.tasks.entries()){
+          const prior=before[index];
+          if(task.progress.phase!=='PENDING'||task.progress.generation===0)continue;
+          if(prior.progress.phase==='VERIFIED')
+            objects.push(obj('orchestration-handback',prior.progress.attemptId!,prior));
+          else if(prior.progress.phase!=='PENDING')
+            task.progress=prior.progress; // Preserve failed/rejected retry and cancellation fences.
+          if(action==='RESUME'&&task.progress.phase==='PENDING')restoreVerified(actor,r,w,task,Date.now());
+        }
+        transitioned=true;
         if(action==='CANCEL'){
           const old=ledger(p);let next=old;
           for(const task of r.tasks){
@@ -479,9 +542,19 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
           }
           if(next&&next!==old)objects.push(...budgetObjects(next,old));
         }
-        return mutation('orchestration-controlled',{instanceId:r.instanceId,action,control:r.control,outstanding:outstanding(r.tasks)},
+        return mutation('orchestration-controlled',{instanceId:r.instanceId,action,control:r.control,outstanding:outstanding(r.tasks),
+          ...(readback.impactDigest?{impactDigest:readback.impactDigest,affectedTaskIds:readback.affectedTaskIds}:{})},
           [...objects,runObject(r),obj('orchestration-control',valueDigest(r.control),r.control)]);
       });
+      // Only a committed, requalified resume may clear a failed preparation.
+      // Retain worker issues, original request IDs, offers and all claimed work.
+      if(transitioned&&action==='RESUME'){
+        for(const t of r.tasks){
+          if(t.progress.phase==='PENDING'&&!t.progress.attemptId)
+            issues.delete(valueDigest([p,r.instanceId,t.pin.id,t.progress.generation]));
+        }
+      }
+      return result;
     }
     const id=slug(input.operationId),operation=readOperation(store,p,id),r=loadRun(store,p,operation.intent.instanceId);
     if(op==='orchestration.task.reconcile'){
@@ -627,7 +700,9 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
         await write(actor,p,'orchestration.task.prepare',{instanceId,taskId:t.pin.id},'schedule-'+key.slice(7),
           store.revision(p),()=>current(p,r));
       }catch(e){
-        if(!(e instanceof ServiceError&&['REVISION_CONFLICT','WRITE_CONFLICT','CONCURRENCY_LIMIT'].includes(e.code)))
+        // A delayed admission error must not block a later validated resume.
+        if(!(e instanceof ServiceError&&['REVISION_CONFLICT','WRITE_CONFLICT','CONCURRENCY_LIMIT'].includes(e.code))&&
+           loadRun(store,p,instanceId).control.sequence===r.control.sequence)
           issues.set(key,e instanceof ServiceError?e.code:'PREPARATION_UNKNOWN');
       }
     }

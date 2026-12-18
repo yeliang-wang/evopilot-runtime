@@ -46,6 +46,12 @@ After a failure or rejection, inspect the original operation, independent termin
 
 Only after retry exhaustion can an independent decision maker review `instanceId`, `taskId`, `authorizationId` and `delta` with `orchestration.budget.preview`. After a valid decision is registered in a protected `retry-decision`, call `orchestration.budget.extend` with the same input. Additional retries remain subject to Base limits, repeated failure controls and external call authorization.
 
+### Resume after intervention
+
+If automatic preparation failed before dispatch, repair the original binding, pause the run and request `RESUME`. A successful recheck lets pending tasks without an attempt try preparation again. Existing offers retain their operation IDs. Reconcile claimed or uncertain work before attempting a retry.
+
+After `TAKE_OVER`, commit manual edits before `RETURN`. Runtime compares the clean Git tree with the pinned commit. The receipt lists directly affected tasks and an impact digest. The service also invalidates downstream evidence. Inspect the paused run before resuming. The original permit only covers the pinned commit. To keep a different commit, review it in a new instance. To resume the original run, restore the reviewed checkout first. Failed attempts retain their original retry restrictions. Affected successes can be reused only after Runtime checks the original settlement, independent review, input digests and workspace manifest again. If verification fails, the run stays paused.
+
 ### Locate a protected record
 
 When a binding is missing, the service operator can check the private state directory (0700). Use an owner-only regular file (0600, one link, at most 128 KiB) named `<category>-<hash>.json`. The hash is lowercase SHA-256 hex over the UTF-8 canonical JSON array `[workspaceId,projectId,key]`. Use the instance ID for `run-permit`, operation ID for `host-session` and `task-proof`, new attempt ID for `model-decision`, and authorization ID for `retry-decision`. Verify the record against the original grant or independent proof. Never manufacture a missing approval or proof from the task report.

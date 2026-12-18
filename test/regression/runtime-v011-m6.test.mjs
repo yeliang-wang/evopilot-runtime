@@ -103,6 +103,10 @@ test('takeover requires quiescence, authenticated return and selective evidence 
   const held=go(paused,'TAKE_OVER').control;
   assert.throws(()=>go(held,'RETURN',{...actor,id:'imposter'}),{code:'WRONG_OWNER'});
   assert.throws(()=>go(held,'RETURN',{...actor,expiresAt:'2001-01-01'}),{code:'FORBIDDEN'});
+  const outside={codeDigest:hash('new'),affectedTaskIds:[]};
+  assert.throws(()=>go(held,'RETURN',actor,outside),{code:'IMPACT_UNKNOWN'});
+  const unchanged=go(held,'RETURN',actor,{...outside,impactDigest:hash('diff outside roles')});
+  assert.deepEqual(unchanged.tasks.map(t=>t.progress.phase),['VERIFIED','VERIFIED','VERIFIED']);
   const restored=go(held,'RETURN',actor,{codeDigest:hash('new'),affectedTaskIds:['a']});
   assert.equal(restored.control.state,'PAUSED');
   assert.deepEqual(restored.tasks.map(t=>t.progress.phase),['PENDING','PENDING','VERIFIED']);

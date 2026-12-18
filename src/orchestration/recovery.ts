@@ -20,7 +20,7 @@ export function outstanding(tasks:readonly ScheduledTask[]){
 export type Intervention='PAUSE'|'RESUME'|'TAKE_OVER'|'RETURN'|'CANCEL';
 export interface ChangeReadback {
   // Server-observed, not supplied by an agent, owner or dashboard.
-  codeDigest:string; affectedTaskIds:string[];
+  codeDigest:string; affectedTaskIds:string[]; impactDigest?:string;
 }
 export function intervene(projectId:string,control:Control,tasks:ScheduledTask[],actor:Principal,
                           action:Intervention,reasonDigest:string,readback:ChangeReadback,now:number){
@@ -47,8 +47,9 @@ export function intervene(projectId:string,control:Control,tasks:ScheduledTask[]
     if(old==='TAKEN_OVER'&&control.owner!==actor.id)
       reject('WRONG_OWNER','Only the authenticated takeover owner may return control',403);
     if(control.codeDigest!==readback.codeDigest){
-      if(!readback.affectedTaskIds.length)reject('IMPACT_UNKNOWN','A changed tree requires impact analysis',409);
-      updated=invalidate(tasks,readback.affectedTaskIds);
+      if(readback.affectedTaskIds.length)updated=invalidate(tasks,readback.affectedTaskIds);
+      else if(readback.impactDigest===undefined)reject('IMPACT_UNKNOWN','A changed tree requires impact analysis',409);
+      else requireDigest(readback.impactDigest);
       next.codeDigest=readback.codeDigest;
     }
     next.state=action==='RETURN'?'PAUSED':'ACTIVE'; next.owner=null;

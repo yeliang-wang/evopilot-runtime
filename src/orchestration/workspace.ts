@@ -459,13 +459,23 @@ export function cleanupTaskWorkspace(workspace:TaskWorkspace,acceptedManifestDig
 
 // A hand-back uses the real tree and index. Uncommitted edits are never
 // silently omitted from the next detached worktree.
-export function inspectRepository(repository:string,baseCommit:string,tasks:readonly {pin:{id:string}}[]){
+export function inspectRepository(repository:string,baseCommit:string,tasks:readonly {pin:{id:string};paths:readonly string[]}[]){
   return guarded(()=>{
     directoryId(repository);
     if(!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(baseCommit))unsafe();
     const head=git(repository,['rev-parse','--verify','HEAD^{commit}']).toString().trim();
     if(git(repository,['status','--porcelain=v1','--untracked-files=all','--ignore-submodules=none','-z']).length)
       reject('UNPINNED_EDITS','Commit and review manual changes before handing back',409);
-    return {codeDigest:valueDigest(head),affectedTaskIds:head===baseCommit?[]:tasks.map(t=>t.pin.id)};
+    // Both sides of a rename are inputs. Read raw, NUL-delimited names so
+    // unusual filenames cannot hide a change or select a different task.
+    const diff=git(repository,['diff-tree','-r','--no-commit-id','--no-ext-diff','--no-textconv',
+      '--no-renames','--name-only','-z',baseCommit,head,'--']);
+    if(!Buffer.from(diff.toString()).equals(diff)||(diff.length&&diff.at(-1)!==0))unsafe();
+    const paths=diff.toString().split('\0').slice(0,-1).map(relativePath);
+    const affectedTaskIds=tasks.filter(task=>task.paths.some(scope=>
+      paths.some(path=>overlaps(path,relativePath(scope))))).map(t=>t.pin.id);
+    pinned({repository,baseCommit:head});
+    return {codeDigest:valueDigest(head),affectedTaskIds,
+      impactDigest:valueDigest({baseCommit,head,paths,affectedTaskIds})};
   });
 }

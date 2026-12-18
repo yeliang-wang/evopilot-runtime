@@ -5,7 +5,7 @@ import {chmodSync,existsSync,linkSync,lstatSync,mkdirSync,mkdtempSync,readFileSy
   realpathSync,rmSync,symlinkSync,truncateSync,unlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {verifyIntegratedCandidate,createTaskWorkspace,initialCandidateDigest,inspectTaskWorkspace,prepareWorkspaceMerge,cleanupTaskWorkspace}
+import {inspectRepository,verifyIntegratedCandidate,createTaskWorkspace,initialCandidateDigest,inspectTaskWorkspace,prepareWorkspaceMerge,cleanupTaskWorkspace}
   from '../../dist/orchestration/workspace.js';
 
 const git=(cwd,...args)=>execFileSync('/usr/bin/git',args,{
@@ -310,4 +310,21 @@ test('integrated candidate rejects unsupported gitlinks and oversized physical f
   git(repository,'update-index','--add','--cacheinfo','160000,'+input.baseCommit+',submodule');
   commit();
   assert.throws(()=>verifyIntegratedCandidate(repository,digest),{code:'UNSAFE_WORKSPACE'});
+});
+
+test('REC-06 Git handback uses scoped inputs, both sides of renames and no uncommitted changes',t=>{
+  const {repository,input,commit}=fixture(t);
+  const tasks=[{id:'design',paths:['SRC/a']},{id:'build',paths:['src/c']},
+    {id:'b',paths:['src/b']},{id:'all',paths:['src']}].map(({id,paths})=>({pin:{id},paths}));
+  const inspect=()=>inspectRepository(repository,input.baseCommit,tasks);
+  assert.deepEqual(inspect().affectedTaskIds,[]);
+  git(repository,'mv','src/a','src/c');
+  assert.throws(inspect,{code:'UNPINNED_EDITS'});
+  commit();
+  const impact=inspect();
+  assert.deepEqual(impact.affectedTaskIds,['design','build','all']);
+  assert.match(impact.impactDigest,/^sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(inspect(),impact);
+  assert.deepEqual(inspectRepository(repository,input.baseCommit,[tasks[2]]).affectedTaskIds,[]);
+  assert.throws(()=>inspectRepository(repository,'1'.repeat(40),tasks));
 });
