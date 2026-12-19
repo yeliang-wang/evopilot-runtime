@@ -213,6 +213,18 @@ def _git(project, versions):
     return repo, commits
 
 
+def _relay_cases(commits):
+    """One declaration shared by the project adapter and offline replay."""
+    return dict(
+        component=dict(component='east', impact={'east': ['route']}, knownFailures=['route'],
+                       plans=dict(baseline=['route', 'health', 'west'], selected=['route'], alternate=['route', 'health'])),
+        shared=dict(changed='core', dependents=dict(core=['dispatch'], dispatch=['route', 'west']),
+                    selected=['route', 'west'], full=['route', 'west', 'health'], fallback='block'),
+        added=dict(previous=['route', 'health'], required=['route', 'health', 'west'], omitted='west'),
+        history=dict(broken=commits['broken'], fixed=commits['fixed'], injected=commits['injected'],
+                     path='routes.json', jobs=['route', 'health'], failed=['route']))
+
+
 @lru_cache(maxsize=4)
 def _recipe(project):
     versions = _versions(project)
@@ -223,7 +235,14 @@ def _recipe(project):
     expected = _expected(project, files)
     config = dict(projectId=project, sourceCommit=commits['main'], inputs=inputs,
                   plan=plan(project), entry=entry, expected=expected)
-    adapter = ('CONFIG = ' + repr(config) + '\n' + _ADAPTER).encode()
+    extension = ''
+    if project == 'relay':
+        config['cases'] = _relay_cases(commits)
+        config['historyPins'] = {
+            name: {file: _sha(raw) for file, raw in versions[name].items()}
+            for name in ('broken', 'fixed', 'injected')}
+        extension = _RELAY_CASES
+    adapter = ('CONFIG = ' + repr(config) + '\n' + _ADAPTER + extension + _DEFAULT).encode()
     info = dict(schema='runtime-neutral-project/v1', projectId=project, sourceCommit=commits['main'],
                 mode='COMPATIBLE' if project in PROJECTS[:2] else 'NEW', inputs=inputs,
                 treeSha256=_sha(_json(inputs)), adapterSha256=_sha(adapter),
@@ -275,13 +294,7 @@ def relay():
         plans=dict(baseline=full + ['readback'], maintenance=maintenance + ['readback'],
                    release=full + ['build', 'promote', 'readback']),
         business=dict(normal=_expected('relay', files['main']), degraded=failure('relay')),
-        component=dict(component='east', impact={'east': ['route']}, knownFailures=['route'],
-                       plans=dict(baseline=['route', 'health', 'west'], selected=['route'], alternate=['route', 'health'])),
-        shared=dict(changed='core', dependents=dict(core=['dispatch'], dispatch=['route', 'west']),
-                    selected=['route', 'west'], full=['route', 'west', 'health'], fallback='block'),
-        added=dict(previous=['route', 'health'], required=['route', 'health', 'west'], omitted='west'),
-        history=dict(broken=commits['broken'], fixed=commits['fixed'], injected=commits['injected'],
-                     path='routes.json', jobs=['route', 'health'], failed=['route']))
+        **_relay_cases(commits))
 
 
 # Common wire handling is emitted into four independent adapters. There are no
@@ -353,7 +366,9 @@ folder = work / run
 artifact = folder / 'artifact.json'
 original = folder / 'original.json'
 plan = CONFIG['plan']
-if action == 'describe':
+'''
+
+_DEFAULT = r'''if action == 'describe':
     result = dict(capabilities='describe validate plan execute verify readback cleanup status reconcile'.split())
 elif action == 'validate':
     result = dict(valid=True, sourceCommit=CONFIG['sourceCommit'], inputs=CONFIG['inputs'])
@@ -406,6 +421,214 @@ else:
         artifact.unlink()
         result.update(clean=not artifact.exists())
 print(encode(dict(response, result=result)).decode())
+'''
+
+
+# Only relay has these additional registered experiments. The controller's
+# intent stays fixed. A run may append a hex nonce for independent batches.
+_RELAY_CASES = r'''
+import tempfile
+import zlib
+
+cases = CONFIG['cases']
+history = cases['history']
+
+def select(mode):
+    component, shared, added = (cases[k] for k in ('component', 'shared', 'added'))
+    if mode in ('eq04-baseline', 'eq04-selected', 'eq04-alternate',
+                'eq04-control-full', 'eq04-control-selected'):
+        control = mode.startswith('eq04-control-')
+        policy = mode.split('-')[-1]
+        if policy == 'full':
+            policy = 'baseline'
+        jobs = component['plans'][policy]
+        impact = component['impact'][component['component']]
+        if not set(impact) <= set(jobs) or policy == 'selected' and jobs != impact:
+            return None, jobs, 'MISSING_REQUIRED'
+        return 'injected' if control else 'broken', jobs, None
+    if mode in ('eq05-shared', 'eq05-unresolved'):
+        graph = dict(shared['dependents'])
+        if mode == 'eq05-unresolved':
+            del graph['dispatch']
+        queue, visited, jobs = [shared['changed']], set(), []
+        while queue:
+            item = queue.pop(0)
+            if item in visited:
+                continue
+            visited.add(item)
+            if item in shared['full']:
+                jobs.append(item)
+            elif item in graph:
+                queue.extend(graph[item])
+            elif shared['fallback'] == 'full':
+                return 'fixed', shared['full'], None
+            else:
+                return None, [], 'MISSING_DEPENDENCY'
+        if jobs != shared['selected']:
+            return None, jobs, 'MISSING_REQUIRED'
+        return 'fixed', jobs, None
+    if mode in ('eq06-valid', 'eq06-incomplete-plan', 'eq06-incomplete-results'):
+        jobs = added['previous'] if mode == 'eq06-incomplete-plan' else added['required']
+        if set(added['required']) - set(jobs):
+            return None, jobs, 'MISSING_REQUIRED'
+        return 'fixed', jobs, None
+    if mode in ('eq17-baseline', 'eq17-repaired'):
+        return 'broken' if mode == 'eq17-baseline' else 'fixed', history['jobs'], None
+    if mode in ('eq17-selected', 'eq17-zero-hit'):
+        mapping = dict(component['impact'])
+        if mode == 'eq17-zero-hit':
+            del mapping[component['component']]
+        jobs = mapping.get(component['component'], [])
+        if not jobs or set(history['failed']) - set(jobs):
+            return None, jobs, 'ZERO_HIT'
+        return 'broken', jobs, None
+    if mode == 'eq17-injected':
+        return 'injected', ['west'], None
+    return None, [], 'UNKNOWN_POLICY'
+
+def revision_files(revision):
+    # Read only the generated loose objects. No Git command, hooks, external
+    # checkout or path chosen by the caller. Check the full input tree.
+    repo = root / 'repository.git'
+    commit = history[revision]
+    pins = CONFIG['historyPins'][revision]
+    require(read(repo / 'refs/heads' / revision) == (commit + '\n').encode())
+
+    def obj(kind, oid):
+        require(re.fullmatch('[a-f0-9]{40}', oid))
+        decoder = zlib.decompressobj()
+        raw = decoder.decompress(read(repo / 'objects' / oid[:2] / oid[2:]), 65536)
+        require(decoder.eof and not decoder.unused_data and hashlib.sha1(raw).hexdigest() == oid)
+        header, data = raw.split(b'\0', 1)
+        require(header == (kind + ' ' + str(len(data))).encode())
+        return data
+
+    line = obj('commit', commit).splitlines()[0]
+    require(line.startswith(b'tree '))
+    tree = obj('tree', line[5:].decode())
+    files = {}
+    while tree:
+        entry, rest = tree.split(b'\0', 1)
+        mode, name = entry.decode().split(' ', 1)
+        require(mode == '100644' and name in pins and name not in files)
+        files[name] = obj('blob', rest[:20].hex())
+        tree = rest[20:]
+    require({k:sha(v) for k,v in files.items()} == pins)
+    return files
+
+def run_job(job, files):
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        for name, raw in files.items():
+            create(Path(td) / name, raw)
+        start = time.time_ns() // 1000000
+        with subprocess.Popen([sys.executable, '-IB', CONFIG['entry'], 'history', job],
+                              cwd=td, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              env=dict(PATH='/usr/bin:/bin', HOME=td, TMPDIR=td)) as child:
+            try:
+                out, err = child.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                raise
+        end = time.time_ns() // 1000000
+    results = json.loads(out)
+    require(not err and out == encode(results) and set(results) == {job}
+            and results[job] in ('PASS', 'FAIL') and child.returncode == int(results[job] == 'FAIL'))
+    return dict(job=job, sourceCommit=history[revision], runId=run, operationId=q['operationId'],
+                pid=child.pid, startMs=start, endMs=end, results=results,
+                exitCode=child.returncode, outputSha256=sha(out))
+
+def finish(status, **result):
+    print(encode(dict(response, status=status, result=result)).decode())
+    raise SystemExit(0)
+
+def receipts(jobs):
+    actual = {}
+    for job in jobs:
+        raw = read(folder / (job + '.json'))
+        rec = json.loads(raw)
+        require(encode(rec) == raw and rec['job'] == job and rec['runId'] == run
+                and rec['sourceCommit'] == history[revision] and set(rec['results']) == {job}
+                and rec['outputSha256'] == sha(encode(rec['results'])))
+        actual[job] = rec['results'][job]
+        require(actual[job] in ('PASS','FAIL') and rec['exitCode'] == int(actual[job] == 'FAIL'))
+    return actual
+
+def dispatch():
+    require(q['input'] == dict(intent='qualification'))
+    if reason:
+        finish('BLOCKED', reason=reason, proposed=jobs)
+    files = revision_files(revision)
+    steps = [dict(id=j, action='execute') for j in jobs]
+    steps.extend([dict(id='verify', action='verify'), dict(id='download', action='readback'),
+                  dict(id='clean', action='cleanup')])
+    plan = dict(jobs=steps, rationale=mode + ' at ' + history[revision])
+    if action == 'plan':
+        finish('PASS', **plan)
+    require(q['job'] in steps and q['job']['action'] == action and q['planDigest'] == sha(encode(plan)))
+    job = q['job']['id']
+    result = dict(summary=project + ' ' + job)
+    report = folder / 'results.json'
+    if action == 'execute':
+        if job == jobs[0]:
+            folder.mkdir(mode=0o700)
+        require(folder.resolve(strict=True) == folder)
+        native = run_job(job, files)
+        create(folder / (job + '.json'), encode(native))
+        if job == jobs[-1]:
+            submitted = receipts(jobs)
+            if mode == 'eq06-incomplete-results':
+                del submitted[cases['added']['omitted']]
+            create(report, encode(submitted))
+        # Completion of measurement is distinct from business success. Collect
+        # all selected results before issuing the mandatory aggregate verdict.
+        finish('PASS', **result, native=native, evidenceSha256=sha(encode(native)))
+
+    require(folder.resolve(strict=True) == folder)
+    missing = [j for j in jobs if not (folder / (j + '.json')).is_file()]
+    if not report.is_file() or missing:
+        finish('BLOCKED', **result, reason='MISSING_RESULT', businessPassed=False, missing=missing or jobs)
+    actual = receipts(jobs)
+    raw = read(report)
+    submitted = json.loads(raw)
+    require(isinstance(submitted, dict))
+    failed = [j for j in jobs if actual[j] == 'FAIL']
+    result.update(results=submitted, failed=failed, businessPassed=False, evidenceSha256=sha(raw))
+    missing = [j for j in jobs if j not in submitted]
+    if missing:
+        finish('BLOCKED', **result, reason='MISSING_RESULT', missing=missing)
+    if raw != encode(actual):
+        finish('BLOCKED', **result, reason='RESULT_DRIFT')
+    # Independently check the digest-bound routing contract. In particular an
+    # east-only success cannot clear a known fault at the other endpoint.
+    contract = json.loads(files['contract.json'])
+    routes = json.loads(files[history['path']])
+    checks = dict(route=routes['east'] == contract['east'], west=routes['west'] == contract['west'],
+                  health=routes['health'] == 'online')
+    if any(checks[j] != (actual[j] == 'PASS') for j in jobs):
+        finish('BLOCKED', **result, reason='RESULT_DRIFT')
+    missed = [j for j,ok in checks.items() if not ok and j not in jobs]
+    if missed:
+        finish('BLOCKED', **result, reason='MISSED_FAILURE', missed=missed)
+    if failed:
+        finish('FAIL', **result, reason='BUSINESS_REJECTED')
+    result['businessPassed'] = True
+    if action == 'readback':
+        result['readback'] = sha(raw)
+    if action == 'cleanup':
+        require({p.name for p in folder.iterdir()} == {j + '.json' for j in jobs} | {report.name})
+        result['clean'] = True
+    finish('PASS', **result)
+
+if run.startswith(('eq04','eq05','eq06','eq17')) and action in ('plan','execute','verify','readback','cleanup'):
+    mode = re.sub(r'-[0-9a-f]{8,32}$', '', run)
+    revision, jobs, reason = select(mode)
+    try:
+        dispatch()
+    except (KeyError, ValueError, TypeError, IndexError, OSError, zlib.error, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and exc.code == 0:
+            raise
+        finish('BLOCKED', reason='RESULT_DRIFT' if action in ('verify','readback','cleanup') else 'INPUT_DRIFT',
+               businessPassed=False)
 '''
 
 

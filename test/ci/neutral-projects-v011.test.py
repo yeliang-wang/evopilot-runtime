@@ -311,6 +311,145 @@ class Controller(PrivateSandbox):
         self.submit('start', 'changed', 'drift', reason='BINDING_DRIFT')
         self.assertFalse((self.root / 'work/changed').exists())
 
+    def blocked_relay(self, op, run):
+        # A terminal BLOCKED job has its reason in the adapter observation,
+        # not the outer controller summary used for a rejected CLI request.
+        args = [sys.executable, '-IB', CONTROLLER, op, '--home', self.home, '--project', 'relay',
+                '--grant', self.grant, '--run', run]
+        if op != 'evidence':
+            args.extend(['--entry', 'project', '--protection-digest', self.protection,
+                         '--request-id', 'req-' + run])
+        proc = subprocess.run(args, cwd=self.base, env=self.poisoned, capture_output=True, timeout=30)
+        self.assertEqual((proc.returncode, proc.stderr), (1, b''))
+        self.assertNotIn(b'never-forward', proc.stdout)
+        row = json.loads(proc.stdout)
+        self.assertEqual((row['state'], row['runId']), ('BLOCKED', run))
+        self.assertIs(row['releaseAuthorized'], False)
+        self.assertIsNone(row['operationId'])
+        return row
+
+    def relay_measure(self, run, revision, jobs, state, reason=None):
+        if state == 'BLOCKED':
+            result = self.blocked_relay('start', run)
+            events = self.blocked_relay('evidence', run)['events']
+        else:
+            result = self.submit('start', run, 'req-' + run, state=state)
+            events = self.evidence(run, state)['events']
+        commit = self.git(self.root, 'rev-parse', revision).decode().strip()
+        plan = events[0]['plan']['response']['result']
+        expected = [dict(id=job, action='execute') for job in jobs]
+        expected.extend([dict(id='verify', action='verify'), dict(id='download', action='readback'),
+                         dict(id='clean', action='cleanup')])
+        self.assertEqual(plan['jobs'], expected)
+        self.assertIn(commit, plan['rationale'])
+        self.assertEqual(result['planDigest'], sha(canonical(plan)))
+        sent = [e['dispatch'] for e in events if 'dispatch' in e]
+        observed = [e for e in events if 'response' in e]
+        self.assertEqual([e['request'] for e in observed], sent)
+        self.assertEqual([r['job'] for r in sent], expected if state == 'PASS' else expected[:-2])
+        self.assertEqual(len({r['operationId'] for r in sent}), len(sent))
+        folder = self.root / 'work' / run
+        native_pids, actual = set(), {}
+        for job, event in zip(jobs, observed):
+            response = event['response']
+            # A successful measurement can contain a real failing business verdict.
+            self.assertEqual(response['status'], 'PASS')
+            rec = response['result']['native']
+            self.assertEqual((rec['job'], rec['sourceCommit'], rec['runId']), (job, commit, run))
+            self.assertEqual(rec['operationId'], event['request']['operationId'])
+            self.assertEqual((folder / (job + '.json')).read_bytes(), canonical(rec))
+            self.assertEqual(response['result']['evidenceSha256'], sha(canonical(rec)))
+            self.assertTrue(event['startMs'] <= rec['startMs'] < rec['endMs'] <= event['endMs'])
+            self.assertGreater(rec['pid'], 0)
+            self.assertNotEqual(rec['pid'], event['adapterPid'])
+            self.assertNotIn(rec['pid'], native_pids)
+            native_pids.add(rec['pid'])
+            failed = (revision, job) in (('broken', 'route'), ('injected', 'west'))
+            actual[job] = 'FAIL' if failed else 'PASS'
+            self.assertEqual(rec['results'], {job: actual[job]})
+            self.assertEqual(rec['exitCode'], int(failed))
+            self.assertEqual(rec['outputSha256'], sha(canonical(rec['results'])))
+        verify = observed[len(jobs)]['response']
+        self.assertEqual(verify['status'], state)
+        verdict = verify['result']
+        self.assertIs(verdict['businessPassed'], state == 'PASS')
+        self.assertEqual(verdict.get('reason'), reason)
+        self.assertEqual(verdict['failed'], [j for j in jobs if actual[j] == 'FAIL'])
+        submitted = dict(actual)
+        if reason == 'MISSING_RESULT':
+            del submitted['west']
+            self.assertEqual(verdict['missing'], ['west'])
+        if reason == 'MISSED_FAILURE':
+            self.assertEqual(verdict['missed'], ['west'])
+        self.assertEqual(verdict['results'], submitted)
+        self.assertEqual((folder / 'results.json').read_bytes(), canonical(submitted))
+        self.assertEqual(verdict['evidenceSha256'], sha(canonical(submitted)))
+        if state == 'PASS':
+            self.assertEqual(observed[-2]['response']['result']['readback'], verdict['evidenceSha256'])
+            self.assertIs(observed[-1]['response']['result']['clean'], True)
+        else:
+            self.assertEqual(result['completed'], len(jobs))
+
+    def test_relay_component_and_history_measure_all_selected_jobs_before_verdict(self):
+        self.onboard('relay')
+        for run, revision, jobs in (
+                ('eq04-baseline', 'broken', ['route', 'health', 'west']),
+                ('eq04-selected', 'broken', ['route']),
+                ('eq04-alternate', 'broken', ['route', 'health']),
+                ('eq04-control-full', 'injected', ['route', 'health', 'west']),
+                ('eq17-baseline', 'broken', ['route', 'health']),
+                ('eq17-selected', 'broken', ['route']),
+                ('eq17-injected', 'injected', ['west'])):
+            with self.subTest(run=run):
+                self.relay_measure(run, revision, jobs, 'FAIL', 'BUSINESS_REJECTED')
+        self.relay_measure('eq17-repaired-1234abcd', 'fixed', ['route', 'health'], 'PASS')
+        # The selected route is green, but the west fault on that revision remains real.
+        self.relay_measure('eq04-control-selected', 'injected', ['route'], 'BLOCKED', 'MISSED_FAILURE')
+
+    def test_relay_dependency_obligation_and_zero_hit_guards(self):
+        self.onboard('relay')
+        for run in ('eq05-unresolved', 'eq06-incomplete-plan', 'eq17-zero-hit', 'eq04-unregistered'):
+            with self.subTest(run=run):
+                self.submit('start', run, 'req-' + run, reason='PLAN_REJECTED')
+                self.call('status', '--run', run, '--grant', self.grant, reason='RUN_REQUIRED')
+                self.assertFalse(any((self.root / 'work').iterdir()))
+        self.relay_measure('eq05-shared', 'fixed', ['route', 'west'], 'PASS')
+        self.relay_measure('eq06-valid', 'fixed', ['route', 'health', 'west'], 'PASS')
+        self.relay_measure('eq06-incomplete-results', 'fixed', ['route', 'health', 'west'],
+                           'BLOCKED', 'MISSING_RESULT')
+
+    def test_relay_failed_measurement_cannot_be_overwritten_with_success(self):
+        self.onboard('relay')
+        for run, forge_native in [('eq04-selected', False), ('eq04-selected-deadcafe', True)]:
+            with self.subTest(run=run):
+                self.call('start', '--grant', self.grant, '--run', run, '--entry', 'project', '--step',
+                          '--protection-digest', self.protection, '--request-id', 'step-' + run, state='READY')
+                folder = self.root / 'work' / run
+                original = (folder / 'route.json').read_bytes()
+                self.assertEqual(json.loads(original)['results'], {'route': 'FAIL'})
+                success = {'route': 'PASS'}
+                (folder / 'results.json').write_bytes(canonical(success))
+                if forge_native:
+                    # Even internally consistent replacement bytes contradict the pinned routing inputs.
+                    replacement = dict(json.loads(original), results=success, exitCode=0,
+                                       outputSha256=sha(canonical(success)))
+                    (folder / 'route.json').write_bytes(canonical(replacement))
+                self.blocked_relay('resume', run)
+                events = self.blocked_relay('evidence', run)['events']
+                self.assertEqual([e['dispatch']['action'] for e in events if 'dispatch' in e], ['execute', 'verify'])
+                self.assertEqual(events[-1]['response']['result']['reason'], 'RESULT_DRIFT')
+                self.assertIs(events[-1]['response']['result']['businessPassed'], False)
+                self.assertEqual(canonical(events[2]['response']['result']['native']), original)
+
+    def test_relay_replacing_broken_branch_with_fixed_is_rejected_before_dispatch(self):
+        self.onboard('relay')
+        heads = self.root / 'repository.git/refs/heads'
+        self.assertNotEqual((heads / 'broken').read_bytes(), (heads / 'fixed').read_bytes())
+        (heads / 'broken').write_bytes((heads / 'fixed').read_bytes())
+        self.submit('start', 'eq17-baseline', 'substituted', reason='PLAN_REJECTED')
+        self.call('status', '--run', 'eq17-baseline', '--grant', self.grant, reason='RUN_REQUIRED')
+        self.assertFalse(any((self.root / 'work').iterdir()))
+
 
 if __name__ == '__main__':
     unittest.main()
