@@ -1,10 +1,32 @@
-import { checkBilingualDocumentation, validateReadmeSourceVersion } from './check-bilingual-documentation.mjs';
+import { checkBilingualDocumentation, checkLocalLinks, validateReadmeSourceVersion } from './check-bilingual-documentation.mjs';
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The tag is reserved until publication. DEL-02 and DEL-04 verify actual
+// availability independently of this offline source check.
+function validatePreviewLinks(documents, release) {
+  const base = 'https://github.com/yeliang-wang/evopilot-runtime';
+  const releases = base + '/releases';
+  const guides = ['README.md#install-a-release-tarball', 'README_CN.md#安装发行包'];
+  const labels = ['v0.11.0 target after publication', 'v0.11.0 发布后目标'];
+  for (const [en, zh] of [['README.md', 'README_CN.md'],
+    ['docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md']]) {
+    for (const [language, name] of [en, zh].entries()) {
+      const text = documents[name];
+      assert(text?.includes('](' + releases + ')'), 'Missing release list: ' + name);
+      assert(text.includes('](' + base + '/blob/v0.10.0/' + guides[language] + ')'), 'Missing published installation: ' + name);
+      assert(text.includes('[' + labels[language] + '](' + release + ')') && text.split(release).length === 2,
+        'Expected exactly one post-publication tag target: ' + name);
+      for (const [, url] of text.matchAll(/\]\((https?:\/\/[^)]+\/releases[^)]*)\)/g)) {
+        assert(url === releases || url === release, 'Unexpected download or release link: ' + name);
+      }
+    }
+  }
+}
 
 // This is source-maintenance tooling, not an acceptance or publication decision.
 // Historical changelog sections, frozen specifications and fixtures are excluded.
@@ -24,7 +46,8 @@ export function validateDocumentation({ version, owner, documents }) {
   assert(!/\bcandidate\b|\bunreleased\b/i.test(current.split('\n')[0]), 'Current changelog must not claim an unreleased candidate');
   const repository = 'evopilot' + (owner === 'stack' ? '' : '-' + owner);
   const release = 'https://github.com/yeliang-wang/' + repository + '/releases/tag/v' + version;
-  assert(readme.includes(release), 'README must link the owning current release');
+  if (owner === 'runtime' && version === '0.11.0') validatePreviewLinks(documents, release);
+  else assert(readme.includes(release), 'README must link the owning current release');
   assert(current.includes(release), 'Current changelog must link the owning release');
 
   const packages = [...readme.matchAll(/evopilot-(?:next-(?:runtime|harness|ontology)-)?(\d+\.\d+\.\d+)(?:-preview)?\.(?:tgz|tar\.gz)/g)];
@@ -64,7 +87,14 @@ export async function checkDocumentation(root = fileURLToPath(new URL('../', imp
   const owner = pkg.name.replace('@evopilot-next/', '');
   const names = ['README.md', 'CHANGELOG.md', ...(await readdir(resolve(root, 'docs')))
     .filter(name => name.endsWith('.md') && !name.startsWith('legacy-')).map(name => 'docs/' + name)];
+  const preview = owner === 'runtime' && pkg.version === '0.11.0';
+  if (preview) names.push('README_CN.md', 'docs/zh-CN/runtime-v011-preview.md');
   const documents = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(resolve(root, name), 'utf8')])));
+  if (preview) {
+    for (const name of ['docs/runtime-v011-preview.md', 'docs/runtime-v011-migration.md', 'docs/architecture/runtime-release-sandbox.md']) {
+      checkLocalLinks(root, name, documents[name] ?? await readFile(resolve(root, name), 'utf8'));
+    }
+  }
   return validateDocumentation({ version: pkg.version, owner, documents });
 }
 

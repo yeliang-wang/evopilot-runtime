@@ -39,5 +39,44 @@
   "authority": "local-owner",
   "modelCalls": false,
   "network": false,
-  "automaticFallback": false
+  "automaticFallback": false,
+  "integrationPolicy": {
+    "matrix": "overlap-deny-then-fail-same-ledger",
+    "request": "project-principal-id-input",
+    "monitor": "registered-read-only",
+    "executor": "explicit-orchestration-or-codex-handoff",
+    "links": "available-before-exact-after",
+    "maintenance": "project-plan-and-reproducible-manifest"
+  },
+  "clientRequest": {
+    "option": "--request-id",
+    "actions": [
+      "start",
+      "resume",
+      "reconcile"
+    ],
+    "scope": [
+      "project",
+      "local-owner",
+      "request-id"
+    ],
+    "conflict": "REQUEST_CONFLICT",
+    "legacy": "no-backfill",
+    "unknown": "reconcile-only"
+  },
+  "monitor": {
+    "states": [
+      "waiting",
+      "running",
+      "failed",
+      "recovering",
+      "completed"
+    ],
+    "readOnly": true,
+    "counts": [
+      "executed",
+      "reused"
+    ],
+    "requiresExpiry": true
+  }
 }

@@ -1,5 +1,5 @@
 import type {Session,MonitorPage,Pending,CompletedAuthorityResponse} from './types';
-import {isFeedbackMonitorPage} from './model';
+import {isFeedbackMonitorPage,isProjectPipeline} from './model';
 export class ApiError extends Error {constructor(readonly code:string,message:string,readonly status=0){super(message);}}
 export async function json<T>(path:string,options:RequestInit={}):Promise<T>{
  let response:Response;try{response=await fetch(path,{...options,credentials:'same-origin',redirect:'error',signal:options.signal??AbortSignal.timeout(20000)});}catch{throw new ApiError('TRANSPORT_UNKNOWN','连接中断。请核对原请求，不要重复提交。');}
@@ -56,8 +56,12 @@ export async function source(s:Session,revisionId:string):Promise<string>{let of
 type LifecycleMonitorPage = MonitorPage & {feedbackMonitor?: true};
 const monitorQuery = (after?: string, revision?: number) =>
  after ? '?' + new URLSearchParams({after,revision:String(revision)}).toString() : '';
-export const monitor = (after?: string, revision?: number) =>
- json<LifecycleMonitorPage>('/api/v1/dashboard/monitor' + monitorQuery(after,revision));
+export async function monitor(after?:string,revision?:number){
+ const page=await json<LifecycleMonitorPage>('/api/v1/dashboard/monitor' + monitorQuery(after,revision));
+ if(page.projectPipeline!==undefined&&!isProjectPipeline(page.projectPipeline))
+  throw new ApiError('INVALID_RESPONSE','无法核对项目流水线状态。');
+ return page;
+}
 export async function feedbackMonitor(after?: string, revision?: number) {
  const result = await json<unknown>('/api/v1/dashboard/feedback-monitor' + monitorQuery(after,revision));
  if (!isFeedbackMonitorPage(result)) throw new ApiError('INVALID_RESPONSE','反馈监控快照无效。');

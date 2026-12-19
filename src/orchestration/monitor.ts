@@ -1,7 +1,9 @@
+import {createHash} from 'node:crypto';
+import {DatabaseSync} from 'node:sqlite';
 import { containsInlineSecret } from '../lifecycle/compiler.js';
 import { valueDigest } from '../lifecycle/base.js';
-import { record, reject, slug } from '../server/errors.js';
-import { authorize, type Principal } from '../server/security.js';
+import { canonical, exact, record, reject, slug } from '../server/errors.js';
+import { authorize, projectMonitorRegistration, type Principal } from '../server/security.js';
 import type { RuntimeStore } from '../server/store.js';
 import { readBudgetLedger, type BudgetLedger, type BudgetReservation } from './budget.js';
 import { readDelegation, type Delegation } from './host-delegation.js';
@@ -23,6 +25,80 @@ function publicModel(v:unknown):string|null {
 function publicId(v:unknown):string|null {
   return typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(v)&&!containsInlineSecret(v)?v:null;
 }
+
+type Registration=NonNullable<ReturnType<typeof projectMonitorRegistration>>;
+function journalObject(bytes:unknown,pin?:unknown){
+  if(!(bytes instanceof Uint8Array)||!bytes.length||
+     (pin!==undefined&&createHash('sha256').update(bytes).digest('hex')!==pin))return corrupt();
+  return record(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
+}
+function projectJobs(registration:Registration){
+  const {projectId,ledgerPath,ledgerId,bindingDigest}=registration;
+  const db=new DatabaseSync(ledgerPath,{readOnly:true,allowExtension:false,timeout:50});
+  try{
+    db.exec('PRAGMA query_only=ON; PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY; BEGIN');
+    const tables=db.prepare(`SELECT name FROM pragma_table_list WHERE schema='main' AND type='table'
+      AND name IN ('registration','runs','monitor','events')`).all();
+    if(tables.length!==4)return corrupt();
+    const row=db.prepare(`SELECT binding FROM registration WHERE id=1 AND revoked=0
+      AND typeof(binding)='blob' AND length(binding) BETWEEN 1 AND 1048576`).get();
+    const binding=journalObject(row?.binding,bindingDigest);
+    const unexpired=()=>Number.isSafeInteger(binding.validUntil)&&Number(binding.validUntil)>Date.now()/1000;
+    if(!unexpired()||binding.ledgerId!==ledgerId||record(binding.config).projectId!==projectId)return corrupt();
+    // Check both ID sets in this snapshot, including rows outside the page.
+    // Both joins use covering primary-key indexes and stop at the first orphan.
+    const orphan=db.prepare(`SELECT 1 FROM runs r LEFT JOIN monitor m ON m.id=r.id WHERE m.id IS NULL
+      UNION ALL SELECT 1 FROM monitor m LEFT JOIN runs r ON r.id=m.id WHERE r.id IS NULL LIMIT 1`).get();
+    if(orphan)return corrupt();
+    const jobs=db.prepare(`SELECT CASE WHEN length(m.id)<=64 THEN m.id END AS id,
+      CASE WHEN length(m.data)<=4096 THEN m.data END AS projection,
+      CASE WHEN length(r.data)<=262144 THEN r.data END AS original,
+      (SELECT max(seq) FROM events WHERE run=m.id) AS latest
+      FROM monitor AS m LEFT JOIN runs AS r ON r.id=m.id ORDER BY m.rowid DESC LIMIT 20`);
+    const runs=[];
+    let observedUntil=Infinity;
+    for(const item of jobs.iterate()){
+      const view=journalObject(item.projection);
+      exact(view,['schema','projectId','runId','ledgerId','bindingDigest','runDigest','state','executed','reused','sequence']);
+      const {runId,state,executed,reused,sequence}=view;
+      if(view.schema!=='runtime-project-monitor/v1'||view.projectId!==projectId||view.ledgerId!==ledgerId||
+         view.bindingDigest!==bindingDigest||typeof runId!=='string'||runId!==item.id||
+         !/^[a-z][a-z0-9-]{0,63}$/.test(runId)||containsInlineSecret(runId)||
+         typeof state!=='string'||!['waiting','running','failed','recovering','completed'].includes(state)||
+         ![executed,reused,sequence].every(value=>Number.isSafeInteger(value)&&Number(value)>=0)||
+         Number(sequence)<1||sequence!==item.latest)return corrupt();
+      const original=journalObject(item.original,view.runDigest);
+      const progress={state,executed:Number(executed),reused:Number(reused),sequence:Number(sequence)};
+      if(original.projectId!==projectId||original.runId!==runId||original.bindingDigest!==bindingDigest||
+         canonical(original.monitor)!==canonical(progress))return corrupt();
+      if(state==='running'||state==='recovering'){
+        const until=original.observedUntil;
+        if(typeof until!=='number'||!Number.isSafeInteger(until)||until>Date.now()/1000+190)return corrupt();
+        observedUntil=Math.min(observedUntil,until);
+      }else if(Object.hasOwn(original,'observedUntil'))return corrupt();
+      runs.push({runId,...progress});
+    }
+    if(!unexpired()||observedUntil<=Date.now()/1000)return corrupt();
+    db.exec('COMMIT');
+    return runs;
+  }finally{db.close();}
+}
+
+/** No lifecycle instance is required. Never relay private paths, raw receipts,
+ * SQLite errors or a partial set of results during rotation or disconnection. */
+export function projectPipelineMonitor(store:RuntimeStore,actor:Principal,projectId:string){
+  authorize(actor,projectId,'read');
+  const registration=()=>projectMonitorRegistration(store.root,store.workspaceId,actor,projectId);
+  try{
+    const source=registration();
+    if(!source)return;
+    const runs=projectJobs(source);
+    const verified=registration();
+    if(!verified||canonical(source)!==canonical(verified))return corrupt();
+    return {stale:false,runs};
+  }catch{return {stale:true,runs:[]};}
+}
+
 function observedCall(receipt:WorkerReceipt|null,operation:Operation) {
   const {intent}=operation;
   if(!receipt)return {callCount:0,observedModel:null,requestId:null};

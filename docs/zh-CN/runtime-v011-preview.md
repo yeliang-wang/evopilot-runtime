@@ -2,7 +2,9 @@
 
 [English](../runtime-v011-preview.md) | 简体中文 | [迁移与回退](runtime-v011-migration.md)
 
-**当前为开发源码，尚未发布。** 旧安装请参阅[已发布的 v0.10.0 指南](runtime-v010-preview.md)。演练使用隔离项目、受保护的服务目录和专用仓库。保留日常安装和未完成的历史交接。
+请从[发行列表](https://github.com/yeliang-wang/evopilot-runtime/releases)查看已发布的下载项。旧版请参阅 [v0.10.0 安装说明](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README_CN.md#安装发行包)和[操作指南](runtime-v010-preview.md)。演练使用隔离项目、受保护的服务目录和专用仓库。保留日常安装和未完成的历史交接。
+
+发布前只核对 [v0.11.0 发布后目标](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)的仓库和标签，不将该页面用作下载入口。其余链接逐条验证，包括图片归属，超时会阻断验收。发布后核验精确发布页、六个制品的匿名下载与摘要，以及该标签下的中英文文档。
 
 ## 连接与检查
 

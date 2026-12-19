@@ -1196,11 +1196,12 @@
       "kind": "static",
       "origin": "documentation",
       "setup": "Use candidate README, technical, migration and recovery documents in both languages.",
-      "steps": "Resolve links and compare the version, command and rollback inventories by language.",
+      "steps": "Compare version, command and rollback inventories by language. Record every local link and anonymous GET, including attribution, published installation and the release list. Validate the post-publication target by repository and tag only. Reject timeouts.",
       "expected": "验证中英文 README、技术文档、迁移和恢复指南一致",
       "evidence": [
         "native.json",
-        "audit.json"
+        "audit.json",
+        "links.json"
       ],
       "native": {
         "english": 4,
@@ -1249,12 +1250,13 @@
       "kind": "live",
       "origin": "public-readback",
       "setup": "Use the published object, an empty private installation root and an authorized real Expert.",
-      "steps": "Fetch all assets anonymously, verify bytes, install, invoke the installed Expert and check both documentation trees.",
+      "steps": "Fetch all assets anonymously, verify bytes, install and invoke the installed Expert. Read back the exact release page and eight tagged documents anonymously. Recheck all links, including attribution and the target page, without timeout exemptions.",
       "expected": "发布后匿名下载、摘要核验、全新隔离安装、真实 Expert 操作和文档读回均通过",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "capture.png",
+        "links.json"
       ],
       "native": {
         "release": "@releaseId",

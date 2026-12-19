@@ -290,7 +290,7 @@ def xcode_python_framework(prefix, executable):
     return None
 
 
-def invoke(root, req, timeout=180):
+def invoke(root, req, timeout=180, *, valid_until=None):
     work = directory(root / 'work')
     need(sys.platform == 'darwin' and Path('/usr/bin/sandbox-exec').is_file(), 'ISOLATION_UNAVAILABLE')
     # Project tools that walk a private path with openat need the ancestor directory
@@ -310,6 +310,8 @@ def invoke(root, req, timeout=180):
                LC_ALL='en_US.UTF-8')
     start = time.time_ns() // 1000000
     with tempfile.TemporaryFile() as output:
+        if valid_until is not None:
+            need(time.time() < valid_until, 'EXPIRED')
         with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=output, stderr=subprocess.DEVNULL,
                               env=env, cwd=root, start_new_session=True) as child:
             try:
@@ -323,3 +325,54 @@ def invoke(root, req, timeout=180):
             output.seek(0)
             row = check_response(req, parse(output.read(MAX + 1)))
     return dict(request=req, response=row, adapterPid=child.pid, startMs=start, endMs=time.time_ns() // 1000000)
+
+
+def protection(binding):
+    # Pin both entry points to the *same* registered policy, adapter and inputs.
+    return digest(dict(schema='runtime-project-protection/v1', bindingDigest=digest(binding)))
+
+
+def client_params(args, binding):
+    need(args.entry in ('project', 'ci') and 'validUntil' in binding, 'PROTECTED_REGISTRATION_REQUIRED')
+    identifier(args.request_id)
+    identifier(args.run)
+    need(args.protection_digest == protection(binding), 'PROTECTION_DRIFT')
+    # Transport is deliberately absent. A retry through CI must resolve the same receipt.
+    return digest(dict(action=args.action, runId=args.run, step=getattr(args, 'step', False),
+                       projectId=args.project, protection=args.protection_digest, intent='qualification'))
+
+
+def referenced_jobs(db, state, references):
+    """Count only project-declared references to prior successful jobs in this binding."""
+    need(isinstance(references, list) and len(references) <= 128, 'INVALID_REUSE')
+    seen = set(state.get('reused', []))
+    current = {job['id'] for job in state['plan']['jobs']}
+    for ref in references:
+        need(isinstance(ref, dict) and set(ref) == {'runId','jobId','evidenceSha256'}, 'INVALID_REUSE')
+        run, job = identifier(ref['runId']), identifier(ref['jobId'])
+        need(run != state['runId'] and job not in current and job not in seen, 'INVALID_REUSE')
+        source = db.read(run)
+        need(source and source['state'] == 'PASS' and source['bindingDigest'] == state['bindingDigest']
+             and source['planDigest'] == digest(source['plan']), 'INVALID_REUSE')
+        events = db.events(run)
+        requests = [e['dispatch'] for e in events if 'dispatch' in e and
+                    e['dispatch']['job'] == dict(id=job, action='execute')]
+        need(len(requests) == 1, 'INVALID_REUSE')
+        original, eligible = requests[0], False
+        for event in events:
+            if 'response' not in event or event['response']['status'] != 'PASS':
+                continue
+            response = event['response']
+            if event['request']['action'] == 'reconcile':
+                if response['result'].get('state') != 'COMPLETE':
+                    continue
+                response = response['result']['receipt']
+            if response['operationId'] == original['operationId']:
+                checked = check_response(original, response)
+                eligible = (checked['status'] == 'PASS' and
+                            checked['result']['evidenceSha256'] == ref['evidenceSha256'])
+                break
+        need(eligible, 'INVALID_REUSE')
+        seen.add(job)
+    need(len(seen) <= 128, 'INVALID_REUSE')
+    return sorted(seen)

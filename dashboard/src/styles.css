@@ -21,3 +21,11 @@
 [data-attempt-id]{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
 [data-attempt-id] summary{cursor:pointer;font-size:14px;font-weight:550}
 [data-task-id] td{overflow-wrap:anywhere;max-width:240px}
+.pipeline-panel .table-scroll table{min-width:420px;font-variant-numeric:tabular-nums}
+.pipeline-panel td:first-child{overflow-wrap:anywhere}
+.pipeline-panel :is(th,td):nth-child(n+3){text-align:right}
+.pipeline-panel[data-stale=true] [role=status]{color:#8b5c0e;font-weight:600}
+.pipeline-panel[data-stale=false] [data-state=running] .status{background:#e9f1ff;color:#245c9b}
+.pipeline-panel[data-stale=false] [data-state=completed] .status{background:#e7f6ed;color:#286b42}
+.pipeline-panel[data-stale=false] [data-state=recovering] .status{background:#fff4d7;color:#805815}
+.pipeline-panel[data-stale=false] [data-state=failed] .status{background:#fdebec;color:#a53636}

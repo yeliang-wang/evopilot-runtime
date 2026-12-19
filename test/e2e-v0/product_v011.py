@@ -2,16 +2,20 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
+from http.client import HTTPException
 import importlib.util
 import os
 from pathlib import Path
 import re
 import stat
 import struct
+from urllib.parse import unquote
 import zlib
 
 from common.sandbox import read_json, require, sha256
 from common.store import canonical_sha
+from controller.github import GitHub
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = '0.11.0'
@@ -255,6 +259,108 @@ def _verify_api_call(folder, role, native, audit, receipts):
                 **{k: canonical_sha(dict(id=facts[role + k].casefold())) for k in BINDING_FIELDS})
 
 
+DOC_PAIRS = (
+    ('README.md', 'README_CN.md'),
+    ('docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md'),
+    ('docs/runtime-v011-migration.md', 'docs/zh-CN/runtime-v011-migration.md'),
+    ('docs/architecture/runtime-release-sandbox.md', 'docs/zh-CN/runtime-release-sandbox.md'),
+)
+DOC_REPO = 'yeliang-wang/evopilot-runtime'
+DOC_BASE = 'https://github.com/' + DOC_REPO
+RELEASES = DOC_BASE + '/releases'
+TARGET = RELEASES + '/tag/v' + VERSION
+INSTALL = (DOC_BASE + '/blob/v0.10.0/README.md#install-a-release-tarball',
+           DOC_BASE + '/blob/v0.10.0/README_CN.md#安装发行包')
+TARGET_LABEL = ('v0.11.0 target after publication', 'v0.11.0 发布后目标')
+ATTRIBUTION = {
+    'https://github.com/ythx-101/live-panel-skill/blob/main/examples/loop-poteto/preview-light.webp',
+    'https://github.com/ythx-101/live-panel-skill/blob/main/NOTICE',
+    'https://x.com/poteto/status/2107510472601985336',
+}
+
+
+def documentation_links(c, key):
+    """Rebuild the inventory from the candidate source. Never follow an evidence-supplied URL."""
+    require(c['repository'] == DOC_REPO and c['tag'] == 'v' + VERSION and c['version'] == VERSION
+            and key in ('DEL-02', 'DEL-04'), 'Unexpected documentation subject')
+    docs, probes = {}, set()
+    for pair in DOC_PAIRS:
+        languages = []
+        for language, name in enumerate(pair):
+            path = ROOT / name
+            require(path.resolve() == path and path.is_file(), 'Missing candidate document')
+            text = path.read_text(encoding='utf-8')
+            links = re.findall(r'\]\(([^\s)]+)(?:\s+"[^"]*")?\)', text)
+            require(links and len(links) == text.count(']('), 'Incomplete Markdown link inventory')
+            docs[name] = dict(sha256=sha256(path)[7:], links=links)
+            external = set()
+            for link in links:
+                if link.startswith('https://'):
+                    external.add(link)
+                    continue
+                relative = unquote(link.split('#')[0].split('?')[0])
+                require(not re.match(r'^[a-zA-Z][\w+.-]*:', relative) and not relative.startswith('/'),
+                        'Unexpected link protocol')
+                local = (path.parent / relative).resolve() if relative else path
+                require(local.is_relative_to(ROOT) and local.exists(), 'Missing local link in ' + name)
+            if pair in DOC_PAIRS[:2]:
+                planned = '[' + TARGET_LABEL[language] + '](' + TARGET + ')'
+                require(planned in text and text.count(TARGET) == 1
+                        and {RELEASES, INSTALL[language], TARGET} <= external
+                        and all(url in (RELEASES, TARGET) for url in external if '/releases' in url),
+                        'Missing published entry or ambiguous release target')
+            else:
+                require(TARGET not in text, 'Undeclared release target')
+            if pair == DOC_PAIRS[0]:
+                require(ATTRIBUTION <= external, 'Missing workflow attribution')
+            probes.update(external)
+            languages.append(sorted(url.replace(INSTALL[1], INSTALL[0]).replace('/README_CN.md', '/README.md')
+                                    for url in external))
+        require(languages[0] == languages[1], 'Bilingual external link drift')
+    if key == 'DEL-02':
+        probes.remove(TARGET)
+    identity = dict(schema='runtime-v011-links/v1', caseId=key, repository=DOC_REPO, tag=c['tag'],
+                    version=VERSION, sourceCommit=c['sourceCommit'], artifactSha256=c['artifactSha256'],
+                    releaseId=c['releaseId'] if key == 'DEL-04' else None, authenticated=False, documents=docs)
+    return identity, probes
+
+
+def _read_published_docs(docs):
+    # The candidate source, public tag and exact downloaded package are bound by
+    # separate checks. Reject redirects, including a redirect to a different tag.
+    try:
+        status, _, page = GitHub._fetch('github.com', '/' + DOC_REPO + '/releases/tag/v' + VERSION)
+        require(status == 200 and page, 'Exact public release page unavailable')
+        for name, item in docs.items():
+            status, _, body = GitHub._fetch('raw.githubusercontent.com', '/' + DOC_REPO + '/v' + VERSION + '/' + name)
+            require(status == 200 and hashlib.sha256(body).hexdigest() == item['sha256'],
+                    'Published documentation mismatch: ' + name)
+    except (HTTPException, OSError) as error:
+        raise ValueError('Incomplete public documentation readback') from error
+
+
+def _verify_links(c, folder, native):
+    key = native['caseId']
+    report = read_json(folder / 'links.json')
+    identity, probes = documentation_links(c, key)
+    responses = report.pop('anonymousGET')
+    require(timestamp(report.pop('capturedAt')) <= timestamp(native['capturedAt'])
+            and canonical_sha(report) == canonical_sha(identity)
+            and isinstance(responses, dict) and set(responses) == probes, 'Unbound documentation links')
+    for url, row in responses.items():
+        require(isinstance(row, dict) and set(row) == {'http', 'exit', 'bytes', 'sha256', 'fragmentFound'}
+                and type(row['http']) is int and row['http'] == 200
+                and type(row['exit']) is int and row['exit'] == 0
+                and matches(row['bytes'], ':positive', {}) and matches(row['sha256'], ':sha', {})
+                and row['fragmentFound'] is (True if '#' in url else None), 'Unverified anonymous link')
+    if key == 'DEL-04':
+        docs = identity['documents']
+        for language, field in enumerate(('englishLinks', 'chineseLinks')):
+            require(native['facts'][field] == sum(len(docs[pair[language]]['links']) for pair in DOC_PAIRS),
+                    'Wrong documentation coverage')
+        _read_published_docs(docs)
+
+
 def verify(case, c, folder):
     if case['id'] == 'PIPE-01':
         return PIPE.verify_pipeline(folder, c, case)
@@ -276,6 +382,8 @@ def verify(case, c, folder):
     check_facts(case, c, native['instanceId'], native['facts'], audit['facts'])
     if 'capture.png' in pins:
         check_capture(folder / 'capture.png')
+    if case['id'] in ('DEL-02', 'DEL-04'):
+        _verify_links(c, folder, native)
     receipts = [native['receiptId'], audit['receiptId']]
     roles = PROVIDER_ROLES.get(case['id'], [])
     require(case.get('providers', []) == roles, 'Unexpected model verification profile')

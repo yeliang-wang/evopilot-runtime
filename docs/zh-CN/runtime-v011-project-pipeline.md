@@ -69,3 +69,27 @@ evopilot-pipeline resume --project example --home "$STATE" --grant "$STATE/examp
 [协议](../../governance/release/project-pipeline-v1.json)通过标准输入和输出各传一个 UTF-8 JSON 对象，最大 128 KiB。请求字段为 schema、projectId、sourceCommit、runId、operationId、action、input、job 和 planDigest。响应回传 projectId、runId、operationId 和 action，附响应 schema、status 和 result。`describe` 返回 capabilities，`validate` 返回 valid、sourceCommit 和 inputs 摘要映射。项目对 `qualification` 返回 rationale 和有序 jobs，每项含唯一 id 和 action。选测、复用、业务判定归项目负责。按顺序执行 execute、verify、readback 和 cleanup。晋级和发布仅允许已声明的本地模拟。成功作业须返回 summary 和 evidenceSha256，验证另需 businessPassed，清理另需 clean。
 
 注册固定控制器、适配器和输入摘要。授权文件须保密。重复 start 只读回原运行。用 resume 的同组参数调用 `status` 或 `evidence`。派发结果未知时阻止新作业，用 `reconcile` 按原 operationId 对账。取得 COMPLETE 及匹配回执后才能续做。`revoke --project example --home "$STATE"` 撤销授权。保留私有 SQLite 账本和项目证据。隔离演练不授予发布权限。
+
+## R3 集成修订
+
+四个项目的首项须同时运行。重叠期间同账本竞争必须被拒绝且零派发。释放该锁后，在其余三个项目仍运行时，由原账本上的独立作业产生真实失败，并验证其余项目继续完成。保留身份、时序、重启与跨项目校验，拒绝第五账本、替换时间和用竞争拒绝冒充作业失败。
+
+派发前绑定项目、授权主体、客户端请求编号和不可变输入摘要。并发同请求只等待原回执，冲突参数拒绝，结果未知只对账。旧入口保留原行为，不给历史运行补造请求身份。项目和 CI 校验相同授权和保护摘要。服务只从本地已登记且有效的私有账本按项目读权限投影等待、运行、失败、恢复、完成五态及实跑和复用次数。断流标记过时，浏览器不能上传路径或读写原始账本。
+
+保留仅改 README 的对照，单列项目要求的派生清单与完整 Git 差异。固定工具必须能逐字节重建派生内容，禁止额外文件和授权、归属、规则或保护范围的变化。原生计划与实际执行逐项核对，保留最少维护检查和完整读回，未选择、漏跑、失效复用均拒绝。相对全量必须有明确减量，发布意图仍进入正式流程。保留原失败基线和独立更正副本的证据。
+
+### 受保护请求和本机监控
+
+使用全新的隔离项目根目录和私有控制目录。执行 `register --valid-until` 时传入以秒为单位的 Unix 到期时间，保存返回的 `protectionDigest`。CI 适配器和项目本地适配器均使用登记时的授权文件，在 `start`、`resume` 和 `reconcile` 时提供以下三个参数。
+
+| 参数 | 约束 |
+| --- | --- |
+| `--entry` | `ci` 或 `project` 标记调用入口，两者均须验证授权。 |
+| `--request-id` | 小写字母开头，后接最多 63 个小写字母、数字或短横线。同一操作重试沿用原编号。 |
+| `--protection-digest` | 本次登记返回的保护摘要。源输入、适配器、登记或控制器变化后拒绝派发。 |
+
+账本绑定本机所有者及授权、项目、请求编号、动作、运行、单步模式和受保护输入。竞争方只读等待原回执，最长 30 秒。遇到 `BUSY` 使用原请求重试。遇到 `UNKNOWN` 先用 `status` 核对状态，再用新请求编号对账原待定操作，禁止重发作业。后续进度变化时，重复请求仍返回首次结果。有期限登记必须携带上述参数。旧的无期限登记保留原接口，不提供实时投影。保留旧版控制器处理历史在途操作。
+
+管理员可在 Runtime 状态目录添加权限为 0600 的 `project-monitor.json`，包含 schema `runtime-project-monitor-registry/v1`、`workspaceId` 和 `projects` 数组。各项填写 `projectId`、`readers`（每项含 `principalId` 和整数 `revision`）、UTC 到期时间 `expiresAt`、以 `<projectId>/journal.sqlite3` 结尾的绝对本机路径 `ledgerPath`、登记的 `ledgerId`、原始登记 binding 字节的 SHA-256 小写十六进制摘要 `bindingDigest` 和文件设备号、索引节点号的十进制字符串 `dev`、`ino`。状态目录、控制目录和账本目录均为 0700。浏览器请求不得携带登记文件或授权文件。
+
+监控页最多展示最近 20 次运行。实跑次数按作业派发计，包含清理，对账及回执重读不增加次数。项目可通过 `result.reuse` 提供互不重复的 `{runId, jobId, evidenceSha256}` 引用。只接受同一登记下已完成运行中的成功 execute 作业，控制器核对原始回执和对账找回的回执。引用的作业不能同时进入本次实跑计划。计数不改变项目选测规则或发布权限。

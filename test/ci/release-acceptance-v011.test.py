@@ -560,6 +560,95 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             suite.published(*args, True, binding=self.binding)
 
+    def documentation_fixture(self, key):
+        root = self.base / 'docs-source'
+        source = patch.object(PRODUCT, 'ROOT', root)
+        source.start()
+        self.addCleanup(source.stop)
+        for pair in PRODUCT.DOC_PAIRS:
+            for lang, name in enumerate(pair):
+                doc = root / name
+                doc.parent.mkdir(parents=True, exist_ok=True)
+                links = ['[local](' + doc.name + ')']
+                if pair in PRODUCT.DOC_PAIRS[:2]:
+                    links.extend(['[releases](' + PRODUCT.RELEASES + ')', '[install](' + PRODUCT.INSTALL[lang] + ')',
+                                  '[' + PRODUCT.TARGET_LABEL[lang] + '](' + PRODUCT.TARGET + ')'])
+                if pair == PRODUCT.DOC_PAIRS[0]:
+                    links.extend('[source](' + url + ')' for url in sorted(PRODUCT.ATTRIBUTION))
+                doc.write_text('\n'.join(links))
+        rows = self.api_observations(key)
+        native, audit = rows['native.json'], rows['audit.json']
+        if key == 'DEL-02':
+            native['kind'] = audit['kind'] = 'static'
+            native['facts'] = dict(english=4, chinese=4, brokenLinks=0, enInventory='1' * 64, zhInventory='1' * 64)
+            audit['facts'] = dict(revision=self.c['sourceCommit'], versionRead=suite.VERSION, inconsistencies=0)
+        else:
+            self.c.update(releaseId=5)
+            rows['capture.png'] = self.r3_observations('DASH-02')['capture.png']
+            native['facts'] = dict(release=5, tag=self.c['tag'], head=self.c['sourceCommit'], authenticated=False,
+                                   downloaded=6, installationWasEmpty=True, serviceVersion=suite.VERSION,
+                                   pluginVersion=suite.VERSION, service='service', plugin='plugin',
+                                   expertOperation='test', client='codex-desktop', englishLinks=13,
+                                   chineseLinks=13, brokenLinks=0)
+            audit['facts'] = dict(actualService='service', actualPlugin='plugin', readBack='test',
+                                  modelTurn='turn', dailyWrites=0)
+        identity, probes = PRODUCT.documentation_links(self.c, key)
+        rows['links.json'] = dict(identity, capturedAt=native['capturedAt'], anonymousGET={
+            url: dict(http=200, exit=0, bytes=42, sha256='3' * 64, fragmentFound=True if '#' in url else None)
+            for url in probes})
+        return rows
+
+    def test_candidate_links_require_complete_anonymous_receipts_except_planned_target(self):
+        key = 'DEL-02'
+        rows = self.documentation_fixture(key)
+        report = rows['links.json']
+        probes = report['anonymousGET']
+        self.assertNotIn(PRODUCT.TARGET, probes)
+        self.assertIn(PRODUCT.RELEASES, probes)
+        self.assertEqual(self.verify_api(key, rows)['caseId'], key)
+        post = probes['https://x.com/poteto/status/2107510472601985336']
+        for obj, change in ((post, dict(exit=28)), (post, dict(http=404)), (post, dict(bytes=0)),
+                            (report, dict(authenticated=True)), (report, dict(sourceCommit='9' * 40)),
+                            (report, dict(anonymousGET={})), (probes[PRODUCT.INSTALL[1]], dict(fragmentFound=False)),
+                            (report['documents']['README.md'], dict(sha256='0' * 64))):
+            with self.subTest(change=change), patch.dict(obj, change), self.assertRaises(ValueError):
+                self.verify_api(key, rows)
+        readme = PRODUCT.ROOT / 'README_CN.md'
+        original = readme.read_text()
+        for before, after in ((PRODUCT.TARGET, PRODUCT.TARGET + '.1'), (PRODUCT.TARGET_LABEL[1], 'download'),
+                              (PRODUCT.TARGET, PRODUCT.TARGET.replace('runtime', 'other')),
+                              (PRODUCT.INSTALL[1], PRODUCT.INSTALL[0]), ('[local](README_CN.md)', '[bad](absent)'),
+                              ('[source](https://x.com/poteto/status/2107510472601985336)', '')):
+            readme.write_text(original.replace(before, after))
+            with self.subTest(before=before), self.assertRaises(ValueError):
+                PRODUCT.documentation_links(self.c, key)
+        self.fetch.assert_not_called()
+
+    def test_post_links_require_live_exact_page_and_both_tagged_languages(self):
+        key = 'DEL-04'
+        rows = self.documentation_fixture(key)
+        probes = rows['links.json']['anonymousGET']
+        self.assertIn(PRODUCT.TARGET, probes)
+        pages = {('github.com', '/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0'): (200, None, b'page')}
+        for pair in PRODUCT.DOC_PAIRS:
+            for name in pair:
+                pages['raw.githubusercontent.com', '/yeliang-wang/evopilot-runtime/v0.11.0/' + name] = (
+                    200, None, (PRODUCT.ROOT / name).read_bytes())
+        self.fetch.side_effect = lambda host, path: pages[host, path]
+        self.assertEqual(self.verify_api(key, rows)['caseId'], key)
+        self.assertEqual(len(self.fetch.call_args_list), 9)
+        with patch.dict(probes[PRODUCT.TARGET], http=404), self.assertRaises(ValueError):
+            self.verify_api(key, rows)
+        with patch.dict(rows['native.json']['facts'], englishLinks=1), self.assertRaises(ValueError):
+            self.verify_api(key, rows)
+        for address in pages:
+            wrong = (302, PRODUCT.RELEASES, b'other') if address[0] == 'github.com' else (200, None, b'stale')
+            with self.subTest(address=address), patch.dict(pages, {address: wrong}), self.assertRaises(ValueError):
+                self.verify_api(key, rows)
+        self.fetch.side_effect = TimeoutError()
+        with self.assertRaises(ValueError):
+            self.verify_api(key, rows)
+
     def test_public_observer_requires_the_exact_release_and_downloads(self):
         result = suite.public_readback(self.public)
         self.assertEqual(result['releaseId'], 5)

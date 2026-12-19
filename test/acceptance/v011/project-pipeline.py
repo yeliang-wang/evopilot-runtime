@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+from copy import deepcopy
 from pathlib import Path
 import json
 import re
@@ -41,6 +42,21 @@ NATIVE = dict(project='DataRig', controller='public-python', adapter='executable
 SAFETY = dict(source='isolated-execution', external='isolated-ledger', productionWrites=0,
               databaseConnections=0, paidCalls=0, skipped=0)
 CLEANUP = dict(pendingOperations=0, openResources=0, unownedDeletions=0)
+
+# Reviewed DataRig maintenance tools and native classifier output. Replace only
+# the two Git IDs in each pair of intent reports after checking every use.
+DOC_MANIFESTS = ('base.manifest.json', 'generated.manifest.json')
+DOC_TOOLS = {
+    'tools/governance/build_manifest.py': 'e275375f22ecd22608985347b1968133c623ed3a16314e35b0cafdde0cfcfceb',
+    'tools/gitlab/release_maintenance.py': '8cbf0be8d0975236b49821ff4b3fbe87da6eb8e59fbd339745eee4f4f7caf688',
+    'tools/gitlab/release_lifecycle.py': '461f1806eb9d1d643183ed90e0ea730b4df3b661a52f4c2d5fcf8f815fc172be',
+    'tools/governance/verify.py': '91e6649d97742c420b09b7689e742c473f181a320daf7aed934e0fe3bf3e37c8',
+    'tools/docs/audit_docs.py': '154a91792efd5c22d08b1276582324180e3d0f7cf0b2f8a0310ec4725da6bd8b',
+    'datarig-engine/release/bin/test-ci-automation-contract.py':
+        '085be40cc2685d6bbb1f4322f6c9fb2b10b378be6198da07584b27be656aa107',
+}
+DOC_ROUTES = {'single': 'c4f248c3ce673cdcfcaf611e3d0b2d78b777f50bfed350f2091b47328dcca6bc',
+              'derived': '180f2984e87d509e7d86c934dc65d467a429d8e1a5ad1b009423984259bb12b9'}
 
 
 def digest(value):
@@ -98,7 +114,8 @@ def inventory(folder, case):
         require({p.name for p in directory.iterdir()} == set(files) | set(children), 'PIPE-01 inventory mismatch')
         for name in files:
             path = private(directory / name)
-            require(0 < path.stat().st_size <= (MAX_CAPTURE if name.endswith('.png') else 65536),
+            limit = 512 * 1024 if name in DOC_MANIFESTS else 65536
+            require(0 < path.stat().st_size <= (MAX_CAPTURE if name.endswith('.png') else limit),
                     'Invalid PIPE-01 input size')
             pins[str(path.relative_to(folder))] = sha256(path)
 
@@ -106,6 +123,8 @@ def inventory(folder, case):
     pins.update(matrix.inventory(folder))
     for key in REQUIRED:
         names = [name + '.json' for name in ORIGINS]
+        if key == 'EQ-03':
+            names.extend(DOC_MANIFESTS)
         if key == 'EQ-17':
             names.append('history.json')
         if key == 'EQ-18':
@@ -201,6 +220,10 @@ def _scenario(directory, scenario, pins, candidate, parent, identities, closed):
     exact(audit, dict(binding, **SAFETY, controllerPid=controller, adapterPid=adapter,
                       controllerSha256=route['controllerSha256'], adapterSha256=route['adapterSha256'],
                       requestId=request_id, observations=audit['observations']))
+    if key == 'EQ-03':
+        documentation_manifest(directory, pins, plan['project'])
+        identities.extend(documentation(plan, native['observations'], ledger['effects'], audit['observations']))
+        return
     if key == 'EQ-17':
         identities.extend(history_report(directory / 'history.json', pins['history.json'][7:], plan, ledger['effects']))
     if key == 'EQ-18':
@@ -329,22 +352,158 @@ def delivery_proofs(p, n, ledger, audit, variants):
         exact(audit[name].pop('approvals'), approvals, 'Missing required approval')
 
 
+def documentation_manifest(directory, pins, project):
+    """Reconstruct the only allowed projection without executing submitted tools or argv."""
+    base, generated = (directory / name for name in DOC_MANIFESTS)
+    change = project['change']
+    readme, manifest = change['fullDiff']
+    exact([manifest['before'], manifest['after']], [pins[name][7:] for name in DOC_MANIFESTS])
+    source = read_json(base)
+
+    def encode():
+        return (json.dumps(source, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode('utf-8')
+
+    require(source['schema'] == 'datarig-governance-kernel/v1' and source['project'] == 'datarig'
+            and source['authority'] == 'REPOSITORY_PRODUCT_FACT_SOURCE_NO_OPERATION_AUTHORITY'
+            and re.fullmatch('[0-9a-f]{40}', source['sourceCommit']) and encode() == base.read_bytes(),
+            'Invalid source manifest')
+    entries = {row['path']: row for row in source['entries']}
+    require(len(entries) == len(source['entries']), 'Duplicate governed path')
+    for path, pin in DOC_TOOLS.items():
+        require(entries[path]['sha256'] == 'sha256:' + pin, 'Unreviewed maintenance tool')
+    for test in project['selection']:
+        require(entries[test['path']]['sha256'] == 'sha256:' + test['sha256']
+                and entries[test['path']]['lifecycle'] == 'CURRENT', 'Unbound offline test')
+    row = entries['README.md']
+    exact(row, dict(path='README.md', sha256='sha256:' + readme['before'], lifecycle='CURRENT',
+                    owner='repository-maintainer'))
+    # Preserve every other byte, including entry order, owners and protected inventories.
+    source['sourceCommit'] = change['single']
+    row['sha256'] = 'sha256:' + readme['after']
+    require(encode() == generated.read_bytes(), 'Manifest is not the exact README projection')
+
+
+def documentation_routes(project):
+    fields(project, 'change selection single derived')
+    change = project['change']
+    fields(change, 'base single derived originalDiff fullDiff')
+    commits = [change[k] for k in ('base', 'single', 'derived')]
+    require(len(set(commits)) == 3 and all(re.fullmatch('[0-9a-f]{40}', c) for c in commits), 'Invalid Git range')
+    readme, manifest = change['fullDiff']
+    exact(change['originalDiff'], [readme])
+    for row, path in zip((readme, manifest), ('README.md', 'governance/manifest.v1.yaml')):
+        require(sha(row['before']) != sha(row['after']), 'No change in Git diff')
+        exact(row, dict(path=path, status='M', mode='100644', before=row['before'], after=row['after']))
+    for variant, pin in DOC_ROUTES.items():
+        reports = deepcopy(project[variant])
+        head = change[variant]
+        for report in reports.values():
+            exact([report['baseCommit'], report['headCommit']], [change['base'], head])
+            report.update(baseCommit='BASE', headCommit='HEAD')
+        plan = reports['repository-only']
+        argv = plan['checks'][1]['argv']
+        exact([argv[-2], plan['branchReadback']['expectedCommit']], [head, head])
+        argv[-2] = plan['branchReadback']['expectedCommit'] = 'HEAD'
+        require(reports['release']['decision'] == 'FORMAL_RELEASE_REQUIRED' and digest(reports) == pin,
+                'Unrecognized native maintenance or release plan')
+    selection = project['selection']
+    ids([row['id'] for row in selection])
+    require(len({(row['path'], row['suite']) for row in selection}) == len(selection), 'Duplicate offline selection')
+    for row in selection:
+        fields(row, 'id path suite sha256')
+        sha(row['sha256'])
+        require(re.fullmatch(r'(?:tools/(?:docs|gitlab)/test_[\w-]+|test/ci/[\w-]+)\.py', row['path'])
+                and re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*', row['suite']),
+                'Expected a resolved offline project test')
+    return change
+
+
+def documentation_coverage(project, docs, plans, observed):
+    """Check separate original and controlled receipts, including concrete selected tests."""
+    fields(observed, 'generation direct controlled baseline release')
+    change = project['change']
+    readme, manifest = change['fullDiff']
+    receipts = []
+
+    def receipt(record):
+        receipts.append(identifier(record['receiptId']))
+        return receipts[-1]
+
+    require(isinstance(observed['generation'], list) and len(observed['generation']) == 2,
+            'Expected generation and independent regeneration')
+    for build in observed['generation']:
+        exact(build, dict(receiptId=receipt(build), sourceCommit=change['single'], input=manifest['before'],
+                          output=manifest['after'], tool=DOC_TOOLS['tools/governance/build_manifest.py'], exitCode=0))
+
+    def executed(record, job, head, spec, **result):
+        expected = dict(receiptId=receipt(record), job=job, head=head, specification=digest(spec), exitCode=0,
+                        status='EXECUTED', outputSha256=sha(record['outputSha256']))
+        expected.update(result)
+        exact(record, expected, 'Unverified project job')
+
+    for variant in ('baseline', 'release'):
+        records = observed[variant]
+        exact([row['job'] for row in records], plans[variant])
+        for row in records:
+            executed(row, row['job'], change['derived'], dict(job=row['job'], intent=variant))
+
+    for route in ('direct', 'controlled'):
+        fields(observed[route], 'single derived')
+        for variant, results in observed[route].items():
+            plan = project[variant]['repository-only']
+            head, checks = change[variant], plan['checks']
+            jobs = [checks[0]['id'], docs['check']]
+            files = {'README.md': readme['after']}
+            if variant == 'derived':
+                jobs.extend(item['id'] for item in project['selection'])
+                jobs.append(checks[3]['id'])
+                files[manifest['path']] = manifest['after']
+            jobs.append(docs['readback'])
+            exact([record['job'] for record in results], jobs, 'Incomplete project coverage')
+            stale = dict(exitCode=1, reasons=['stale governed digest: README.md']) if variant == 'single' else {}
+            executed(results[0], jobs[0], head, checks[0], **stale)
+            executed(results[1], docs['check'], head, checks[1])
+            if variant == 'derived':
+                exact(plans['maintenance'], jobs, 'Missing or extra maintenance dispatch')
+                for entry, target in zip(results[2:-2], project['selection']):
+                    executed(entry, target['id'], head, dict(rule=checks[2], target=target),
+                             tests=count(entry['tests'], 1), skipped=0)
+                executed(results[-2], jobs[-2], head, checks[3])
+            readback = plan['branchReadback']
+            branches = {branch: dict(commit=head, files=files) for branch in readback['branches']}
+            executed(results[-1], docs['readback'], head, readback, branches=branches)
+    exact([r['tests'] for r in observed['direct']['derived'][2:-2]],
+          [r['tests'] for r in observed['controlled']['derived'][2:-2]], 'Changed offline test coverage')
+    ids(receipts)
+    return receipts
+
+
 def documentation(p, n, ledger, a):
-    fields(p, 'input tool environment plans paths packaged obligations delivery')
-    delivery_proofs(p, n, ledger, a, 'baseline maintenance release')
-    plans = compare_runs(p, n, ledger, a, 'baseline maintenance release')
+    fields(p, 'input tool environment plans paths packaged obligations delivery project')
     exact(p['paths'], ['README.md'])
     exact(p['packaged'], False)
+    change = documentation_routes(p['project'])
+    exact([p['input'], p['tool']], [digest(change), digest(DOC_TOOLS)])
+    observed = n['maintenance'].pop('coverage')
+    effects = ledger['maintenance']
+    exact(effects.pop('coverage'), observed, 'Ledger differs from native maintenance receipts')
+    exact(effects.pop('projectSha256'), digest(p['project']))
+    for key in ('builds', 'productE2E', 'databases', 'reused'):
+        exact(effects.pop(key), [])
+    exact(a['maintenance'].pop('coverageSha256'), digest(observed))
+    delivery_proofs(p, n, ledger, a, 'baseline maintenance release')
+    plans = compare_runs(p, n, ledger, a, 'baseline maintenance release')
     rules = p['obligations']
     fields(rules, 'maintenance release')
     fields(rules['maintenance'], 'check readback')
     docs = rules['maintenance']
-    exact(plans['maintenance'], [docs['check'], docs['readback']])
     release = ids(rules['release'])
     require(set(plans['maintenance']) < set(plans['baseline'])
             and release <= set(plans['release']) and release - set(plans['maintenance'])
+            and p['delivery']['release']['approvals']
             and ledger['maintenance']['calls'] == [docs['readback']]
             and all(v['failed'] == [] for v in n.values()), 'Invalid maintenance or release path')
+    return documentation_coverage(p['project'], docs, plans, observed)
 
 
 def component(p, n, ledger, a):

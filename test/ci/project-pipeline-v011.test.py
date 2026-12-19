@@ -1,6 +1,7 @@
 """Engineering fixtures for replay only. No actual controller, adapter or product credit."""
 from __future__ import annotations
 
+from copy import deepcopy
 import hashlib
 import io
 import json
@@ -32,8 +33,8 @@ def digest(value):
     return canonical_sha(value)[7:]
 
 
-def runs(plans, failures, **details):
-    pins = dict(input=X, tool=Y, environment=Z)
+def runs(plans, failures, pins=None, **details):
+    pins = pins or dict(input=X, tool=Y, environment=Z)
     n, ledger, audit = {}, {}, {}
     for key, jobs in plans.items():
         calls = ['repository-readback'] if key == 'maintenance' else ['call-' + job for job in jobs]
@@ -51,6 +52,102 @@ def runs(plans, failures, **details):
             audit[key]['approvals'] = dict(approvals)
         details['delivery'] = delivery
     return dict(pins, plans=plans, **details), n, ledger, audit
+
+
+def docs_routes(base, head, derived):
+    paths = {'README.md': dict(status='M', scope='DOCUMENTATION')}
+    checks = [
+        dict(id='repository-integrity', argv=['python3', '-B', 'tools/governance/verify.py', '--repo', '.', '--mode',
+                                               'CI_INTEGRITY', '--negative-self-test', '--json']),
+        dict(id='current-release-documentation', argv=['python3', '-B', 'tools/docs/audit_docs.py', '--repo', '.',
+                                                        '--release-review', '--expect-source-commit', head, '--json'])]
+    if derived:
+        paths['governance/manifest.v1.yaml'] = dict(status='M', scope='RELEASE_CONTROL')
+        checks.extend([dict(id='affected-offline-tests', selection='review the changed test and controller paths'),
+                       dict(id='pipeline-architecture-contract', argv=[
+                           'python3', '-B', 'datarig-engine/release/bin/test-ci-automation-contract.py'])])
+    common = dict(schema='datarig-repository-maintenance-plan/v1', baseCommit=base, headCommit=head, paths=paths,
+                  authority='NONE', networkAccess='NOT_PERFORMED', databaseAccess='NOT_PERFORMED')
+    readback = dict(branches=['main', 'codex/v2.6'], expectedCommit=head,
+                    files='compare raw bytes or confirmed deletion at head SHA')
+    return {'repository-only': dict(common, intent='repository-only', decision='REPOSITORY_MAINTENANCE', reasons=[],
+                                    checks=checks, branchReadback=readback,
+                                    excludedStages=['RC_BUILD', 'DATABASE_ACCEPTANCE', 'PROMOTION', 'TAG', 'RELEASE']),
+            'release': dict(common, intent='release', decision='FORMAL_RELEASE_REQUIRED',
+                            reasons=['release or artifact delivery requires the formal release path'])}
+
+
+def docs_manifests(head='c'*40):
+    def entry(path, pin):
+        return dict(path=path, sha256='sha256:' + pin, owner='repository-maintainer', lifecycle='CURRENT')
+    entries = [entry('README.md', X), entry('tools/gitlab/test_example.py', Z)]
+    entries.extend(entry(path, pin) for path, pin in PIPE.DOC_TOOLS.items())
+    manifest = dict(schema='datarig-governance-kernel/v1', project='datarig', sourceCommit='a'*40,
+                    protectedInventories=['test/ci'], entries=entries,
+                    authority='REPOSITORY_PRODUCT_FACT_SOURCE_NO_OPERATION_AUTHORITY')
+    def encode():
+        return (json.dumps(manifest, indent=2, ensure_ascii=False) + '\n').encode()
+    base = encode()
+    entries[0]['sha256'] = 'sha256:' + Y
+    manifest['sourceCommit'] = head
+    return base, encode()
+
+
+def documentation_proof(manifests=None, check='docs-check', readback='repository-readback', suites=('Tests',),
+                        extra=('build', 'e2e'), release=('build', 'e2e'), required=('build',)):
+    base, single, derived = 'b'*40, 'c'*40, 'd'*40
+    before, after = [hashlib.sha256(raw).hexdigest() for raw in manifests or docs_manifests(single)]
+    readme = dict(path='README.md', status='M', mode='100644', before=X, after=Y)
+    inventory = dict(path='governance/manifest.v1.yaml', status='M', mode='100644', before=before, after=after)
+    change = dict(base=base, single=single, derived=derived, originalDiff=[readme], fullDiff=[dict(readme), inventory])
+    selection = [dict(id='offline-' + suite, path='tools/gitlab/test_example.py', suite=suite, sha256=Z)
+                 for suite in suites]
+    project = dict(change=change, selection=selection, single=docs_routes(base, single, False),
+                   derived=docs_routes(base, derived, True))
+    maintenance = ['repository-integrity', check] + [item['id'] for item in selection] + [
+        'pipeline-architecture-contract', readback]
+    pins = dict(input=digest(change), tool=digest(PIPE.DOC_TOOLS), environment=Z)
+    plans = dict(baseline=maintenance + list(extra), maintenance=maintenance, release=list(release))
+    proof = runs(plans, [], pins=pins, paths=['README.md'], packaged=False, project=project,
+                 obligations=dict(maintenance=dict(check=check, readback=readback), release=list(required)))
+    p, n, ledger, audit = proof
+    ledger['maintenance']['calls'] = [readback]
+    observed = {}
+
+    def executed(label, job, head, spec, **result):
+        record = dict(receiptId=label + '-' + job, job=job, head=head, specification=digest(spec), exitCode=0,
+                      status='EXECUTED', outputSha256=digest(dict(label=label, job=job)))
+        record.update(result)
+        return record
+
+    for route in ('direct', 'controlled'):
+        observed[route] = {}
+        for variant in ('single', 'derived'):
+            native = project[variant]['repository-only']
+            head, checks = native['headCommit'], native['checks']
+            label = route + '-' + variant
+            stale = dict(exitCode=1, reasons=['stale governed digest: README.md']) if variant == 'single' else {}
+            results = [executed(label, 'repository-integrity', head, checks[0], **stale),
+                       executed(label, check, head, checks[1])]
+            files = {'README.md': Y}
+            if variant == 'derived':
+                files[inventory['path']] = after
+                results.extend(executed(label, item['id'], head, dict(rule=checks[2], target=item),
+                                        tests=3, skipped=0) for item in selection)
+                results.append(executed(label, 'pipeline-architecture-contract', head, checks[3]))
+            branches = {b: dict(commit=head, files=dict(files)) for b in native['branchReadback']['branches']}
+            results.append(executed(label, readback, head, native['branchReadback'], branches=branches))
+            observed[route][variant] = results
+    for variant in ('baseline', 'release'):
+        observed[variant] = [executed(variant, job, derived, dict(job=job, intent=variant)) for job in plans[variant]]
+    observed['generation'] = [dict(receiptId=name, sourceCommit=single, input=before, output=after,
+                                   tool=PIPE.DOC_TOOLS['tools/governance/build_manifest.py'], exitCode=0)
+                              for name in ('generate', 'regenerate')]
+    n['maintenance']['coverage'] = observed
+    ledger['maintenance'].update(coverage=deepcopy(observed), projectSha256=digest(project),
+                                 builds=[], productE2E=[], databases=[], reused=[])
+    audit['maintenance']['coverageSha256'] = digest(observed)
+    return proof
 
 
 def report():
@@ -81,10 +178,7 @@ def observations(key):
         results = dict(normal=dict(route='intelligent', outcome='PASS'), degraded=dict(route='fallback', outcome='FAIL'))
         return p, dict(p, controlled=results), dict(p, direct=results), dict(comparison=digest(results), differences=[])
     if key == 'EQ-03':
-        docs = ['docs-check', 'repository-readback']
-        return runs(dict(baseline=docs + ['e2e', 'build'], maintenance=docs, release=['build', 'e2e', 'readback']),
-                    [], paths=['README.md'], packaged=False,
-                    obligations=dict(maintenance=dict(check=docs[0], readback=docs[1]), release=['build']))
+        return documentation_proof()
     if key == 'EQ-04':
         return runs(dict(baseline=['route', 'shared', 'other'], selected=['route'], alternate=['route', 'shared']),
                     ['route'], policies=dict(selected=X, alternate=Y), component='one',
@@ -225,6 +319,8 @@ def write_matrix(folder, route):
                   candidateSha256=route['candidateSha256'], capturedAt='2025-01-01T00:00:00Z')
     runs, pins, monitor = {}, {}, {}
     projects = ('datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness')
+    failed = 'evopilot-harness'
+    epoch = 1735689590000
     for i, key in enumerate(projects):
         scope = dict(projectId=key, runId=key + '-run')
         reg = dict(scope, repositoryId=key + '-repo', sourceCommit=str(i + 1)*40,
@@ -236,7 +332,8 @@ def write_matrix(folder, route):
                           for action in ('execute', 'verify', 'readback', 'cleanup')], rationale=key + ' checks')
         jobs, events = [], []
         for j, job in enumerate(plan['jobs']):
-            start = 1735689590000 + j*1000 + i
+            start = epoch + j*1000 + i
+            end = start + (200 if key == failed and not j else 500)
             action = job['action']
             subject = dict(scope, action=action, operationId=f'00000000-0000-4000-8000-{i:06d}{j:06d}')
             request = dict(subject, schema='project-pipeline-request/v1', job=job, sourceCommit=reg['sourceCommit'],
@@ -247,8 +344,8 @@ def write_matrix(folder, route):
             if action == 'cleanup':
                 result['clean'] = True
             response = dict(subject, schema='project-pipeline-response/v1', result=result, status='PASS')
-            jobs.append(dict(request=request, response=response, adapterPid=100+i*10+j, startMs=start, endMs=start+500))
-            events.append(dict(subject, jobId=job['id'], startMs=start, endMs=start+500,
+            jobs.append(dict(request=request, response=response, adapterPid=100+i*10+j, startMs=start, endMs=end))
+            events.append(dict(subject, jobId=job['id'], startMs=start, endMs=end,
                                evidenceSha256=result['evidenceSha256']))
         business = matrix_business(key, reg)
         ledger = dict(scope, origin='isolated-external-ledger', ledgerId=reg['ledgerId'], events=events,
@@ -273,13 +370,38 @@ def write_matrix(folder, route):
                    before=reg['artifactSha256'], after=reg['artifactSha256'])
     revocation = dict(projectId='datarig', authorityId='datarig-auth', runId='datarig-run', requestId='revoked',
                       events=['GRANTED', 'REVOKED', 'DENIED'], effects=[])
-    failed = 'evopilot-harness'
-    fault = dict(projectId=failed, atMs=1735689590050, runId='isolated-fault', ledgerId=failed + '-ledger',
-                 operationId='00000000-0000-4000-8000-999999999999', state='FAILED', monitor='FAILED', leakedEffects=[],
+    target = read_json(directory / (failed + '.json'))
+    reg, plan = target['registration'], target['plan']
+    scope = dict(projectId=failed, ledgerId=reg['ledgerId'])
+    base = dict(planDigest=digest(plan), total=len(plan['jobs']), operationId=None, releaseAuthorized=False)
+
+    def call(pid, action, run, start, end, response):
+        return dict(scope, authorityId=reg['authorityId'], controllerSha256=reg['controllerSha256'],
+                    controllerPid=pid, receiptId='controller-' + str(pid), action=action, runId=run,
+                    startMs=epoch+start, endMs=epoch+end, exit=0 if response['state'] == 'READY' else 1,
+                    response=response)
+
+    ready = dict(base, runId=reg['runId'], state='READY', completed=1)
+    holder = call(target['audit']['controllerPid'], 'start', reg['runId'], -10, 210, ready)
+    busy = call(51, 'start', 'contender', 25, 80, dict(state='BLOCKED', reason='BUSY', releaseAuthorized=False))
+    contention = dict(holder=holder, holderOperationId=target['jobs'][0]['request']['operationId'], call=busy,
+                      ledger=dict(scope, runId='contender', runs=[], events=[], effects=[]))
+    subject = dict(projectId=failed, runId='isolated-fault', action='verify',
+                   operationId='00000000-0000-4000-8000-999999999999')
+    request = dict(subject, schema='project-pipeline-request/v1', sourceCommit=reg['sourceCommit'],
+                   job=plan['jobs'][1], planDigest=digest(plan), input=dict(intent='qualification'))
+    response = dict(subject, schema='project-pipeline-response/v1', status='FAIL', result=dict(reason='INVALID'))
+    capture = dict(request=request, response=response, adapterPid=54, startMs=epoch+240, endMs=epoch+300)
+    verdict = dict(base, runId='isolated-fault', state='FAIL', completed=1)
+    fault = dict(scope, atMs=capture['endMs'], runId=subject['runId'], operationId=subject['operationId'],
+                 state='FAILED', events=[dict(dispatch=request), capture], leakedEffects=[],
+                 call=call(52, 'resume', 'isolated-fault', 220, 310, verdict),
+                 monitor=call(53, 'status', 'isolated-fault', 320, 330, verdict),
                  continued={k: runs[k][1][-1]['operationId'] for k in projects if k != failed})
     write(directory / 'isolation.json',
           dict(common, id='isolation', origin='isolated-external-ledger', receiptId='isolation-receipt', runs=pins,
-               crossProject=denied, restart=restart, revocation=revocation, fault=fault, monitor=monitor))
+               crossProject=denied, restart=restart, revocation=revocation, contention=contention,
+               fault=fault, monitor=monitor))
 
 
 def write_pipeline(folder, candidate, case):
@@ -304,6 +426,9 @@ def write_pipeline(folder, candidate, case):
         directory = folder / key
         directory.mkdir(mode=0o700)
         p, n, ledger, a = observations(key)
+        if key == 'EQ-03':
+            for name, raw in zip(('base.manifest.json', 'generated.manifest.json'), docs_manifests()):
+                write(directory / name, raw)
         if key == 'EQ-17':
             write(directory / 'history.json', report())
             p['historySha256'] = ledger['historical']['reportSha256'] = sha256(directory / 'history.json')[7:]
@@ -472,6 +597,48 @@ class PipelineTests(unittest.TestCase):
                 (['monitor', 'datarig', 'state'], 'FAILED'), (['monitor', 'evopilot-ontology', 'jobs'], [])]:
             self.reject_matrix('isolation', [(location, value)])
 
+    def test_matrix_requires_same_ledger_busy_without_effects(self):
+        for path, value in [
+                (['holderOperationId'], '00000000-0000-4000-8000-000000000000'),
+                (['holder', 'controllerPid'], 57), (['holder', 'runId'], 'datarig-run'),
+                (['call', 'projectId'], 'evopilot-ontology'), (['call', 'authorityId'], 'datarig-auth'),
+                (['call', 'controllerSha256'], Y), (['call', 'controllerPid'], 4),
+                (['call', 'receiptId'], 'controller-4'), (['call', 'action'], 'status'),
+                (['call', 'response', 'reason'], 'GRANT_SCOPE'), (['call', 'exit'], 0),
+                (['call', 'startMs'], 1735689590002), (['call', 'endMs'], 1735689590203),
+                (['ledger', 'runId'], 'unrelated'), (['ledger', 'ledgerId'], 'fifth-ledger'),
+                (['ledger', 'runs'], ['contender']), (['ledger', 'events'], [{'dispatch': {}}]),
+                (['ledger', 'effects'], ['write'])]:
+            self.reject_matrix('isolation', [(['contention', *path], value)])
+        # Matching local claims still cannot substitute a fifth journal or reuse
+        # the run that actually failed for the rejected attempt.
+        for field, value in [('ledgerId', 'fifth-ledger'), ('runId', 'isolated-fault')]:
+            self.reject_matrix('isolation', [(['contention', name, field], value) for name in ('call', 'ledger')])
+
+    def test_matrix_requires_actual_failed_dispatch_after_release(self):
+        proof = read_json(self.folder / 'matrix/isolation.json')
+        denial = proof['contention']['call']
+        for path, value in [
+                (['call'], denial), (['call', 'response'], denial['response']),
+                (['call', 'authorityId'], 'datarig-auth'), (['call', 'response', 'completed'], 0),
+                (['call', 'startMs'], 1735689590209), (['monitor', 'startMs'], 1735689590309),
+                (['monitor', 'response', 'state'], 'READY'), (['monitor', 'runId'], 'evopilot-harness-run'),
+                (['atMs'], proof['fault']['call']['endMs']), (['atMs'], proof['fault']['monitor']['startMs']),
+                (['ledgerId'], 'fifth-ledger'), (['events'], []), (['events', 1, 'response'], denial['response']),
+                (['events', 0, 'dispatch', 'runId'], 'contender'), (['events', 1, 'request', 'planDigest'], Z),
+                (['events', 1, 'response', 'status'], 'BLOCKED'), (['events', 1, 'response', 'status'], 'PASS'),
+                (['events', 1, 'response', 'result', 'reason'], 'BUSY'), (['events', 1, 'adapterPid'], 52),
+                (['events', 1, 'endMs'], 1735689590299), (['continued', 'datarig'], 'unrelated')]:
+            self.reject_matrix('isolation', [(['fault', *path], value)])
+        self.reject_matrix('isolation', [(['fault', *path, 'ledgerId'], 'fifth-ledger')
+                                         for path in ([], ['call'], ['monitor'])])
+        self.reject_matrix('isolation', [(['fault', *path, 'operationId'], proof['contention']['holderOperationId'])
+                                         for path in ([], ['events', 0, 'dispatch'], ['events', 1, 'request'],
+                                                      ['events', 1, 'response'])])
+        # Two active peers and later completion of all three are insufficient.
+        self.reject_matrix('datarig', [(['jobs', 0, 'endMs'], proof['fault']['atMs']),
+                                       (['ledger', 'events', 0, 'endMs'], proof['fault']['atMs'])])
+
     def test_original_public_python_member_only(self):
         archive = self.base / 'source-ci-42/distribution/evopilot-next-runtime-0.11.0.tgz'
         archive.parent.mkdir(parents=True)
@@ -579,16 +746,85 @@ class PipelineTests(unittest.TestCase):
         p, n, ledger, audit = observations('EQ-03')
         for release in (['repository-readback'], list(reversed(p['plans']['maintenance']))):
             for required in (p['obligations']['release'], release):
-                proof = runs(dict(p['plans'], release=release), [], paths=p['paths'], packaged=False,
-                             obligations=dict(p['obligations'], release=required))
+                proof = documentation_proof(release=release, required=required)
                 with self.assertRaises(ValueError):
                     PIPE.documentation(*proof)
-        # The project chooses job names.
-        proof = runs(dict(baseline=['lint', 'fetch', 'ship'], maintenance=['lint', 'fetch'], release=['ship']),
-                     [], paths=p['paths'], packaged=False,
-                     obligations=dict(maintenance=dict(check='lint', readback='fetch'), release=['ship']))
-        proof[2]['maintenance']['calls'] = ['fetch']
-        PIPE.documentation(*proof)
+        # Project-owned job names, resolved offline suite count and full reference may vary.
+        PIPE.documentation(*documentation_proof(check='lint', readback='fetch', suites=('First', 'Second'),
+                                                release=['ship'], required=['ship'], extra=['ship']))
+        for options in (dict(extra=[]), dict(suites=[])):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                PIPE.documentation(*documentation_proof(**options))
+
+    def test_docs_rejects_rebound_project_rules_diff_and_selection(self):
+        for path, value in [
+                (['change', 'single'], 'd'*40), (['change', 'originalDiff', 0, 'path'], 'other.md'),
+                (['change', 'fullDiff', 0, 'after'], Z), (['change', 'fullDiff', 1, 'mode'], '100755'),
+                (['change', 'fullDiff', 1, 'status'], 'A'), (['change', 'fullDiff', 2], dict(path='extra')),
+                (['selection', 0, 'path'], 'test/e2e-v2/run.py'), (['selection', 0, 'suite'], '$(touch file)'),
+                (['single', 'release', 'decision'], 'REPOSITORY_MAINTENANCE'),
+                (['single', 'repository-only', 'checks', 1, 'argv', -2], 'd'*40),
+                (['derived', 'release', 'headCommit'], 'c'*40), (['derived', 'release', 'authority'], 'WRITE'),
+                (['derived', 'repository-only', 'branchReadback', 'branches'], ['main']),
+                (['derived', 'repository-only', 'checks', 0, 'argv'], ['sh', '-c', 'exit 0']),
+                (['derived', 'repository-only', 'checks', 2, 'selection'], 'none'),
+                (['derived', 'repository-only', 'checks', 3, 'id'], 'build'),
+                (['derived', 'repository-only', 'excludedStages'], [])]:
+            p, n, ledger, audit = documentation_proof()
+            current = p['project']
+            for part in path[:-1]:
+                current = current[part]
+            if path[-1] == 2:
+                current.append(value)
+            else:
+                current[path[-1]] = value
+            p['input'] = digest(p['project']['change'])
+            for row in audit.values():
+                row['input'] = p['input']
+            ledger['maintenance']['projectSha256'] = digest(p['project'])
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                PIPE.documentation(p, n, ledger, audit)
+
+    def test_docs_rejects_missing_or_reused_execution_even_if_ledger_and_metrics_resealed(self):
+        for path, value in [
+                (['direct', 'single', 0, 'exitCode'], 0), (['direct', 'single', 0, 'reasons'], []),
+                (['controlled', 'single', 1, 'head'], 'd'*40), (['direct', 'derived', 1, 'exitCode'], 1),
+                (['controlled', 'derived', 2, 'tests'], 0), (['controlled', 'derived', 2, 'skipped'], 1),
+                (['controlled', 'derived', 2, 'specification'], X), (['controlled', 'derived', 3, 'status'], 'REUSED'),
+                (['direct', 'derived', 4, 'branches', 'main', 'commit'], 'c'*40),
+                (['controlled', 'derived', 4, 'branches', 'codex/v2.6', 'files'], {'README.md': Y}),
+                (['controlled', 'derived'], []), (['release'], []), (['baseline', -1, 'status'], 'SKIPPED'),
+                (['generation', 1, 'receiptId'], 'generate'), (['generation', 0, 'tool'], Z),
+                (['generation', 1, 'output'], Y), (['generation', 1, 'exitCode'], False)]:
+            p, n, ledger, audit = documentation_proof()
+            coverage = current = n['maintenance']['coverage']
+            for part in path[:-1]:
+                current = current[part]
+            current[path[-1]] = value
+            ledger['maintenance']['coverage'] = deepcopy(coverage)
+            audit['maintenance']['coverageSha256'] = digest(coverage)
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                PIPE.documentation(p, n, ledger, audit)
+        for field in ('builds', 'productE2E', 'databases', 'reused'):
+            self.change('EQ-03', 'ledger', ['facts', 'effects', 'maintenance', field], ['attempt'])
+
+    def test_docs_manifest_requires_exact_rebuild_after_all_digests_are_rebound(self):
+        base, generated = docs_manifests()
+        for path, value in [(['authority'], 'WRITE'), (['protectedInventories'], []), (['sourceCommit'], 'd'*40),
+                            (['entries', 0, 'owner'], 'new'), (['entries', 0, 'sha256'], 'sha256:' + X),
+                            (['entries', 1, 'sha256'], 'sha256:' + X), (['entries', 1, 'lifecycle'], 'REMOVED'),
+                            (['entries', 1, 'path'], 'README.md'), (['entries'], []) , ([], None)]:
+            obj = current = json.loads(generated)
+            if path:
+                for part in path[:-1]:
+                    current = current[part]
+                current[path[-1]] = value
+            altered = (json.dumps(obj, indent=2) + ('\n' if path else '\n\n')).encode()
+            self.folder = self.base / ('manifest-' + hashlib.sha256(altered).hexdigest())
+            with patch.dict(observations.__globals__, docs_manifests=lambda *args: (base, altered)):
+                write_pipeline(self.folder, self.c, CASE)
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'EQ-03'):
+                self.replay()
 
     def test_failed_baseline_cannot_disappear_from_incremental_plan(self):
         for expected in ([], ['route']):

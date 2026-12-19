@@ -43,3 +43,9 @@
 ## 项目流水线证据
 
 旧记录沿用原验收清单。[PIPE-01 修订](runtime-v011-project-pipeline.md)要求重新绑定 Target、验证工具资格并取得对应候选的证据。回退前停止新操作并核对在途请求。历史记录不能替代新增验收。本次不迁移项目数据。
+
+## R3 集成切换与回退
+
+先停派发，保留原安装、账本与授权摘要。无请求编号的入口、旧 Codex 注册及回执保持原义。管理员显式登记编排路径及本地监控来源，核对工作区、项目、安装身份、路径、有效期和摘要。过期、越权、跨项目及摘要变化均拒绝，不得复用旧交接凭据。回退前停止领取，保留新旧账本，按原编号对账后恢复原读取端。禁止旧写入端操作不兼容的新账本或重发未明请求。工具摘要改变后须重新核验。发布前提供发行列表和现有安装入口，候选单独标识。发布后 DEL-04 要验证精确标签、匿名下载、摘要和双语文档。
+
+无 Codex 主机由管理员在受保护的 integrations 中登记资源。定义包含 `kind=agent`、`adapter=runtime-orchestration`、schema `runtime-orchestration-binding/v1`、`serviceId`、`stateRoot`、`entry`、`routes` 和 `configurationDigest`。入口路径和摘要绑定当前安装的 `dist/orchestration/service.js`。只接受显式登记的 `host-subagent` 和 `opencode` 路由。对不含摘要字段的定义计算 `valueDigest({workspaceId,projectId,role,revision,expiresAt,definition})`。`config.implementation.agentBindingRef` 使用 `binding:runtime-orchestration/` 加摘要的 64 位十六进制值。修改登记需更换引用并重新审阅项目定义。参见[受保护请求和本机监控](runtime-v011-project-pipeline.md#受保护请求和本机监控)。

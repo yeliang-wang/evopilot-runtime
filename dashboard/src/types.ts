@@ -24,7 +24,11 @@ export interface MonitoredInstance {
   origin?:{provider:'gitlab'|'github';sourceCommit:string;pipelineId:string;jobId:string|null;archiveDigest:string}|null;
  }|null;
 }
-export interface MonitorPage {projectId:string;revision:number;instances:MonitoredInstance[];nextAfter:string|null;observedAt:string;readOnly:true;}
+export interface PipelineRun {
+ runId:string;state:'waiting'|'running'|'failed'|'recovering'|'completed';sequence:number;executed:number;reused:number;
+}
+export interface ProjectPipeline {stale:boolean;runs:PipelineRun[];}
+export interface MonitorPage {projectId:string;revision:number;instances:MonitoredInstance[];nextAfter:string|null;observedAt:string;readOnly:true;projectPipeline?:ProjectPipeline;}
 export type CompletedAuthorityResponse={status:401;code:'UNAUTHENTICATED'|'BROWSER_SESSION_REVOKED'}|{status:403;code:'FORBIDDEN'};
 export interface Pending {projectId:string;principalId:string;serviceId:string;requestId:string;operation:string;completedAuthorityResponse?:CompletedAuthorityResponse;}
 

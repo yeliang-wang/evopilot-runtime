@@ -137,6 +137,15 @@ def gate(rs):
             and policy.get('delegationReviewDigest') == roadmap['delegationReviewSha256']
             and policy.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'Execution policy and engineering evidence mismatch')
+    integration = policy['integrationScope']
+    protocol = read(GOV / 'project-pipeline-v1.json')
+    require(integration['answers'] == dict.fromkeys('ABCDE', 'Y')
+            and integration['decisionSha256'] == policy['integrationDecisionSha256']
+            == roadmap['integrationDecisionSha256'] == target['integrationDecisionDigest']
+            and policy['integrationPolicy'] == roadmap['integrationPolicy'] == protocol['integrationPolicy']
+            and protocol['clientRequest']['unknown'] == 'reconcile-only'
+            and protocol['monitor']['readOnly'] is True and protocol['monitor']['requiresExpiry'] is True,
+            'Integration policy or decision drift')
     matrix = ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness']
     require(roadmap.get('projectMatrix') == policy.get('projectMatrix') == matrix
             and policy['matrixScope']['reviewSha256'] == roadmap['matrixReviewSha256'],

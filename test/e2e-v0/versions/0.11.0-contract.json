@@ -232,9 +232,9 @@
     "PIPE-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "92c05ae17917604ecee1d5b4dc170444e2da94afb8c9fca87c57e97c351991a9",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "1b5b8d838885ee208d32d6c8475a2926bdf33a56033d32ce1edc06a62a14ce15",
-    "test/e2e-v0/profiles/acceptance-v011.json": "251949484fc840e7d86d1b2b33fe24c003eb5df3657e5bccdc8ed592effd7ef5",
+    "governance/acceptance-v011.json": "5af02de040558561160b5f3ab0b33116c020b0d158336ba4d9b341ace4715650",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "38343683a7ce5540eeb3ff37f02a1e65e55988c070d663018a10124d44763f1e",
+    "test/e2e-v0/profiles/acceptance-v011.json": "50282b5f738681f742bbbc3ac3a180351105b0c787cadb8a19253aafbf76f455",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -293,5 +293,13 @@
     "evopilot-ontology",
     "evopilot-harness"
   ],
-  "crossProjectIsolation": true
+  "crossProjectIsolation": true,
+  "integrationPolicy": {
+    "matrix": "overlap-deny-then-fail-same-ledger",
+    "request": "project-principal-id-input",
+    "monitor": "registered-read-only",
+    "executor": "explicit-orchestration-or-codex-handoff",
+    "links": "available-before-exact-after",
+    "maintenance": "project-plan-and-reproducible-manifest"
+  }
 }

@@ -294,3 +294,9 @@ new LLM gateway, distributed scheduling or WorkBuddy qualification.
 ### M12 isolated project controller
 
 Use the [four-project decision](architecture/runtime-v011-project-pipeline.md#four-project-replacement-decision) for the common Python release protocol. Require the four separate runs and cross-project isolation under PIPE-01 before publication. Keep the 88 plus one inventory. Changes to sibling repositories remain excluded.
+
+### R3 integration qualification
+
+M9 and M12 retain 88 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration on hosts without Codex and phase-specific release links. Keep the original Desktop, model, four-project and private rehearsal requirements.
+
+M9 与 M12 保留发布前 88 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。无 Codex 环境显式登记编排执行器，分阶段核对发布链接。真实桌面、模型、四项目与私有演练要求保持不变。

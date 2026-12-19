@@ -8,13 +8,15 @@ import re
 import sqlite3
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 from project_protocol import (ACTIONS, REQUIRED, canonical, check_plan, check_response, digest,
-                              directory, fingerprint, identifier, init, invoke, need, request, source_pins, verify_config)
-from project_store import Ledger, locked
+                              directory, fingerprint, identifier, init, invoke, need, request, source_pins, verify_config,
+                              protection, client_params, referenced_jobs)
+from project_store import Ledger, locked, summary
 
 SETUP = ('scan', 'init', 'bind', 'migrate', 'rollback')
 TASKS = ('start', 'resume', 'status', 'reconcile', 'evidence')
@@ -26,8 +28,8 @@ def identity():
                    ('project', 'project_store', 'project_protocol')})
 
 
-def validated(root, cfg, run):
-    observed = invoke(root, request(cfg, run, 'validate', INTENT))
+def validated(root, cfg, run, valid_until=None):
+    observed = invoke(root, request(cfg, run, 'validate', INTENT), valid_until=valid_until)
     facts = observed['response']['result']
     need(observed['response']['status'] == 'PASS' and facts.get('valid') is True and
          facts.get('sourceCommit') == cfg['sourceCommit'] and facts.get('inputs') == cfg['inputs'],
@@ -42,6 +44,11 @@ def register(db, args, root):
     existing = db.binding()
     pending = db.pending()
     pinned = dict(config=cfg, root=str(root), controller=identity())
+    if args.valid_until is not None:
+        need(time.time() < args.valid_until < 2**53, 'EXPIRED')
+        pinned['validUntil'] = args.valid_until
+    if existing or pending:
+        need((existing or pending).get('validUntil') == args.valid_until, 'BINDING_DRIFT')
     if existing:
         need(all(existing[k] == v for k,v in pinned.items()), 'BINDING_DRIFT')
         db.authorize(db.grant)
@@ -51,11 +58,11 @@ def register(db, args, root):
         db.register(pending)
         return dict(state='REGISTERED', mode=cfg['mode'], capabilities=pending['capabilities'])
     db.check_root(root, None)
-    desc = invoke(root, request(cfg, 'registration', 'describe', {}))
+    desc = invoke(root, request(cfg, 'registration', 'describe', {}), valid_until=args.valid_until)
     caps = desc['response']['result'].get('capabilities')
     need(desc['response']['status'] == 'PASS' and isinstance(caps, list) and
          len(caps) == len(set(caps)) and REQUIRED <= set(caps) <= ACTIONS, 'CAPABILITIES_REQUIRED')
-    validation = validated(root, cfg, 'registration')
+    validation = validated(root, cfg, 'registration', args.valid_until)
     need(cfg == verify_config(root, args.project, args.source), 'BINDING_DRIFT')
     db.register(dict(**pinned, capabilities=caps, describe=desc, validate=validation))
     return dict(state='REGISTERED', mode=cfg['mode'], capabilities=caps)
@@ -64,8 +71,10 @@ def register(db, args, root):
 def freeze(db, binding, run):
     root, cfg = Path(binding['root']), binding['config']
     need(not os.path.lexists(root / 'work' / run), 'WORK_ALREADY_EXISTS')
-    proof = validated(root, cfg, run)
-    capture = invoke(root, request(cfg, run, 'plan', INTENT))
+    db.authorize(db.grant)
+    proof = validated(root, cfg, run, binding.get('validUntil'))
+    db.authorize(db.grant)
+    capture = invoke(root, request(cfg, run, 'plan', INTENT), valid_until=binding.get('validUntil'))
     need(capture['response']['status'] == 'PASS', 'PLAN_REJECTED')
     plan = capture['response']['result']
     check_plan(plan, binding['capabilities'])
@@ -79,6 +88,8 @@ def freeze(db, binding, run):
 def record(db, state, response, observation):
     status = response['status']
     original = state['pending']
+    if status == 'PASS' and 'monitor' in state and 'reuse' in response['result']:
+        state['reused'] = referenced_jobs(db, state, response['result']['reuse'])
     if status != 'UNKNOWN':
         state['pending'] = None
     if original['action'] == 'cleanup' and 'failedState' in state:
@@ -102,7 +113,16 @@ def reconcile(db, state, root, cfg):
     need(state['state'] == 'UNKNOWN' and original, 'NO_PENDING_OPERATION')
     probe = request(cfg, state['runId'], 'reconcile', {'operationId': original['operationId']},
                     state['planDigest'])
-    obs = invoke(root, probe)
+    db.authorize(db.grant)
+    if 'monitor' in state:
+        db.save(state, dict(recovering=original['operationId']))
+    try:
+        obs = invoke(root, probe, valid_until=db.binding().get('validUntil'))
+    except (ValueError, TypeError, OSError, subprocess.SubprocessError, RecursionError):
+        if 'monitor' not in state:
+            raise
+        db.save(state, dict(unconfirmed=original['operationId']))
+        return
     facts = obs['response']['result']
     if obs['response']['status'] == 'PASS' and facts.get('state') == 'COMPLETE':
         response = check_response(original, facts['receipt'])
@@ -118,6 +138,7 @@ def run_jobs(db, args, binding, state):
         db.authorize(args.grant)
         need(verify_config(root, args.project, cfg['sourceCommit']) == cfg and
              identity() == binding['controller'], 'BINDING_DRIFT')
+        db.authorize(args.grant)
         job = state['plan']['jobs'][-1 if cleanup else state['completed']]
         if cleanup:
             need(job['action'] == 'cleanup', 'REQUIRED_STAGE')
@@ -127,7 +148,7 @@ def run_jobs(db, args, binding, state):
         state.update(state='UNKNOWN', pending=req)
         db.save(state, dict(dispatch=req))
         try:
-            obs = invoke(root, req)
+            obs = invoke(root, req, valid_until=binding.get('validUntil'))
         except (ValueError, TypeError, OSError, subprocess.SubprocessError, RecursionError):
             db.save(state, dict(unconfirmed=req['operationId']))
             break
@@ -161,18 +182,90 @@ def task(db, args):
                     need(not db.unresolved(), 'RECONCILE_REQUIRED')
                 state = state or freeze(db, binding, args.run)
                 run_jobs(db, args, binding, state)
-    pending = state['pending']
-    if 'cleanupState' in state:
-        extra['cleanupState'] = state['cleanupState']
-    return dict(state=state['state'], runId=args.run, planDigest=state['planDigest'],
-                completed=state['completed'], total=len(state['plan']['jobs']),
-                operationId=pending['operationId'] if pending else None, **extra)
+    return dict(summary(state), **extra)
+
+
+def authenticate(db, args):
+    owner = db.authorize(args.grant)
+    binding = db.binding()
+    cfg = binding['config']
+    params = client_params(args, binding)
+    need(binding['controller'] == identity() and
+         cfg == verify_config(Path(binding['root']), args.project, cfg['sourceCommit']), 'BINDING_DRIFT')
+    return owner, args.request_id, params
+
+
+def wait_for_receipt(home, args):
+    # Losers never acquire a writer lock or start a job, even after the owner exits.
+    deadline = time.monotonic() + 30
+    with closing(Ledger(home, args.project, False, reader=True)) as db:
+        key = authenticate(db, args)
+        while True:
+            result = db.lookup(*key)
+            if result and (result.get('reason') != 'RECONCILE_REQUIRED' or time.monotonic() >= deadline):
+                need(authenticate(db, args) == key, 'BINDING_DRIFT')
+                return result
+            if not result and time.monotonic() >= deadline:
+                raise BlockingIOError()
+            time.sleep(.05)
+
+
+def requested(home, args):
+    acquired = False
+    try:
+        with locked(home / args.project):
+            acquired = True
+            with closing(Ledger(home, args.project, False)) as journal:
+                key = authenticate(journal, args)
+                journal.lookup(*key)  # Reject conflicting IDs before any recovery write.
+                journal.recover_claim(key[0])
+                result = journal.lookup(*key)
+                if result:
+                    return result
+                state = journal.read(args.run)
+                if args.action == 'start':
+                    need(not state, 'RUN_ALREADY_EXISTS')
+                else:
+                    need(state, 'RUN_REQUIRED')
+                    if args.action == 'reconcile':
+                        need(state['state'] == 'UNKNOWN' and state['pending'], 'NO_PENDING_OPERATION')
+                    else:
+                        need(state['state'] == 'READY' or state.get('cleanupState') == 'REQUIRED',
+                             'RECONCILE_REQUIRED' if state['state'] == 'UNKNOWN' else 'TERMINAL')
+                if args.action != 'reconcile':
+                    need(not journal.unresolved(), 'RECONCILE_REQUIRED')
+            with closing(Ledger(home, args.project, False)) as db:
+                need(authenticate(db, args) == key, 'BINDING_DRIFT')
+                receipt = db.claim(*key, args.run)
+                # A hard interruption is settled from the journal by the next owner.
+                try:
+                    result = task(db, args)
+                except (ValueError, KeyError, TypeError, OSError, sqlite3.Error,
+                        subprocess.SubprocessError, RuntimeError, OverflowError) as exc:
+                    reason = str(exc) if type(exc) is ValueError and re.fullmatch('[A-Z_]+',str(exc)) else 'INVALID_OR_UNAVAILABLE'
+                    state = db.read(args.run)
+                    if state and state['state'] == 'UNKNOWN':
+                        db.save(state, dict(unconfirmed=state['pending']['operationId']))
+                        result = dict(state='UNKNOWN', reason='RECONCILE_REQUIRED')
+                    else:
+                        result = dict(state='BLOCKED', reason=reason)
+                result.update(requestId=args.request_id, paramsDigest=key[2], receiptId=receipt)
+                db.settle(receipt, result)
+                return result
+    except BlockingIOError:
+        if acquired:
+            raise
+        return wait_for_receipt(home, args)
 
 
 def main(args):
     identifier(args.project)
     home = directory(args.home)
     action = args.action
+    if getattr(args, 'request_id', None) is not None:
+        return requested(home, args)
+    if getattr(args, 'entry', None) is not None or getattr(args, 'protection_digest', None) is not None:
+        raise ValueError('REQUEST_ID_REQUIRED')
     if action in (*SETUP, 'register'):
         root = directory(args.root)
         need(root != home and home not in root.parents and root not in home.parents, 'OVERLAPPING_ROOTS')
@@ -184,16 +277,20 @@ def main(args):
                         with closing(Ledger(home, args.project, False)) as db:
                             need(not db.binding() and not db.pending(), 'REGISTERED_CONFIGURATION')
                 return init(root, args.project, args.source, args.input, action)
-    with closing(Ledger(home, args.project, action == 'register')) as db:
+    with closing(Ledger(home, args.project, action == 'register', reader=action in ('status','evidence'))) as db:
         if action in ('status','evidence'):
             return task(db, args)
         with locked(db.folder):
             if action == 'register':
                 with locked(root):
-                    return register(db, args, root)
+                    result = register(db, args, root)
+                    if args.valid_until is not None:
+                        result.update(protectionDigest=protection(db.binding()))
+                    return result
             if action == 'revoke':
                 db.revoke()
                 return dict(state='REVOKED')
+            need('validUntil' not in (db.binding() or {}), 'REQUEST_ID_REQUIRED')
             return task(db, args)
 
 
@@ -209,6 +306,12 @@ def cli():
             cmd.add_argument('--root', required=True, type=Path)
             cmd.add_argument('--source', required=True)
             cmd.add_argument('--input', action='append', default=[])
+        if action == 'register':
+            cmd.add_argument('--valid-until', type=int, help='protected registration expiry, Unix seconds')
+        if action in ('start','resume','reconcile'):
+            cmd.add_argument('--request-id')
+            cmd.add_argument('--entry', choices=('ci','project'))
+            cmd.add_argument('--protection-digest')
         if action in TASKS:
             cmd.add_argument('--run', required=True)
             cmd.add_argument('--grant', required=True, type=Path)

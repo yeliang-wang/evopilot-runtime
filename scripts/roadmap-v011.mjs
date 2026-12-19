@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '36d94fe71ce359e15f2d4de33b18b176531df48b9b47148ef4670d67b9971a15';
+const pin = '80623c9d8b87848ea471e668c3078fa87194b797108f30992965d34f5190163d';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -60,6 +60,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/INTEGRATION-AE/i.test(intent.normalize('NFKC')))
+    return key==='M12' && /^runtime-v0\.11\/M12: INTEGRATION-AE /.test(intent) ? roadmap.integrationScope.paths : [];
   if (/^runtime-v0\.11\/M12: MATRIX-01 /.test(intent))
     return roadmap.matrixScope.paths;
   if (/PIPE-01/i.test(intent.normalize('NFKC')))
@@ -84,7 +86,24 @@ export function checkPipelineScope(target,roadmap,engineering,acceptance) {
   assert.deepEqual(acceptance.cases.filter(c=>c.id==='PIPE-01').map(c=>c.phase),['pre']);
   assert.deepEqual(Object.keys(target.workPackets).filter(k=>target.workPackets[k].acceptance.includes('PIPE-01')),['M12']);
   const allowed=new Set([...target.engineering,...target.governance,...target.workPackets.M12.paths]);
-  assert(roadmap.pipelineScope.paths.every(p=>allowed.has(p)));
+  const grant=roadmap.integrationScope;
+  const binding='src/adapters/bindings.ts';
+  assert.deepEqual(grant.answers,{A:'Y',B:'Y',C:'Y',D:'Y',E:'Y'});
+  assert.equal(grant.decisionSha256,target.integrationDecisionDigest);
+  assert.equal(grant.references.paths,roadmap.matrixScope.scopeSha256);
+  assert.equal(grant.priorTarget,'36d94fe71ce359e15f2d4de33b18b176531df48b9b47148ef4670d67b9971a15');
+  for(const contract of [roadmap,engineering,acceptance]){
+    assert.equal(contract.integrationDecisionSha256,grant.decisionSha256);
+    assert.deepEqual(contract.integrationPolicy,roadmap.integrationPolicy);
+  }
+  const extra=[binding,'src/server/dashboard.ts','src/orchestration/monitor.ts',
+    'test/regression/runtime-v011-m9.test.mjs','test/regression/runtime-v011-m12.test.mjs',
+    ...['Monitor.tsx','types.ts','model.ts','api.ts','styles.css'].map(f=>'dashboard/src/'+f)];
+  assert.deepEqual(grant.paths,[...new Set([...roadmap.matrixScope.paths,...extra])]);
+  assert(grant.paths.every(p=>allowed.has(p)||target.workPackets.M9.paths.includes(p)));
+  assert(allowed.has(binding));
+  assert(!roadmap.matrixScope.paths.includes(binding));
+  assert(roadmap.pipelineScope.paths.every(p=>p!==binding&&allowed.has(p)));
   assert(roadmap.matrixScope.paths.every(p=>allowed.has(p)));
 }
 
@@ -189,6 +208,20 @@ export function evaluateV011(root,request) {
     assert.deepEqual(coverage.runtime,matrix.paths);
     assert.deepEqual(coverage.isolatedOnly,roadmap.projectMatrix);
     assert.equal(coverage.otherRepositoryWrites,false);
+    const integration=roadmap.integrationScope;
+    assert.equal(a.integrationPriorTarget,integration.priorTarget);
+    const decisionBytes=readFileSync(a.integrationDecisionRef);
+    assert.equal(hash(decisionBytes),integration.decisionSha256);
+    const decision=JSON.parse(decisionBytes);
+    assert.equal(decision.source,integration.source);
+    assert.equal(decision.priorTarget,integration.priorTarget);
+    assert.deepEqual(decision.answers,integration.answers);
+    assert.deepEqual(decision.references,integration.references);
+    for(const [name,digest] of Object.entries(integration.references))
+      assert.equal(hash(readFileSync(a.integrationReviewRefs[name])),digest);
+    for(const flag of ['extraSpendAuthorized','releaseAuthorized','productionOnboarding','otherRepositoryWrites'])
+      assert.equal(decision[flag],false);
+    git('merge-base','--is-ancestor',integration.source,'HEAD');
     if (!coversMilestone(a.milestones,key,target.workPackets))
       return result('BLOCKED','Missing or invalid milestone grant.');
     const files=implementationPaths(target,roadmap,key,request.intent);

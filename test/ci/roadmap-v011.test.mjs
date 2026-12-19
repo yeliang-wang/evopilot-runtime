@@ -106,3 +106,23 @@ test('PIPE-01 punctuation and case never widen the reviewed paths',async()=>{
     assert.deepEqual(implementationPaths(target,roadmap,'M2',intent),[]);
   }
 });
+
+test('integration review is exact and does not reopen either earlier packet',async()=>{
+  const {implementationPaths,checkPipelineScope}=await import('../../scripts/roadmap-v011.mjs');
+  const load=file=>JSON.parse(readFileSync(join(root,'governance',file+'-v011.json')));
+  const inputs=[load('target'),load('roadmap'),load('release/roadmap'),load('acceptance')];
+  const [t,r]=inputs;
+  const paths=intent=>implementationPaths(t,r,'M12','runtime-v0.11/M12: '+intent);
+  const f='src/adapters/bindings.ts';
+  assert(paths('INTEGRATION-AE explicit registration').includes(f));
+  assert(!paths('MATRIX-01 project').includes(f));
+  assert(!paths('PIPE-01 project').includes(f));
+  assert.deepEqual(paths('integration-ae project'),[]);
+  for(const change of [x=>x[1].integrationScope.answers.A='N',x=>x[2].integrationPolicy.monitor='write',
+    x=>x[1].integrationScope.paths.push('src/server/http.ts'),x=>x[3].integrationDecisionSha256='',
+    x=>x[0].workPackets.M12.paths.splice(x[0].workPackets.M12.paths.indexOf(f),1)]){
+    const copy=structuredClone(inputs);
+    change(copy);
+    assert.throws(()=>checkPipelineScope(...copy));
+  }
+});

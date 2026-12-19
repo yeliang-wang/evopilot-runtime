@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { execFileSync,spawnSync } from 'node:child_process';
 import { readdirSync,existsSync,readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync,mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +17,9 @@ import { RuntimeStore } from '../../dist/server/store.js';
 import { initializeCredentials,tokenDigest } from '../../dist/server/security.js';
 import { startRuntimeServer } from '../../dist/server/http.js';
 import { createDefinitionService } from '../../dist/lifecycle/service.js';
+import { bindingRequirements } from '../../dist/lifecycle/bindings.js';
+import { createRegisteredBindings,openRegisteredBindings,validateResourceDefinition } from '../../dist/adapters/bindings.js';
+import { inspectExternalAgent } from '../../dist/adapters/external-agent.js';
 import { readBudgetLedger } from '../../dist/orchestration/budget.js';
 import { modelBilling } from '../../dist/orchestration/profiles.js';
 import { byteDigest,valueDigest as hash } from '../../dist/lifecycle/base.js';
@@ -27,7 +31,70 @@ import { lifecycle,yaml,syntheticBindings } from '../fixtures/lifecycle-v090.mjs
 const projectId='alpha',workspaceId='fixture',instanceId='example',expiresAt='2099-01-01T00:00:00Z';
 const actor={id:'operator',projects:[projectId],revision:1,expiresAt,
   permissions:['read','execution.request','draft.write','definition.activate']};
-async function setup(t,concurrency=1){
+const agentRole='config.implementation.agentBindingRef';
+function registration(store,routes,changes={},scope={}){
+  const path=fileURLToPath(new URL('../../dist/orchestration/service.js',import.meta.url));
+  const definition={kind:'agent',adapter:'runtime-orchestration',schema:'runtime-orchestration-binding/v1',
+    serviceId:store.serviceId,stateRoot:store.root,entry:{path,digest:byteDigest(readFileSync(path))},routes,...changes};
+  const fields={workspaceId,projectId,role:agentRole,revision:1,expiresAt,...scope};
+  const configurationDigest=hash({...fields,definition});
+  return {...fields,ref:'binding:runtime-orchestration/'+configurationDigest.slice(7),definition:{...definition,configurationDigest}};
+}
+function saveResource(path,resource){
+  writeFileSync(path,JSON.stringify({schema:'runtime-integrations/v1',workspaceId,revision:1,platforms:[],
+    credentials:[],owners:[],resources:resource?[resource]:[]}),{mode:0o600});
+}
+
+test('Runtime orchestration registration binds a live installation, protected settings and a distinct reference',async t=>{
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'runtime-registration-')));
+  const store=new RuntimeStore(join(dir,'state'),workspaceId),path=join(dir,'integrations.json');
+  t.after(()=>{store.close();rmSync(dir,{recursive:true,force:true});});
+  let queries=0;
+  const provider=createRegisteredBindings(path,workspaceId,{agent(){queries++;throw Error('Unexpected Codex probe');}},()=>store);
+  const routes=['host-subagent','opencode'],valid=registration(store,routes);
+  async function inspect(resource,ref=resource?.ref??valid.ref,principal=actor){
+    saveResource(path,resource);
+    const data=lifecycle();
+    data.config.implementation.agentBindingRef=ref;
+    const definition=compileLifecycle(yaml(data),projectId).effective;
+    const checks=await provider(definition,principal,bindingRequirements(definition),AbortSignal.timeout(2000));
+    // No other integration is registered. Isolation of this check must not make the whole definition ready.
+    assert.ok(checks.some(c=>c.path!==agentRole&&c.status==='INVALID'));
+    return checks.find(c=>c.path===agentRole);
+  }
+  const first=await inspect(valid);
+  assert.equal(first.status,'VALID');
+  assert.equal((await inspect(valid)).factsDigest,first.factsDigest);
+  assert.ok(!JSON.stringify(first).includes(dir));
+  await assert.rejects(inspect(valid,valid.ref,{...actor,projects:['other']}));
+  const {entry}=valid.definition;
+  for(const invalid of [null,registration(store,[]),registration(store,['codex']),
+    registration(store,['opencode','opencode']),registration(store,routes,{serviceId:'other'}),
+    registration(store,routes,{stateRoot:dir}),registration(store,routes,{schema:'runtime-agent-handoff/v1'}),
+    registration(store,routes,{entry:{...entry,path}}),registration(store,routes,{entry:{...entry,digest:hash('wrong')}}),
+    registration(store,routes,{executable:entry}),registration(store,routes,{executionAuthorized:true}),
+    registration(store,routes,{}, {projectId:'other'}),registration(store,routes,{}, {expiresAt:'2024-01-01T00:00:00Z'}),
+    {...valid,definition:{...valid.definition,configurationDigest:hash('changed')}},
+    {...valid,revision:2},{...valid,ref:'binding:legacy/codex'}]){
+    assert.equal((await inspect(invalid)).status,'INVALID');
+  }
+  await assert.rejects(inspect(registration(store,routes,{}, {workspaceId:'other'})),{code:'INTEGRATION_SCOPE'});
+  const narrowed=registration(store,['host-subagent']);
+  assert.equal((await inspect(narrowed,valid.ref)).status,'INVALID');
+  assert.notEqual((await inspect(narrowed)).factsDigest,first.factsDigest);
+  assert.throws(()=>validateResourceDefinition(valid),{code:'ORCHESTRATION_SERVICE_REQUIRED'});
+  await assert.rejects(inspectExternalAgent(valid.definition,AbortSignal.timeout(1000)));
+  const executable=join(dir,'codex');
+  writeFileSync(executable,'#!/bin/sh\nprintf "codex-cli test\\n"\n',{mode:0o700});
+  const legacy={kind:'agent',adapter:'codex',executable:{path:executable,digest:byteDigest(readFileSync(executable))},
+    hostId:'legacy',version:'test',workspaceRoot:dir};
+  assert.equal((await inspect({...valid,definition:legacy})).status,'INVALID');
+  assert.equal(queries,0);
+  assert.doesNotThrow(()=>validateResourceDefinition({...valid,ref:'binding:legacy/codex',definition:legacy}));
+  assert.equal((await inspectExternalAgent(legacy,AbortSignal.timeout(2000))).adapter,'codex');
+});
+
+async function setup(t,concurrency=1,routes){
   const dir=realpathSync(mkdtempSync(join(tmpdir(),'runtime-host-'))),root=join(dir,'state');
   let server,seq=0;
   t.after(async()=>{await server?.close();rmSync(dir,{recursive:true,force:true});});
@@ -38,8 +105,22 @@ async function setup(t,concurrency=1){
   const data=lifecycle();data.config.plan.budget.timeoutSeconds=120;data.config.verification.budget.timeoutSeconds=120;
   data.config.plan.budget.maxAttempts=2;data.config.verification.budget.maxAttempts=2;
   if(concurrency>1)for(const stage of [data.config.plan,data.config.verification])stage.budget.maxConcurrency=concurrency;
-  const source=yaml(data),definition=compileLifecycle(source,projectId).effective;
   const db=new RuntimeStore(root,workspaceId),bindings=syntheticBindings();
+  let live=db;
+  const config=join(root,'integrations.json');
+  const agent=routes?registration(db,routes):null;
+  if(agent){
+    saveResource(config,agent);
+    data.config.implementation.agentBindingRef=agent.ref;
+    const synthetic=bindings.provider,registered=createRegisteredBindings(config,workspaceId,{},()=>live);
+    // Keep external owner/platform fixtures, but use the same protected agent
+    // check for activation, stage admission and repeated dispatch after restart.
+    bindings.provider=async(...args)=>{
+      const real=await registered(...args);
+      return (await synthetic(...args)).map(row=>row.path===agentRole?real.find(v=>v.path===agentRole):row);
+    };
+  }
+  const source=yaml(data),definition=compileLifecycle(source,projectId).effective;
   const definitions=createDefinitionService(db,bindings.provider);
   const check=await definitions.read(actor,projectId,'lifecycle.definition.validate',{yaml:source});
   const saved=await definitions.write(actor,projectId,'lifecycle.definition.save-and-activate',
@@ -66,7 +147,12 @@ async function setup(t,concurrency=1){
   git('init','--template=',repository);mkdirSync(join(repository,'src'));writeFileSync(join(repository,'src','file'),'test');
   git('-C',repository,'add','.');git('-C',repository,'-c','user.name=Local','-c','user.email=test@example.invalid','commit','-m','fixture');
   const baseCommit=git('-C',repository,'rev-parse','HEAD');
-  const start=async()=>{server=await startRuntimeServer({stateRoot:root,workspaceId},bindings.provider,async()=>authority);};
+  const start=async()=>{
+    const integrations=agent?await openRegisteredBindings(config,workspaceId):null;
+    if(integrations)t.after(()=>integrations.close());
+    const executor=integrations?(store,services)=>{live=store;return integrations.executor(store,services);}:undefined;
+    server=await startRuntimeServer({stateRoot:root,workspaceId},bindings.provider,async()=>authority,undefined,executor);
+  };
   await start();
   const headers=who=>({authorization:'Bearer '+tokens[who],'content-type':'application/json'});
   const post=async(body,who='operator',status=200,proof=sessionProof)=>{
@@ -82,7 +168,7 @@ async function setup(t,concurrency=1){
   const workflow={definitionRevisionId,subprocesses:[],roles:[{id:'design',route:'host-subagent',profileId:'local',
     tools:['read'],paths:['src']}],tasks:[{id:'task',roleId:'design',purpose:'design',dependsOn:[],writePaths:[]}],
     budget:{project:limit,instance:limit,role:limit,profile:limit,credential:limit,maxRetries:0,failureThreshold:2}};
-  async function activate(automatic=false){
+  async function activate(automatic=false,expectedStatus=200){
     await write('orchestration.workflow.save',{workflow,draftRevision:0});
     const {validationDigest}=await read('orchestration.workflow.validate');
     const {workflowDigest}=await write('orchestration.workflow.activate',{validationDigest});
@@ -93,11 +179,13 @@ async function setup(t,concurrency=1){
         costMicros:null,wallMs:Math.floor(110000/concurrency),
         prompt:'Read the fixture file',dataClasses:['source'],maxCalls:1}))};
     protect('run-permit',instanceId,grant);
-    return write('orchestration.run.start',{instanceId,workflowDigest,permitDigest:hash(grant),automatic});
+    const request=await envelope('orchestration.run.start',{instanceId,workflowDigest,permitDigest:hash(grant),automatic});
+    const response=await post(request,'operator',expectedStatus);
+    return expectedStatus===200?response.result:response;
   }
   const restart=async fn=>{await server.close();server=null;const s=new RuntimeStore(root,workspaceId);
     try{fn?.(s);}finally{s.close();}await start();};
-  return {root,post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,git,repository,baseCommit,
+  return {root,post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,git,repository,baseCommit,agent,config,
     origin:server.url,headers:headers('operator'),
     async client(){
       const c=new Client({name:'test-neutral-client',version:'1'},{capabilities:{}});
@@ -105,6 +193,32 @@ async function setup(t,concurrency=1){
       return c;
     }};
 }
+
+test('Runtime orchestration registration rejects a workflow outside its allowed routes before a task can start',async t=>{
+  const f=await setup(t,1,['opencode']);
+  assert.equal((await f.activate(false,409)).code,'STAGE_NOT_ADMITTED');
+  assert.equal(await f.read('orchestration.budget.inspect'),null);
+  assert.ok(!existsSync(join(f.root,'task-trees')));
+});
+
+test('Runtime orchestration registration is checked again after restart and grants no run permit',async t=>{
+  const f=await setup(t,1,['host-subagent']);
+  await f.activate();
+  await f.restart();
+  const request=await f.envelope('orchestration.task.prepare',{instanceId,taskId:'task'});
+  saveResource(f.config,{...f.agent,revision:2});
+  assert.equal((await f.post(request,'operator',409)).code,'STAGE_NOT_ADMITTED');
+  saveResource(f.config,f.agent);
+  const permit=join(f.root,'run-permit-'+hash([workspaceId,projectId,instanceId]).slice(7)+'.json');
+  const original=readFileSync(permit);
+  rmSync(permit);
+  assert.equal((await f.post(request,'operator',409)).code,'BINDING_REQUIRED');
+  assert.equal(await f.read('orchestration.budget.inspect'),null);
+  assert.ok(!existsSync(join(f.root,'task-trees')));
+  writeFileSync(permit,original,{mode:0o600});
+  await f.post(request);
+  assert.equal((await f.read('orchestration.run.inspect',{instanceId})).run.tasks[0].progress.phase,'OFFERED');
+});
 
 async function handBackAndRestore(f,expected,tamper=false){
   const command=action=>f.write('orchestration.run.control',{instanceId,action,reasonDigest:hash(action)});

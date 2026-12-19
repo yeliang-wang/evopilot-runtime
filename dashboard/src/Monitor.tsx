@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {ApiError,feedbackMonitor,readMonitorPages} from './api';
 import {FeedbackMonitorGraph,Graph,TaskGraph} from './Graph';
-import {feedbackStageLabels,feedbackStatusLabels,stageLabels,lastHostReport,type FeedbackCase,type FeedbackMonitorPage} from './model';
-import type {MonitorPage,Session,ExecutionRoute,RunProjection} from './types';
+import {feedbackStageLabels,feedbackStatusLabels,pipelineStates,stageLabels,lastHostReport,type FeedbackCase,type FeedbackMonitorPage} from './model';
+import type {MonitorPage,Session,ExecutionRoute,RunProjection,ProjectPipeline} from './types';
 
 const labels:Record<string,string>={PENDING:'待进行',RUNNING:'进行中',UNKNOWN:'结果待核对',FAILED:'未通过',PASSED:'已通过'};
 const attemptPhases:Record<string,string>={DISPATCHING:'等待派发',WAITING_AGENT:'等待编码 Agent',CI_PENDING:'CI 排队中',CI_RUNNING:'CI 运行中',RUNNING:'进行中',UNKNOWN:'结果待核对',COMPLETE:'已通过',FAILED:'未通过'};
@@ -50,6 +50,30 @@ function FeedbackReviewPanel({entry,observedAt,connected}:{
  </section>;
 }
 
+function PipelinePanel({snapshot,connected}:{snapshot:ProjectPipeline;connected:boolean}){
+ const [overdue,setOverdue]=useState(false);
+ useEffect(()=>{
+  setOverdue(false);
+  const timer=setTimeout(()=>setOverdue(true),6000);
+  return()=>clearTimeout(timer);
+ },[snapshot]);
+ const stale=snapshot.stale||!connected||overdue;
+ return <section className="panel pipeline-panel" data-testid="pipeline-monitor" data-stale={stale}
+  aria-labelledby="pipeline-heading">
+  <div className="section-heading"><h2 id="pipeline-heading">项目流水线</h2>
+   <span role="status" className="muted">{stale?'状态已过期，等待重新核对。':'只读 · 最近更新的运行'}</span>
+  </div>
+  {snapshot.runs.length?<div className="table-scroll"><table aria-label="项目流水线运行状态">
+   <thead><tr><th>运行编号</th><th>状态</th><th>实跑</th><th>复用</th><th>事件序号</th></tr></thead>
+   <tbody>{snapshot.runs.map(run=><tr key={run.runId} data-pipeline-run={run.runId} data-state={run.state}>
+    <td><code>{run.runId}</code></td><td><span className="status">{pipelineStates[run.state]}</span></td>
+    <td data-executed={run.executed}>{run.executed}</td><td data-reused={run.reused}>{run.reused}</td>
+    <td data-sequence={run.sequence}>{run.sequence}</td>
+   </tr>)}</tbody>
+  </table></div>:!stale?<p className="muted">暂无可核对的运行。</p>:null}
+ </section>;
+}
+
 export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>void}){
  const target=new URLSearchParams(location.search).get('instance')??'';
  const [page,setPage]=useState<MonitorPage|null>(null),[selected,setSelected]=useState(''),[node,setNode]=useState(''),[message,setMessage]=useState('正在连接实时事件…'),[error,setError]=useState(''),[loading,setLoading]=useState(true),[pages,setPages]=useState(1),[connected,setConnected]=useState(false);
@@ -59,6 +83,7 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
  const revision=useRef(0),sequence=useRef(0),pageCount=useRef(pages),refreshPage=useRef<(()=>void)|null>(null);pageCount.current=pages;
  useEffect(()=>{
   let closed=false,source:EventSource|undefined,timer:ReturnType<typeof setTimeout>|undefined,refreshing=false,queued=false,cursor='',streamOpen=false,snapshotReady=false,snapshotFailed=false,requiredRevision=0,recovery:ReplayGap|null=null;sequence.current=0;revision.current=0;setPage(null);setFeedback(null);setFeedbackId('');setSelected('');setNode('');setLoading(true);setRecoveryNotice('');setConnected(false);setError('');setMessage('正在连接实时事件…');
+  let hasPipeline=false,tick=0;
   function syncConnection(){
    const live=streamOpen&&snapshotReady&&recovery===null;setConnected(live);
    setMessage(!streamOpen||snapshotFailed?'实时连接中断，保留最后已核对状态。':recovery?'事件缺口正在核对当前快照。':live?'实时连接已建立':'正在核对实时状态…');
@@ -81,6 +106,7 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
     if(!closed){
     if(current.projectId!==session.projectId||!counter(current.revision)||current.revision<Math.max(revision.current,requiredRevision,recovery?.resumeRevision??0))throw new ApiError('SNAPSHOT_STALE','恢复快照尚未覆盖当前项目的事件缺口。',409);
     revision.current=current.revision;snapshotReady=true;snapshotFailed=false;setPage({...current,instances:all});setError('');setLoading(false);setSelected(old=>all.some(i=>i.id===old)?old:target||all[0]?.id||'');
+    hasPipeline=!!current.projectPipeline;
     setFeedback(currentFeedback);
     const cases=currentFeedback?.cases??[];
     setFeedbackId(old=>cases.some(entry=>entry.id===old)?old:cases[0]?.id??'');
@@ -116,7 +142,9 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
     void refresh();if(timer)clearTimeout(timer);timer=setTimeout(reconnect,3000);
    });
   }
-  refreshPage.current=()=>void refresh();void refresh();reconnect();const poll=setInterval(()=>void refresh(),10000);
+  // The project journal advances independently of lifecycle events.
+  refreshPage.current=()=>void refresh();void refresh();reconnect();
+  const poll=setInterval(()=>{if(++tick%5===0||hasPipeline)void refresh();},2000);
   return()=>{closed=true;refreshPage.current=null;source?.close();if(timer)clearTimeout(timer);clearInterval(poll);};
  },[session.serviceId,session.projectId,session.principalId,session.csrf]);
  useEffect(()=>{if(pages>1)refreshPage.current?.();},[pages]);
@@ -127,6 +155,7 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
   <div className="monitor-strip" role="status" data-project-id={page?.projectId} data-snapshot-revision={page?.revision} data-snapshot-observed-at={page?.observedAt}><span>{message}</span><span>{page?'最近核对 '+new Date(page.observedAt).toLocaleTimeString():''}</span></div>
   {recoveryNotice?<div className="notice" role="status" data-testid="monitor-recovery">{recoveryNotice}</div>:null}
   {error?<div role="alert" className="notice error">{error} 当前显示结果不代表持续在线。</div>:null}
+  {page?.projectPipeline?<PipelinePanel snapshot={page.projectPipeline} connected={connected}/>:null}
   {feedback?.cases.length&&page?.instances.length?<div className="button-row" aria-label="监控类型">
    <button type="button" aria-pressed={monitorMode==='feedback'} onClick={()=>setMonitorMode('feedback')}>反馈流程</button>
    <button type="button" aria-pressed={monitorMode==='base'} onClick={()=>setMonitorMode('base')}>常规实例</button>

@@ -2,7 +2,9 @@
 
 English | [简体中文](README_CN.md)
 
-**In development.** The source version is 0.11.0. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) may be unavailable until publication. For the published version see the [v0.10.0 record](CHANGELOG.md#0100-preview).
+**Development source for v0.11.0.** Check the [release list](https://github.com/yeliang-wang/evopilot-runtime/releases) for available downloads. For v0.10.0 see the [release record](CHANGELOG.md#0100-preview) and the [installation instructions](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README.md#install-a-release-tarball).
+
+The [v0.11.0 target after publication](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is for tag verification. Until publication the page may return 404.
 
 Runtime is an independent lifecycle service. It owns project definitions, goals, targets, instances, execution gates, receipts and audit. The Runtime Expert in Codex uses Streamable HTTP MCP for project configuration and readback. The feedback loop delegates coding to Cursor Cloud.
 

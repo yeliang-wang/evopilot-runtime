@@ -113,5 +113,14 @@
     "evopilot-ontology",
     "evopilot-harness"
   ],
-  "matrixReviewSha256": "2f7311b988d1f270cd4d49343ca8b32dc4948222367630302a92f91e16765e70"
+  "matrixReviewSha256": "2f7311b988d1f270cd4d49343ca8b32dc4948222367630302a92f91e16765e70",
+  "integrationPolicy": {
+    "matrix": "overlap-deny-then-fail-same-ledger",
+    "request": "project-principal-id-input",
+    "monitor": "registered-read-only",
+    "executor": "explicit-orchestration-or-codex-handoff",
+    "links": "available-before-exact-after",
+    "maintenance": "project-plan-and-reproducible-manifest"
+  },
+  "integrationDecisionSha256": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da"
 }

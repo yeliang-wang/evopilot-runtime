@@ -22,6 +22,7 @@ import { readRegisteredNativeToolchain } from './config.js';
 import { createImplementationStageAdapters } from './implementation-stages.js';
 import { releaseDocuments } from './documents.js';
 import type { RuntimeStore, Receipt } from '../server/store.js';
+import { readWorkflowRevision } from '../orchestration/workflow.js';
 import {createNativeQualificationService,createClosedFixtureQualificationProducer,qualifyEvidence,type NativeQualificationService,type NativeQualificationBindings,type ProtectedQualificationFacts,type QualificationAction,type QualificationMutationContext} from '../lifecycle/evidence-qualification.js';
 import {LC20_CHILDREN,type QualificationSelection,type TypedCurrentExecutionCapture,type Lc20ProducerContract,type OriginalEvidenceExecution,type EvidenceInputManifest,type DifferentialEvidenceSelection,type DifferentialEvidenceCatalog,type DifferentialEvidenceCase,type RawEvidenceOutcome} from '../lifecycle/correction-contract.js';
 import {createQualificationAssessmentAuthority,QUALIFICATION_AUTHORITY_READS,QUALIFICATION_AUTHORITY_WRITES,type QualificationAssessmentPlan,type PrincipalLookup} from './authority.js';
@@ -197,9 +198,53 @@ const roles:Record<string,string>={
   'extension.check':'check','extension.requirement':'check','extension.mapping':'evidence-map','extension.review':'review','extension.workflow':'workflow',
 };
 function expectedKind(role:string):string{const kind=roles[role]??(/^config\.(plan|implementation|verification|release-decision|closure)\.requiredChecks$/.test(role)?'check':undefined);if(!kind)reject('UNKNOWN_RESOURCE_ROLE','Resource is not a publisher-supported configuration role');return kind;}
+
+const orchestrationPrefix = 'binding:runtime-orchestration/';
+interface OrchestrationContext { store:RuntimeStore; definition:EffectiveDefinition; }
+
+// Only the service composition has the live store. The Codex handoff adapter
+// deliberately calls validation without it and cannot consume this registration.
+function validateOrchestration(resource:ResourceRegistration, context?:OrchestrationContext):void {
+  if(!context)reject('ORCHESTRATION_SERVICE_REQUIRED','Use the registered Runtime orchestration service',409);
+  const {store,definition}=context;
+  const {workspaceId,projectId,role,revision,expiresAt}=resource;
+  const d=resource.definition;
+  exact(d,['kind','adapter','schema','serviceId','stateRoot','entry','routes','configurationDigest']);
+  if(d.schema!=='runtime-orchestration-binding/v1'||workspaceId!==store.workspaceId||
+     projectId!==definition.projectId||atPath(definition.semantic,role)!==resource.ref||
+     d.serviceId!==store.serviceId||d.stateRoot!==store.root||directory(store.root)!==store.root||
+     !(Date.parse(expiresAt)>Date.now()))
+    reject('ORCHESTRATION_SCOPE','A current registration for this installation, workspace and project is required',403);
+  const root=lstatSync(store.root);
+  if(root.uid!==process.getuid?.()||(root.mode&0o777)!==0o700)
+    reject('ORCHESTRATION_SCOPE','Runtime state must remain private',403);
+  const entry=record(d.entry);
+  if(entry.path!==fileURLToPath(new URL('../orchestration/service.js',import.meta.url)))
+    reject('ORCHESTRATION_ENTRY','Use the orchestration entry from the running Runtime installation',409);
+  verifyResourceFile(entry);
+  const {configurationDigest,...settings}=d;
+  const pin=valueDigest({workspaceId,projectId,role,revision,expiresAt,definition:settings});
+  if(configurationDigest!==pin||resource.ref!==orchestrationPrefix+pin.slice(7))
+    reject('ORCHESTRATION_CHANGED','Review and activate the exact registered orchestration settings',409);
+  const routes=strings(d.routes,2);
+  if(routes.some(route=>route!=='host-subagent'&&route!=='opencode'))
+    reject('ORCHESTRATION_ROUTE','Unsupported orchestration route',409);
+  // A definition can be activated before a workflow exists. Admission and
+  // dispatch revalidate it against the actual activated roles and task pins.
+  const active=store.object(projectId,'orchestration-workflow','active');
+  if(active){
+    const {effective}=readWorkflowRevision(workspaceId,projectId,active);
+    if(effective.semanticDigest===definition.semanticDigest&&
+       (effective.roles.some(role=>!routes.includes(role.route))||
+        effective.tasks.some(({pin})=>!routes.includes(pin.route)||
+          !effective.roles.some(role=>role.id===pin.roleId&&role.route===pin.route))))
+      reject('ORCHESTRATION_ROUTE','Workflow exceeds the registered execution routes',403);
+  }
+}
+
 /** Configurable facts are deliberately separate from owner grades, actual
  * evidence and execution authority. A typed resource is never a future PASS. */
-export function validateResourceDefinition(resource:ResourceRegistration):void{
+export function validateResourceDefinition(resource:ResourceRegistration, context?:OrchestrationContext):void{
   const d=record(resource.definition),kind=expectedKind(resource.role);if(d.kind!==kind)reject('RESOURCE_KIND_MISMATCH','Resource type does not match its lifecycle role');
   const fields=(required:string[],optional:string[]=[])=>exact(d,['kind',...required],optional);
   const yes=(k:string)=>{if(d[k]!==true)reject('INVALID_RESOURCE','Required resource safeguard cannot be disabled');};
@@ -212,7 +257,14 @@ export function validateResourceDefinition(resource:ResourceRegistration):void{
     case 'compatibility':fields(['strategy','allowUnreviewedDrift']);fixed('strategy','exact-pins');fixed('allowUnreviewedDrift',false);break;
     case 'review':fields(['reviewerIds','evidenceRequired']);strings(d.reviewerIds,128).forEach(slug);yes('evidenceRequired');break;
     case 'recovery':fields(['strategy','onUnknown','maxAttempts']);fixed('strategy','inspect-original');fixed('onUnknown','BLOCK');if(!Number.isSafeInteger(d.maxAttempts)||Number(d.maxAttempts)<1||Number(d.maxAttempts)>4)reject('INVALID_RESOURCE','Recovery attempts must fit publisher limits');break;
-    case 'agent':fields(['adapter','executable','version','hostId','workspaceRoot']);fixed('adapter','codex');{const file=record(d.executable);exact(file,['path','digest']);verifyCodexExecutable(string(file.path,4096),hash(file.digest));}string(d.version);string(d.hostId);directory(d.workspaceRoot);break;
+    case 'agent': {
+      if(d.adapter==='runtime-orchestration'){validateOrchestration(resource,context);break;}
+      if(resource.ref?.startsWith(orchestrationPrefix)&&/^[0-9a-f]{64}$/.test(resource.ref.slice(orchestrationPrefix.length)))
+        reject('ORCHESTRATION_CHANGED','An orchestration reference cannot select a Codex handoff',409);
+      fields(['adapter','executable','version','hostId','workspaceRoot']);fixed('adapter','codex');
+      const file=record(d.executable);exact(file,['path','digest']);verifyCodexExecutable(string(file.path,4096),hash(file.digest));
+      string(d.version);string(d.hostId);directory(d.workspaceRoot);break;
+    }
     case 'workflow':fields(['platformRef','purpose','outputContract'],['qualificationProducer']);if(d.qualificationProducer!==undefined){const q=record(d.qualificationProducer);exact(q,['registrationRef','caseId','mode']);ref(q.registrationRef);if(q.caseId!=='LC20'||!['EXECUTE','INVENTORY'].includes(String(q.mode)))reject('INVALID_RESOURCE','Only the fixed LC20 producer workflow is supported');}ref(d.platformRef);if(!['build','verify','publish','smoke','prepare'].includes(String(d.purpose)))reject('INVALID_RESOURCE','Unknown workflow purpose');fixed('outputContract','runtime-ci/v1');break;
     case 'toolchain':fields(['executables']);for(const raw of list(d.executables,32)){const e=record(raw);exact(e,['file','version']);verifyResourceFile(e.file,true);string(e.version);}break;
     case 'artifact-store':fields(['platformRef','retentionDays']);ref(d.platformRef);if(!Number.isSafeInteger(d.retentionDays)||Number(d.retentionDays)<1||Number(d.retentionDays)>365)reject('INVALID_RESOURCE','Invalid artifact retention');break;
@@ -244,7 +296,8 @@ function inventory(asset:Asset,owner:Owner):{criteria:Set<string>;variants:Set<s
   const cases=packageFile(asset.package,entry.cases);
   return{criteria:new Set(list(bindings.requirements).map(r=>string(record(r).id))),variants:new Set(strings(coverage.requiredCaseIds)),semantic:new Set([...list(coverage.expectedEntities).map(r=>string(record(r).id,1024)),...strings(coverage.requiredShapeIds)]),pairs:new Set(list(cases.cases).flatMap(raw=>{const c=record(raw);return strings(c.requirementIds).map(id=>id+'\0'+string(c.id));}))};
 }
-export function createRegisteredBindings(configPath:string,workspaceId:string,connections:BindingConnections):DefinitionBindingProvider{
+export function createRegisteredBindings(configPath:string,workspaceId:string,connections:BindingConnections,
+                                         serviceStore?:()=>RuntimeStore|undefined):DefinitionBindingProvider{
   return async(definition,actor,requirements,signal)=>{
     authorize(actor,definition.projectId,'read');const config=readIntegrationConfiguration(configPath,workspaceId),configDigest=valueDigest(config),now=Date.now(),projectId=definition.projectId;
     if(canonical(requirements)!==canonical(bindingRequirements(definition)))reject('BINDING_SET_CHANGED','Binding verification requires the complete exact definition');
@@ -253,7 +306,8 @@ export function createRegisteredBindings(configPath:string,workspaceId:string,co
     const resource=(reference:unknown,role:string):ResourceRegistration=>{
       fresh();const r=config.resources.find(r=>r.ref===ref(reference)&&r.projectId===projectId);
       if(!r||r.role!==role||Date.parse(r.expiresAt)<=Date.now())reject('RESOURCE_NOT_CURRENT','Current scoped resource with the exact lifecycle role is required',409);
-      validateResourceDefinition(r);return r;
+      const store=r.definition.adapter==='runtime-orchestration'?serviceStore?.():undefined;
+      validateResourceDefinition(r,store?{store,definition}:undefined);return r;
     };
     const platform=async(reference:unknown):Promise<PlatformReadiness>=>{
       const key=ref(reference);let pending=platforms.get(key);if(!pending){const p=configuredPlatform(config,actor,projectId,key),c=config.credentials.find(c=>c.ref===p.credentialRef)!;
@@ -311,7 +365,10 @@ export function createRegisteredBindings(configPath:string,workspaceId:string,co
           if(d.purpose!==purposes[role])reject('RESOURCE_KIND_MISMATCH','Workflow purpose differs from its lifecycle stage');
         }
         if(d.kind==='baseline'&&d.branch!==atPath(definition.semantic,'config.implementation.defaultBranch'))reject('PLATFORM_SCOPE','Baseline branch differs from the selected repository');
-        if(d.kind==='agent'){
+        if(d.kind==='agent'&&d.adapter==='runtime-orchestration'){
+          observations.push({adapter:d.adapter,configurationDigest:d.configurationDigest,
+            modelInvoked:false,executionAuthorized:false,releaseAuthorized:false});
+        }else if(d.kind==='agent'){
           const identity=await (connections.agent??inspectExternalAgent)(d,signal);
           if(identity.adapter!=='codex'||identity.version!==d.version||identity.executableDigest!==record(d.executable).digest||identity.hostId!==d.hostId||identity.modelInvoked!==false)reject('AGENT_IDENTITY_CHANGED','External Agent observation differs from its registered identity');observations.push(identity);
         }
@@ -439,7 +496,7 @@ export async function openRegisteredBindings(configPath:string,workspaceId:strin
     if(connectedDigest!==expected||connectionDigest(readIntegrationConfiguration(configPath,workspaceId))!==expected)reject('OWNER_CONNECTION_CHANGED','Owner configuration changed while connecting',409);
     return config;
   }
-  const registered=createRegisteredBindings(configPath,workspaceId,connections);
+  const registered=createRegisteredBindings(configPath,workspaceId,connections,()=>serviceStore);
   const provider:DefinitionBindingProvider=async(definition,actor,requirements,signal)=>{
     await ensure(signal);return registered(definition,actor,requirements,signal);
   };

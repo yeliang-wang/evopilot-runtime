@@ -2,7 +2,9 @@
 
 English | [简体中文](zh-CN/runtime-v011-preview.md) | [Migration and rollback](runtime-v011-migration.md)
 
-**Development source only.** The [published v0.10.0 guide](runtime-v010-preview.md) applies to the previous installation. Rehearse with an isolated project, a protected service root and a dedicated repository. Keep daily installations and pending legacy handoffs intact.
+Use the [release list](https://github.com/yeliang-wang/evopilot-runtime/releases) to find published downloads. For the previous version see the [v0.10.0 installation instructions](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README.md#install-a-release-tarball) and [operator guide](runtime-v010-preview.md). Rehearse with an isolated project, a protected service root and a dedicated repository. Keep daily installations and pending legacy handoffs intact.
+
+Before publication, verify the repository and tag of the [v0.11.0 target after publication](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) without using it for downloads. Check every other link, including image attribution. A timeout blocks acceptance. After publication, verify the exact page, all six anonymous downloads and their digests, and both languages of the tagged documentation.
 
 ## Connect and inspect
 

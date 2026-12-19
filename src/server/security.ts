@@ -1,5 +1,5 @@
-import { constants, closeSync, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, parse, resolve } from 'node:path';
+import { constants, closeSync, fsyncSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { canonical, exact, record, reject, slug, string } from './errors.js';
 
@@ -95,6 +95,65 @@ export function localOrigin(value:unknown):string{
 function protectedPath(path:string):void{
   if(!isAbsolute(path)||resolve(path)!==path||realpathSync(path)!==path)reject('UNSAFE_AUTH','Use a canonical protected local configuration file',503);
 }
+
+/** The operator installs this file in the private service root. Browser input
+ * cannot select a registry, journal or grant. Recheck it on every snapshot. */
+export function projectMonitorRegistration(root:string,workspaceId:string,actor:Principal,projectId:string){
+  authorize(actor,projectId,'read');
+  const path=join(root,'project-monitor.json');
+  if(!lstatSync(path,{throwIfNoEntry:false}))return;
+  protectedPath(path);
+  const config=record(readPrivateJson(path));
+  exact(config,['schema','workspaceId','projects']);
+  if(config.schema!=='runtime-project-monitor-registry/v1'||config.workspaceId!==workspaceId||
+     !Array.isArray(config.projects)||config.projects.length>128)return;
+  const entries=config.projects.map(record);
+  const invalid=():never=>reject('MONITOR_REGISTRATION','Cannot verify the local project monitor',503);
+  if(new Set(entries.map(entry=>slug(entry.projectId))).size!==entries.length)return invalid();
+  const entry=entries.find(item=>item.projectId===projectId);
+  if(!entry)return;
+  exact(entry,['projectId','readers','expiresAt','ledgerPath','ledgerId','bindingDigest','dev','ino']);
+  if(!Array.isArray(entry.readers)||!entry.readers.length||entry.readers.length>128)return invalid();
+  const readers=new Map<string,number>();
+  for(const item of entry.readers){
+    const reader=record(item);
+    exact(reader,['principalId','revision']);
+    const id=slug(reader.principalId);
+    if(readers.has(id)||!Number.isSafeInteger(reader.revision)||Number(reader.revision)<1)return invalid();
+    readers.set(id,Number(reader.revision));
+  }
+  if(readers.get(actor.id)!==actor.revision)return;
+  const current=currentPrincipal(root,workspaceId,actor.id);
+  if(!current||current.revision!==actor.revision)return;
+  authorize(current,projectId,'read');
+  const expiresAt=string(entry.expiresAt,64);
+  if(!expiresAt.endsWith('Z')||!(Date.parse(expiresAt)>Date.now()))return invalid();
+  const ledgerId=string(entry.ledgerId,64),bindingDigest=string(entry.bindingDigest,64);
+  if(!/^[a-f0-9]{64}$/.test(ledgerId)||!/^[a-f0-9]{64}$/.test(bindingDigest))return invalid();
+  const ledgerPath=string(entry.ledgerPath,4096),folder=dirname(ledgerPath);
+  if(basename(ledgerPath)!=='journal.sqlite3'||basename(folder)!==projectId)return invalid();
+  protectedPath(ledgerPath);
+  for(const dir of [root,folder,dirname(folder)]){
+    const stat=lstatSync(dir);
+    if(!stat.isDirectory()||stat.uid!==process.getuid?.()||(stat.mode&0o777)!==0o700)return invalid();
+  }
+  privateFile(ledgerPath);
+  const stat=lstatSync(ledgerPath,{bigint:true});
+  if(String(stat.dev)!==entry.dev||String(stat.ino)!==entry.ino)return invalid();
+  // Only the controller's rollback journal profile is supported. WAL readers
+  // can create shared-memory files even on an otherwise read-only connection.
+  for(const suffix of ['-journal','-wal','-shm']){
+    if(lstatSync(ledgerPath+suffix,{throwIfNoEntry:false}))return invalid();
+  }
+  const fd=openSync(ledgerPath,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+  try{
+    const file=fstatSync(fd,{bigint:true}),header=Buffer.alloc(20);
+    if(file.dev!==stat.dev||file.ino!==stat.ino||readSync(fd,header,0,20,0)!==20||
+       header.toString('ascii',0,16)!=='SQLite format 3\0'||header[18]!==1||header[19]!==1)return invalid();
+  }finally{closeSync(fd);}
+  return {projectId,ledgerPath,ledgerId,bindingDigest,expiresAt,dev:entry.dev,ino:entry.ino};
+}
+
 export function readHostConnection(path:string):HostConnection{
   protectedPath(path);const v=record(readPrivateJson(path));exact(v,['schema','origin','workspaceId','projectId','principalId','serviceId','version','tokenRef']);
   if(v.schema!=='runtime-host-connection/v1'||localOrigin(v.origin)!==v.origin)reject('INVALID_CONNECTION','Invalid Runtime Host connection');

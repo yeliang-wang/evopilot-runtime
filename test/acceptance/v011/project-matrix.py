@@ -136,12 +136,82 @@ def _run(key, row, route, identities):
                                planSha256=p.digest(plan),
                                jobsSha256=p.digest(dict(jobs=jobs)), ledgerSha256=p.digest(row['ledger']),
                                cleanup=p.CLEANUP, modelCalls=0, networkCalls=0, releaseAuthorized=False))
-    return reg, events
+    return row
 
 
-def _isolation(row, runs, pins, identities):
+def _call(call, reg, action, run, response, identities):
+    """Redacted controller invocation. BUSY has no dispatched operation ID."""
+    from product_v011 import PIPE as p
+    identities.append(p.identifier(call['receiptId']))
+    start, end = p.count(call['startMs'], 1), p.count(call['endMs'], 1)
+    require(start < end, 'Invalid controller interval')
+    p.exact(call, dict(projectId=reg['projectId'], ledgerId=reg['ledgerId'], authorityId=reg['authorityId'],
+                       controllerSha256=reg['controllerSha256'], controllerPid=p.count(call['controllerPid'], 1),
+                       receiptId=call['receiptId'], action=action, runId=run, startMs=start, endMs=end,
+                       exit=0 if response['state'] == 'READY' else 1, response=response))
+    return start, end
+
+
+def _probes(row, projects, identities, window_start, window_end):
+    """Check the refusal, the holder's return and a separate failed job, in order."""
+    from product_v011 import PIPE as p, timestamp
+    contention, fault = row['contention'], row['fault']
+    key = fault['projectId']
+    project = projects[key]
+    reg, plan, events = project['registration'], project['plan'], project['ledger']['events']
+    first = events[0]
+    holder, denied = contention['holder'], contention['call']
+    contender, failed = p.identifier(denied['runId']), p.identifier(fault['runId'])
+    identities.extend((contender, failed))
+    common = dict(planDigest=p.digest(plan), total=len(plan['jobs']), operationId=None, releaseAuthorized=False)
+    ready = dict(common, runId=reg['runId'], state='READY', completed=1)
+    entered, returned = _call(holder, reg, 'start', reg['runId'], ready, identities)
+    require(holder['controllerPid'] == project['audit']['controllerPid']
+            and entered <= first['startMs'] < first['endMs'] <= returned, 'Wrong lock holder')
+    busy = dict(state='BLOCKED', reason='BUSY', releaseAuthorized=False)
+    start, end = _call(denied, reg, 'start', contender, busy, identities)
+    require(window_start <= start < end < window_end and denied['controllerPid'] != holder['controllerPid'],
+            'Missing independent contention during four-way overlap')
+    p.exact(contention, dict(holder=holder, holderOperationId=first['operationId'], call=denied,
+                             ledger=dict(projectId=key, ledgerId=reg['ledgerId'], runId=contender,
+                                         runs=[], events=[], effects=[])))
+
+    # Replay the journal's final dispatch and native adapter capture. Only the
+    # latter's endMs is the time of failure, never a command or status timestamp.
+    dispatch, capture = fault['events']
+    p.fields(capture, 'request response adapterPid startMs endMs')
+    operation = _operation(fault['operationId'], identities)
+    completed = p.count(fault['call']['response']['completed'])
+    job = plan['jobs'][completed]
+    subject = dict(projectId=key, runId=failed, operationId=operation, action=job['action'])
+    request = dict(subject, schema='project-pipeline-request/v1', sourceCommit=reg['sourceCommit'],
+                   job=job, planDigest=common['planDigest'], input=dict(intent='qualification'))
+    p.exact(dispatch, dict(dispatch=request))
+    p.exact(capture['request'], request)
+    result = capture['response']['result']
+    require(isinstance(result, dict) and result.get('reason') != 'BUSY', 'Invalid adapter failure')
+    p.exact(capture['response'], dict(subject, schema='project-pipeline-response/v1', status='FAIL', result=result))
+    verdict = dict(common, runId=failed, state='FAIL', completed=completed)
+    sent, received = _call(fault['call'], reg, 'resume' if completed else 'start', failed, verdict, identities)
+    observed, closed = _call(fault['monitor'], reg, 'status', failed, verdict, identities)
+    started, ended = p.count(capture['startMs'], 1), p.count(capture['endMs'], 1)
+    require(p.count(capture['adapterPid'], 1) != fault['call']['controllerPid']
+            and returned <= sent <= started < ended <= received <= observed
+            and first['endMs'] < started and received <= events[1]['startMs']
+            and closed <= timestamp(row['capturedAt']).timestamp() * 1000, 'Invalid failure chronology')
+    peers = {k: v['ledger']['events'] for k, v in projects.items() if k != key}
+    require(all(other[0]['startMs'] <= started < ended < other[0]['endMs'] for other in peers.values()),
+            'Failure outside the three other check jobs')
+    p.exact(fault, dict(projectId=key, ledgerId=reg['ledgerId'], runId=failed, operationId=operation,
+                        atMs=ended, state='FAILED', events=[dispatch, capture], call=fault['call'],
+                        monitor=fault['monitor'], leakedEffects=[],
+                        continued={k: other[-1]['operationId'] for k, other in peers.items()}))
+
+
+def _isolation(row, projects, pins, identities):
     from product_v011 import PIPE as p
     p.exact(row['runs'], pins)
+    runs = {k: (v['registration'], v['ledger']['events']) for k, v in projects.items()}
     starts = [events[0]['startMs'] for reg, events in runs.values()]
     ends = [events[0]['endMs'] for reg, events in runs.values()]
     require(max(starts) < min(ends), 'No concurrency for the four check jobs')
@@ -168,16 +238,7 @@ def _isolation(row, runs, pins, identities):
     p.exact(revocation, dict(projectId=revoked, authorityId=runs[revoked][0]['authorityId'],
                              runId=runs[revoked][0]['runId'], requestId=revocation['requestId'],
                              events=['GRANTED', 'REVOKED', 'DENIED'], effects=[]))
-    # The failed probe is distinct from the four successful qualification runs.
-    # A PASS response for an operation cannot double as proof of that operation failing.
-    fault = row['fault']
-    failed = fault['projectId']
-    require(failed in runs and max(starts) <= p.count(fault['atMs']) < min(ends), 'Missing isolated fault')
-    identities.append(p.identifier(fault['runId']))
-    p.exact(fault, dict(projectId=failed, atMs=fault['atMs'], runId=fault['runId'],
-                        operationId=_operation(fault['operationId'], identities), state='FAILED',
-                        ledgerId=runs[failed][0]['ledgerId'], monitor='FAILED', leakedEffects=[],
-                        continued={k: events[-1]['operationId'] for k, (reg, events) in runs.items() if k != failed}))
+    _probes(row, projects, identities, max(starts), min(ends))
     p.exact(row['monitor'], {k: dict(runId=reg['runId'], state='COMPLETED', jobs=events)
                              for k, (reg, events) in runs.items()})
 
@@ -194,7 +255,7 @@ def verify(folder, candidate, route, identities):
         name = 'matrix/' + key + '.json'
         try:
             row = read_json(folder / name)
-            details = ('runs crossProject restart revocation fault monitor' if key == 'isolation' else
+            details = ('runs crossProject restart revocation contention fault monitor' if key == 'isolation' else
                        'registration plan jobs business ledger audit')
             p.fields(row, ' '.join(subject) + ' id origin receiptId capturedAt ' + details)
             p.exact({k: row[k] for k in subject}, subject)

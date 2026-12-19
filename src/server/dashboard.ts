@@ -1,4 +1,5 @@
-import {projectRunMonitor} from '../orchestration/monitor.js';
+import {projectPipelineMonitor,projectRunMonitor} from '../orchestration/monitor.js';
+import {limitedPreview} from './preview.js';
 import {exact,record,reject,ServiceError,string} from './errors.js';
 import {authorize,type Principal} from './security.js';
 import type {RuntimeStore,DashboardEventPage} from './store.js';
@@ -160,7 +161,9 @@ export function monitorSnapshot(store:RuntimeStore,actor:Principal,projectId:str
   const instances:ReturnType<typeof project>[]=[];let bytes=2048;
   for(const row of page.rows){const instance=project(row),size=Buffer.byteLength(JSON.stringify(instance));if(bytes+size>200000)break;instances.push(instance);bytes+=size;}
   if(page.rows.length&&!instances.length)reject('MONITOR_LIMIT','One instance exceeds the supported monitor page',413);
-  return{projectId,revision,instances,nextAfter:instances.length<page.rows.length?instances.at(-1)!.id:page.nextAfter,observedAt:new Date().toISOString(),readOnly:true};
+  const projectPipeline=limitedPreview?undefined:projectPipelineMonitor(store,actor,projectId);
+  return{projectId,revision,instances,...(projectPipeline?{projectPipeline}:{}),
+    nextAfter:instances.length<page.rows.length?instances.at(-1)!.id:page.nextAfter,observedAt:new Date().toISOString(),readOnly:true};
 }
 export function monitorEvents(value:DashboardEventPage){
   // Keep the authenticated cursor/gap semantics, redact every event data body.

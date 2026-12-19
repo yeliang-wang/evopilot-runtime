@@ -13,7 +13,7 @@
 
 R3 按角色选择执行路径。每个任务在派发前只绑定一条路径。宿主委托走 host-subagent，由已授权宿主实际创建子任务，经认证的 MCP 客户端领取并回报。Runtime 不接收宿主的模型密钥或会话。宿主缺失或能力不足时等待，未知结果先核对原任务，不自动重派或换路径。宿主自报不足以通过验收。Codex Desktop 的 Expert 交互、卡片、断连与重连仍须真机验证。
 
-opencode 由受限 Worker 启动，只允许显式授权的 API Key 引用。禁用订阅、OAuth、会话、匿名模型、凭据自动发现、借用宿主登录、旧授权迁移以及认证和费用回退。引用缺失、过期或撤销时暂停依赖它的任务。HOST-08 的 MISSING_OPENCODE 和 aiDispatches 只统计指定 OpenCode 的任务。宿主委托、独立确定性检查和人工决定可在原有授权内继续。DEL-04 的匿名 GitHub 读取仅适用于制品核验。
+opencode 由受限 Worker 启动，只允许显式授权的 API Key 引用。禁用订阅、OAuth、会话、匿名模型、凭据自动发现、借用宿主登录、旧授权迁移以及认证和费用回退。引用缺失、过期或撤销时暂停依赖它的任务。HOST-08 的 MISSING_OPENCODE 和 aiDispatches 只统计指定 OpenCode 的任务。宿主委托、独立确定性检查和人工决定可在原有授权内继续。DEL-04 的匿名 GitHub 读取仅适用于固定发布页、标签文档和制品核验。
 
 LLM-01、LLM-03 和 LLM-07 分别核对真实连接、同一实例中的研发与测试协作、分角色用量和预算。两次调用须有不同的真实模型 ID、服务绑定、Profile、API 身份、凭据引用、预算和请求。角色名称或调用别名不能证明模型不同。AUTH-02 还会回读 AUTH-01，核对第二个身份及预算独立性，并验证未授权派发次数为零。AUTH-03 验证重启和过期后阻断，AUTH-06 验证轮换、吊销及项目与用户隔离。HOST-03 保留无 Codex 主机通过 OpenCode 和 API Key 调用真实 GLM 的要求。
 
@@ -108,3 +108,10 @@ Each JSON envelope includes schema, origin, receiptId, UTC capturedAt ending in 
 Provider and grant envelopes omit facts. Both require route api and authentication apiKey. Export the credential authorization event with executor opencode, credentialSource scopedReference, state ACTIVE, zero legacyImports and zero ambientCredentialUses. Include projectId, bindingId, profileId, keyRefDigest, budgetId and, for AUTH-01 and AUTH-03, owner. The keyRefDigest covers only the opaque reference ID. Never export a key, its hash or reusable authorization material. The grant must precede the corresponding service observation, which must precede or coincide with the audit. A previous provider schema is ineligible even if its route label is changed.
 
 Supply exact observed values under facts. Literal expectations are type-sensitive, including zero, false and null. A leading @ refers to the named observation, candidate pin or instance ID. In EXEC-01 the version fact describes OpenCode and allowedVersion refers to that executable. The envelope version always identifies Runtime. The markers :id, :version, :positive, :sha, :model and :glm require an identifier, semantic version, positive integer, bare lowercase SHA-256, canonical model ID reported by the service or observed GLM model respectively. Supply the actual model ID without provider prefixes. Model comparisons ignore letter case. The compare list encodes strict relations including ordering, overlap and arithmetic. The providers list names the roles whose grant and response files are required. A provider receipt must identify a real tool result and a separate request. Status strings and model self-reports cannot satisfy these checks.
+
+## R3 集成修订的私有材料
+
+- 四个首项真实重叠时，保留同账本竞争被拒且零派发的观测。首项释放锁后，同一账本的另一作业必须在其余三个作业仍运行时真实失败。保留两次独立 CLI 调用、原始派发与结束、其他项目持续完成、重启和跨项目拒绝记录。第五账本、替换时钟及竞争拒绝不能代替故障。
+- EQ-03 记录原始 README 变动和完整 Git 差异。私有场景目录保留原始字节 `base.manifest.json` 和 `generated.manifest.json`，权限 0600，单份上限 512 KiB。通过项目固定生成工具和独立读回校验全部派生变动，原始失败基线单独封存。项目声明的额外作业必须逐项核对，未选择或没有实际执行的项目不计通过。不得把私有文档原文或执行密钥放进发行文件。
+- EQ-15 和 EQ-16 使用受保护的相同项目、授权主体和客户端请求编号，保存双客户端交叠窗口、同回执、重启重放、参数冲突、授权及保护变化的拒绝证据。未知请求仅核对原操作。EQ-18 以同一账本核对五个状态、实跑与复用计数、断流及隔离。浏览器不得提交账本路径或写入。
+- DEL-02 与 DEL-04 各需 `links.json`。由 `documentation_links` 固定文档摘要、完整有序链接和身份，并记录不晚于原始回执的 UTC `capturedAt`、逐 URL 的 `anonymousGET`。每次匿名 GET 必须记录成功状态、退出码、非空字节数、响应 SHA-256 及片段是否存在。发布前仅将明确标识的本次发布后标签目标留到发布后验证，发行列表、可用版本和外部来源仍需实测。发布后另以匿名 GET 读取固定仓库精确标签页面、相同标签下八份双语文档及六份制品，核对下载内容和链接，拒绝超时或版本漂移。

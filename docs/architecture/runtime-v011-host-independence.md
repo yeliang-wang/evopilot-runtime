@@ -87,3 +87,9 @@ eight subscenarios, private R12 and post-release DEL-04 remain unchanged.
 The [PIPE-01 decision](runtime-v011-project-pipeline.md) supersedes the earlier
 fixed inventory count. Keep all original cases and require 18 distinct observations
 under one new pre-publication case. This change grants no execution or publication rights.
+
+## R3 replacement decision for executor registration and monitoring
+
+Retain mandatory executor resolution. A registered Codex handoff remains valid for its original scope. An administrator can instead register an explicit Runtime orchestration binding. Validate the current installation identity, workspace, project, allowed route, validity and configuration digest before admitting work. Never reuse a handoff or its credentials for orchestration. This adds no automatic fallback or new model authority.
+
+The monitor consumes a read-only projection from a locally registered, private project journal. Bind the authenticated reader to the exact project and reject expired, inconsistent or unavailable sources. The browser cannot submit paths, proof material or journal contents. Project and CI entry points must verify the same authorization and protection digest. See the [pipeline decision](runtime-v011-project-pipeline.md#r3-integration-amendment) and [migration procedure](../runtime-v011-migration.md).

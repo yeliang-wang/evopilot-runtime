@@ -160,5 +160,13 @@
     "evopilot-ontology",
     "evopilot-harness"
   ],
-  "crossProjectIsolation": true
+  "crossProjectIsolation": true,
+  "integrationPolicy": {
+    "matrix": "overlap-deny-then-fail-same-ledger",
+    "request": "project-principal-id-input",
+    "monitor": "registered-read-only",
+    "executor": "explicit-orchestration-or-codex-handoff",
+    "links": "available-before-exact-after",
+    "maintenance": "project-plan-and-reproducible-manifest"
+  }
 }

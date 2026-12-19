@@ -51,6 +51,11 @@ def registry():
     require(canonical_sha(c['modelAccess']) == canonical_sha(profiles['modelAccess']) ==
             canonical_sha(product.MODEL_ACCESS), 'OpenCode requires scoped API key access')
     pipeline = ['EQ-%02d' % n for n in range(1, 19)]
+    require(c['integrationPolicy'] == profiles['integrationPolicy'] == official['integrationPolicy']
+            and c['integrationPolicy'] == dict(matrix='overlap-deny-then-fail-same-ledger',
+                request='project-principal-id-input', monitor='registered-read-only',
+                executor='explicit-orchestration-or-codex-handoff', links='available-before-exact-after',
+                maintenance='project-plan-and-reproducible-manifest'), 'Integration controls changed')
     parent = [row for row in rows if row['id'] == 'PIPE-01']
     require(len(parent) == 1 and parent[0]['phase'] == 'pre' and parent[0]['kind'] == 'live'
             and parent[0]['origin'] == 'project-adapter'

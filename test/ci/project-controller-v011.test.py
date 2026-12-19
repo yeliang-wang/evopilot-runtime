@@ -22,6 +22,20 @@ class ReleaseContract(unittest.TestCase):
             self.assertEqual(row['projectMatrix'], matrix)
 
 
+    def test_integration_bindings(self):
+        read = lambda name: json.loads((ROOT / 'governance' / name).read_bytes())
+        protocol = read('release/project-pipeline-v1.json')
+        roadmap = read('roadmap-v011.json')
+        for other in ('acceptance-v011.json', 'release/roadmap-v011.json'):
+            self.assertEqual(read(other)['integrationPolicy'], protocol['integrationPolicy'])
+        self.assertEqual(roadmap['integrationScope']['answers'], dict.fromkeys('ABCDE', 'Y'))
+        self.assertEqual(protocol['clientRequest'], dict(option='--request-id',
+            actions=['start', 'resume', 'reconcile'], scope=['project', 'local-owner', 'request-id'],
+            conflict='REQUEST_CONFLICT', legacy='no-backfill', unknown='reconcile-only'))
+        self.assertEqual(protocol['monitor'], dict(readOnly=True, requiresExpiry=True,
+            states=['waiting','running','failed','recovering','completed'], counts=['executed','reused']))
+
+
 class IsolatedController(unittest.TestCase):
     def setUp(self):
         import tempfile
@@ -134,12 +148,9 @@ class IsolatedController(unittest.TestCase):
         finally:
             sys.path.pop(0)
 
-    def test_adapter_isolation_and_lost_receipt(self):
-        import sys
-        args = self.setup_args()
-        (self.home/'private').write_text('sibling')
+    def write_adapter(self):
         (self.root/'adapter.py').write_text(r'''
-import hashlib, json, sys, socket
+import hashlib, json, sys, socket, time
 from pathlib import Path
 q=json.load(sys.stdin)
 act=q['action']
@@ -151,11 +162,25 @@ elif act=='validate':
     res=dict(valid=True,sourceCommit=q['sourceCommit'],inputs={'contract':hashlib.sha256(b'project').hexdigest()})
 elif act=='plan':
     res=dict(jobs=[dict(id=k,action=k) for k in ['execute','verify','readback','cleanup']],rationale='sandbox probe')
+    if q['runId']=='reuse':
+        res['jobs'][0]['id']='new-job'
 elif act=='reconcile':
     res=dict(state='COMPLETE',receipt=json.loads(Path('work/original').read_bytes()))
 else:
     res=dict(summary='isolated',evidenceSha256=hashlib.sha256(b'isolated').hexdigest(),clean=True,businessPassed=True)
-    if act=='execute':
+    if act=='execute' and q['runId']=='holder':
+        Path('work/active').write_text(q['operationId'])
+        deadline=time.monotonic()+15
+        while not Path('work/release').exists():
+            if time.monotonic()>=deadline:
+                sys.exit(3)
+            time.sleep(.02)
+    elif act=='execute' and q['runId']=='fault':
+        obj['status']='FAIL'
+        res=dict(reason='INVALID',summary='isolated failure')
+    elif act=='execute' and q['runId']=='reuse':
+        res.update(reuse=[dict(runId='lost',jobId='execute',evidenceSha256=res['evidenceSha256'])])
+    elif act=='execute':
         for test in [lambda:Path('../state/private').read_bytes(),lambda:Path('source/escape').write_text('x'),
                      lambda:socket.socket().bind(('127.0.0.1',0))]:
             try:
@@ -168,6 +193,57 @@ else:
         sys.exit(2)
 print(json.dumps(dict(obj,result=res)))
 ''')
+
+    def test_contention_has_no_dispatch_then_independent_job_fails(self):
+        import sqlite3
+        import subprocess
+        import sys
+        import time
+        from contextlib import closing
+        self.write_adapter()
+        args = self.setup_args()
+        self.command('init', *args, '--input', 'contract')
+        if sys.platform != 'darwin' or not Path('/usr/bin/sandbox-exec').is_file():
+            self.assertEqual(self.command('register', *args, success=False)['reason'], 'ISOLATION_UNAVAILABLE')
+            return
+        self.command('register', *args)
+        auth = ['--grant', self.home/'example.grant', '--run']
+        cmd = [sys.executable, '-IB', self.program, 'start', '--home', self.home, '--project', 'example',
+               *auth, 'holder', '--step']
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                deadline = time.monotonic() + 10
+                while not (self.root/'work/active').exists():
+                    self.assertIsNone(process.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                busy = self.command('start', *auth, 'contender', '--step', success=False)
+                self.assertEqual(busy, dict(state='BLOCKED', reason='BUSY', releaseAuthorized=False))
+                self.assertIsNone(process.poll())
+            finally:
+                (self.root/'work/release').touch()
+                output, error = process.communicate(timeout=20)
+            self.assertEqual(process.returncode, 0, error)
+            self.assertEqual(json.loads(output)['state'], 'READY')
+
+        failed = self.command('start', *auth, 'fault', '--step', success=False)
+        self.assertEqual(failed['state'], 'FAIL')
+        self.assertEqual(self.command('status', *auth, 'fault', success=False), failed)
+        events = self.command('evidence', *auth, 'fault', success=False)['events']
+        self.assertEqual(events[-2], dict(dispatch=events[-1]['request']))
+        self.assertEqual(events[-1]['response']['status'], 'FAIL')
+        self.assertNotEqual(events[-1]['request']['operationId'], (self.root/'work/active').read_text())
+        self.assertEqual(self.command('resume', *auth, 'holder')['state'], 'PASS')
+        ledger = self.home/'example/journal.sqlite3'
+        with closing(sqlite3.connect(ledger.as_uri() + '?mode=ro', uri=True)) as db:
+            self.assertEqual(db.execute("SELECT id FROM runs WHERE id='contender'").fetchall(), [])
+            self.assertEqual(db.execute("SELECT seq FROM events WHERE run='contender'").fetchall(), [])
+
+    def test_adapter_isolation_and_lost_receipt(self):
+        import sys
+        args = self.setup_args()
+        (self.home/'private').write_text('sibling')
+        self.write_adapter()
         self.command('init', *args, '--input', 'contract')
         if sys.platform != 'darwin' or not Path('/usr/bin/sandbox-exec').is_file():
             self.assertEqual(self.command('register', *args, success=False)['reason'], 'ISOLATION_UNAVAILABLE')
@@ -186,6 +262,210 @@ print(json.dumps(dict(obj,result=res)))
         self.assertEqual(sum('dispatch' in e for e in events), 4)
         self.command('revoke')
         self.assertEqual(self.command('resume', *auth,success=False)['reason'], 'REVOKED')
+
+
+    def protected(self, lifetime=120):
+        import sys
+        import time
+        if sys.platform != 'darwin' or not Path('/usr/bin/sandbox-exec').is_file():
+            self.skipTest('macOS isolated pipeline adapter')
+        self.write_adapter()
+        args = self.setup_args()
+        self.command('init', *args, '--input', 'contract')
+        until = int(time.time()) + lifetime
+        registration = self.command('register', *args, '--valid-until', until)
+        repeated = self.command('register', *args, '--valid-until', until)
+        self.assertEqual(repeated['protectionDigest'], registration['protectionDigest'])
+        self.assertEqual(self.command('register', *args, success=False)['reason'], 'BINDING_DRIFT')
+        return ['--grant', self.home/'example.grant', '--protection-digest',
+                registration['protectionDigest'], '--entry', 'project']
+
+    def projection(self, run):
+        import hashlib
+        import sqlite3
+        from contextlib import closing
+        ledger = self.home/'example/journal.sqlite3'
+        with closing(sqlite3.connect(ledger.as_uri()+'?mode=ro', uri=True)) as db:
+            raw, state, binding, seq = db.execute(
+                'SELECT m.data,r.data,b.binding,(SELECT MAX(seq) FROM events WHERE run=m.id)'
+                ' FROM monitor m JOIN runs r ON r.id=m.id CROSS JOIN registration b WHERE m.id=?',
+                (run,)).fetchone()
+            facts = json.loads(state)['monitor']
+            self.assertEqual(facts['sequence'], seq)
+            self.assertEqual(json.loads(raw), dict(schema='runtime-project-monitor/v1',
+                projectId='example', runId=run, ledgerId=json.loads(binding)['ledgerId'],
+                runDigest=hashlib.sha256(state).hexdigest(), bindingDigest=hashlib.sha256(binding).hexdigest(),
+                **facts))
+            return facts
+
+    def test_duplicate_cross_entry_and_read_only_contention(self):
+        import sqlite3
+        import subprocess
+        import sys
+        import time
+        from contextlib import closing
+        auth = self.protected()
+        start = ['--run', 'holder', '--step', '--request-id', 'request-a']
+        cmd = [sys.executable, '-IB', self.program, 'start', '--home', self.home, '--project', 'example']
+        ledger = self.home/'example/journal.sqlite3'
+        with subprocess.Popen([*cmd,*start,*auth], stdout=subprocess.PIPE) as winner:
+            try:
+                deadline = time.monotonic() + 10
+                while not (self.root/'work/active').exists():
+                    self.assertIsNone(winner.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                self.assertEqual(self.projection('holder')['state'], 'running')
+                with closing(sqlite3.connect(ledger.as_uri()+'?mode=ro', uri=True)) as db:
+                    self.assertEqual(db.execute('SELECT requestId,response FROM client_requests').fetchall(),
+                                     [('request-a', None)])
+                with subprocess.Popen([*cmd,*start,*auth[:-1],'ci'], stdout=subprocess.PIPE) as waiter:
+                    try:
+                        conflict = self.command('start', *auth, '--run', 'holder', '--request-id', 'request-a',
+                                                success=False)
+                        self.assertEqual(conflict['reason'], 'REQUEST_CONFLICT')
+                        self.assertIsNone(waiter.poll())
+                    finally:
+                        (self.root/'work/release').touch()
+                    second = json.loads(waiter.communicate(timeout=10)[0])
+            finally:
+                (self.root/'work/release').touch()
+                first = json.loads(winner.communicate(timeout=10)[0])
+        self.assertEqual(first['state'], 'READY')
+        self.assertEqual(first, second)
+        self.assertEqual(self.projection('holder')['state'], 'waiting')
+        self.assertEqual(self.command('start', *auth, *start[:-1], 'other', success=False)['reason'],
+                         'RUN_ALREADY_EXISTS')
+        self.assertEqual(self.command('resume', *auth, '--run', 'holder', '--request-id', 'next')['state'], 'PASS')
+        self.assertEqual(self.command('start', *auth, *start), first)
+        facts = self.projection('holder')
+        self.assertEqual((facts['state'], facts['executed'], facts['reused']), ('completed',4,0))
+        with closing(sqlite3.connect(ledger.as_uri()+'?mode=ro', uri=True)) as db:
+            self.assertEqual(db.execute('SELECT params,receiptId FROM client_requests WHERE requestId=?',
+                              ('request-a',)).fetchall(), [(first['paramsDigest'],first['receiptId'])])
+        self.command('revoke')
+        self.assertEqual(self.command('start', *auth, *start, success=False)['reason'], 'REVOKED')
+
+    def test_both_entries_require_matching_protection_and_grant(self):
+        import sqlite3
+        from contextlib import closing
+        auth = self.protected()
+        self.assertEqual(self.command('start', *auth[:2], '--run', 'attempt', success=False)['reason'],
+                         'REQUEST_ID_REQUIRED')
+        for entry in ('ci','project'):
+            start = ['--run', 'attempt', '--request-id', 'request-a','--entry', entry]
+            for fragment in (auth[:2], [*auth[:3], '0'*64], ['--grant', self.home/'fake', *auth[2:4]]):
+                row = self.command('start', *start, *fragment, success=False)
+                self.assertEqual(row['state'], 'BLOCKED')
+        (self.root/'source/contract').write_text('drift')
+        self.assertEqual(self.command('start', *auth[:4], *start, success=False)['reason'], 'BINDING_DRIFT')
+        ledger = self.home/'example/journal.sqlite3'
+        with closing(sqlite3.connect(ledger.as_uri()+'?mode=ro', uri=True)) as db:
+            for table in ('client_requests','events','runs','monitor'):
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM '+table).fetchone(), (0,))
+
+    def test_expires_before_dispatch(self):
+        import time
+        auth = self.protected(5)
+        time.sleep(5)
+        for entry in ('ci','project'):
+            result = self.command('start', *auth[:-1], entry, '--run', 'holder', '--request-id', 'expired',
+                                  success=False)
+            self.assertEqual(result['reason'], 'EXPIRED')
+        self.assertFalse((self.root/'work/active').exists())
+
+    def test_protected_reconciliation_preserves_initial_receipt(self):
+        (self.home/'private').write_text('sibling')
+        auth = self.protected() + ['--run', 'lost']
+        first = self.command('start', *auth, '--request-id', 'first', success=False)
+        self.assertEqual(first['state'], 'UNKNOWN')
+        self.assertEqual(self.projection('lost')['state'], 'failed')
+        self.assertEqual(self.command('resume', *auth, '--request-id', 'resume', success=False)['reason'],
+                         'RECONCILE_REQUIRED')
+        self.assertEqual(self.command('reconcile', *auth, '--request-id', 'probe')['state'], 'READY')
+        self.assertEqual(self.command('start', *auth, '--request-id', 'first', success=False), first)
+        self.assertEqual(self.command('resume', *auth, '--request-id', 'finish')['state'], 'PASS')
+        events = self.command('evidence', *auth[:2], '--run', 'lost')['events']
+        self.assertEqual([e['recovering'] for e in events if 'recovering' in e], [first['operationId']])
+        self.assertEqual(self.projection('lost')['executed'], 4)
+        result = self.command('start', *auth[:6], '--run', 'reuse', '--request-id', 'reuse-one')
+        self.assertEqual(result['state'], 'PASS')
+        self.assertEqual(self.projection('reuse')['reused'], 1)
+
+
+    def test_hard_exit_on_each_side_of_dispatch(self):
+        import signal
+        import subprocess
+        import sys
+        auth = self.protected()
+        # Kill only the test's controller process, immediately after the real commit.
+        wrapper = """
+import os,signal,sys
+sys.path.insert(0,sys.argv.pop(1))
+import project
+method=sys.argv.pop(1)
+original=getattr(project.Ledger,method)
+def interrupt(db,*args):
+    result=original(db,*args)
+    if method=='claim' or args[0]['state']==sys.argv[0]:
+        os.kill(os.getpid(),signal.SIGKILL)
+    return result
+sys.argv[0]=sys.argv.pop(1)
+setattr(project.Ledger,method,interrupt)
+sys.exit(project.cli())
+"""
+        def kill(method, when, request):
+            proc = subprocess.run([sys.executable,'-IB','-c',wrapper,self.program.parent,method,when,
+                    'start','--home',self.home,'--project','example',*auth,'--run','holder',
+                    '--request-id',request], capture_output=True, timeout=20)
+            self.assertEqual(proc.returncode,-signal.SIGKILL,proc.stderr[:400])
+
+        kill('claim','unused','begin')
+        aborted = self.command('start', *auth, '--run','holder','--request-id','begin',success=False)
+        self.assertEqual(aborted['reason'],'INTERRUPTED_BEFORE_DISPATCH')
+        self.assertFalse((self.root/'work/active').exists())
+        (self.root/'work/release').touch()
+        kill('save','PASS','finish')
+        recovered = self.command('start', *auth, '--run','holder','--request-id','finish')
+        self.assertEqual(recovered['state'],'PASS')
+        self.assertEqual(self.command('start', *auth, '--run','holder','--request-id','finish'), recovered)
+        self.assertEqual(self.projection('holder')['executed'],4)
+        self.assertEqual(self.command('start', *auth, '--run','holder','--request-id','begin',success=False),
+                         aborted)
+
+    def test_expiry_during_validation_blocks_planning(self):
+        import sys
+        import time
+        if sys.platform != 'darwin' or not Path('/usr/bin/sandbox-exec').is_file():
+            self.skipTest('macOS isolated pipeline adapter')
+        self.write_adapter()
+        adapter = self.root/'adapter.py'
+        adapter.write_text(adapter.read_text().replace("elif act=='validate':",
+             "elif act=='validate':\n    if q['runId']=='slow':time.sleep(5)").replace(
+             "elif act=='plan':", "elif act=='plan':\n    Path('work/planned').touch()"))
+        args = self.setup_args()
+        self.command('init', *args, '--input','contract')
+        reg = self.command('register', *args, '--valid-until', int(time.time())+5)
+        out = self.command('start','--grant',self.home/'example.grant','--run','slow',
+                           '--protection-digest',reg['protectionDigest'],'--entry','ci',
+                           '--request-id','timeout',success=False)
+        self.assertEqual(out['reason'],'EXPIRED')
+        self.assertFalse((self.root/'work/planned').exists())
+
+    def test_reading_legacy_journal_cannot_install_new_schema(self):
+        import sqlite3
+        from contextlib import closing
+        folder = self.home/'example'
+        folder.mkdir(mode=0o700)
+        ledger = folder/'journal.sqlite3'
+        with closing(sqlite3.connect(ledger)) as db:
+            db.executescript('CREATE TABLE registration(id INTEGER PRIMARY KEY, binding BLOB, '
+                             'grantHash TEXT, revoked INTEGER);')
+        ledger.chmod(0o600)
+        before = ledger.read_bytes()
+        for operation in ('status','evidence'):
+            self.command(operation,'--grant',self.home/'example.grant','--run','demo',success=False)
+            self.assertEqual(ledger.read_bytes(),before)
 
 
 if __name__ == '__main__':

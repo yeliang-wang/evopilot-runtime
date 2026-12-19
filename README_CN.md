@@ -2,7 +2,9 @@
 
 [English](README.md) | 简体中文
 
-**开发中，尚未发布。** 本仓库的源码版本为 0.11.0。[预留的 v0.11.0 Release 页面](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)在发布前可能无法访问。当前已发布的版本见 [v0.10.0 记录](CHANGELOG.md#0100-preview)。
+**当前为 v0.11.0 开发源码。** 请从[发行列表](https://github.com/yeliang-wang/evopilot-runtime/releases)查看可下载的版本。安装 v0.10.0 前请阅读[发行记录](CHANGELOG.md#0100-preview)和[安装说明](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README_CN.md#安装发行包)。
+
+[v0.11.0 发布后目标](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)仅用于核对标签。发布前该页可能返回 404。
 
 Runtime 是独立生命周期服务，管理项目定义、目标、Target、实例、执行门禁、回执和审计。Codex 中的 Runtime Expert 通过 Streamable HTTP MCP 配置项目并读回状态。反馈闭环由 Cursor Cloud 执行编码。
 

@@ -1,5 +1,5 @@
 import {parseDocument,visit,isAlias,isNode} from 'yaml';
-import type {Base,Field,GraphNode,ObservedAttempt} from './types';
+import type {Base,Field,GraphNode,ObservedAttempt,PipelineRun,ProjectPipeline} from './types';
 
 // Readback can settle an operation after the host disconnects. A host event
 // describes that earlier observation, never the current verification decision.
@@ -62,6 +62,23 @@ export interface FeedbackMonitorPage {
 }
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const pipelineStates:Record<PipelineRun['state'],string>={
+ waiting:'等待中',running:'运行中',failed:'失败',recovering:'恢复中',completed:'已完成',
+};
+export function isProjectPipeline(value:unknown):value is ProjectPipeline {
+ if(!record(value)||Object.keys(value).sort().join(',')!=='runs,stale'||typeof value.stale!=='boolean'||
+    !Array.isArray(value.runs)||value.runs.length>20||value.stale&&value.runs.length)return false;
+ const seen=new Set<string>();
+ for(const run of value.runs){
+  if(!record(run)||Object.keys(run).sort().join(',')!=='executed,reused,runId,sequence,state'||
+     typeof run.runId!=='string'||!/^[a-z][a-z0-9-]{0,63}$/.test(run.runId)||seen.has(run.runId)||
+     typeof run.state!=='string'||!Object.hasOwn(pipelineStates,run.state)||
+     ![run.sequence,run.executed,run.reused].every(n=>Number.isSafeInteger(n)&&Number(n)>=0)||
+     Number(run.sequence)<1)return false;
+  seen.add(run.runId);
+ }
+ return true;
+}
 const id = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const instant = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
 const stage = (v: unknown): v is FeedbackStage => typeof v === 'string' && Object.hasOwn(feedbackStageLabels,v);
