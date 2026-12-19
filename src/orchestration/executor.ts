@@ -319,10 +319,19 @@ export function checkedChatBody(task:OpenCodeTask,body:Buffer,remaining:number,h
   const messages=checkedMessages(task,input.messages,history);
   const tools=input.tools??[];
   if (!Array.isArray(tools) || tools.length>3) reject('TOOL_DENIED','Unexpected tool request',403);
-  const declared=tools.map(t=>toolDefinition(task,t)).filter(t=>
+  // OpenCode 1.19 advertises edit and write as a pair under one permission.
+  // Drop the ungranted partner before building the provider's tool schemas.
+  // A standalone ungranted declaration or a call still fails closed.
+  const names=tools.map(t=>{
+    if (record(t).type!=='function') reject('TOOL_DENIED','Unexpected tool type',403);
+    return slug(record(record(t).function).name);
+  });
+  if (new Set(names).size!==names.length) reject('TOOL_DENIED','Duplicate tool declaration',403);
+  const paired=names.includes('edit') && names.includes('write') &&
+    task.role.tools.some(t=>t==='edit'||t==='write');
+  const declared=tools.filter((_,i)=>!paired || (names[i]!=='edit' && names[i]!=='write') ||
+    task.role.tools.includes(names[i]!)).map(t=>toolDefinition(task,t)).filter(t=>
     t.function.name==='read'?task.scope.dataClasses.includes('source'):task.writePaths.length>0);
-  if (new Set(declared.map(t=>t.function.name)).size!==declared.length)
-    reject('TOOL_DENIED','Duplicate tool declaration',403);
   if (input.max_tokens!==undefined && input.max_completion_tokens!==undefined)
     reject('MODEL_LIMIT','Ambiguous completion limit');
   const field=input.max_completion_tokens===undefined?'max_tokens':'max_completion_tokens';

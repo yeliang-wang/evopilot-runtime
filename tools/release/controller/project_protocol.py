@@ -279,6 +279,17 @@ def check_response(req, row):
     return row
 
 
+def xcode_python_framework(prefix, executable):
+    # CI selects a versioned Xcode.app. Seatbelt evaluates the resolved path,
+    # not the /Applications/Xcode.app alias. Limit the grant to this interpreter.
+    if (re.fullmatch(r'/Applications/Xcode_[0-9]+(?:[.][0-9]+)*[.]app/Contents/Developer/'
+                     r'Library/Frameworks/Python3[.]framework/Versions/3[.][0-9]+', str(prefix))
+            and executable.parent == prefix / 'bin'
+            and executable.name in ('python3', 'python' + prefix.name)):
+        return prefix
+    return None
+
+
 def invoke(root, req, timeout=180):
     work = directory(root / 'work')
     need(sys.platform == 'darwin' and Path('/usr/bin/sandbox-exec').is_file(), 'ISOLATION_UNAVAILABLE')
@@ -286,6 +297,10 @@ def invoke(root, req, timeout=180):
     # handles. Use literal paths only. Never allow sibling data or parent subtrees.
     args = ['/usr/bin/sandbox-exec','-D','ROOT='+str(root),'-D','WORK='+str(work)]
     policy = POLICY
+    framework = xcode_python_framework(Path(sys.base_prefix).resolve(), Path(sys.executable).resolve())
+    if framework is not None:
+        args.extend(['-D', 'PYTHON_FRAMEWORK='+str(framework)])
+        policy += '(allow file-read-data (subpath (param "PYTHON_FRAMEWORK")))\n'
     for index, parent in enumerate(root.parents):
         name = 'ANCESTOR'+str(index)
         args.extend(['-D', name+'='+str(parent)])

@@ -49,7 +49,7 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import https from 'node:https';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { byteDigest } from '../../dist/lifecycle/base.js';
@@ -192,7 +192,12 @@ int main() {
     const receipt=await runOpenCode(root,actor,task,plan,{
       ...noopJournal,session(_intent,id){observed=id;},
       authorize(i,phase){assert.equal(phase,'launch');assert.equal(i.digest,plan.digest);},
-      started(i,pid,digest){starts++;original=openCodeProcessDigest(pid,i);assert.equal(original,digest);},
+      started(i,pid,digest){
+        starts++;
+        assert.equal(execFileSync('/bin/ps',['-p',String(pid),'-o','ucomm='],{encoding:'utf8'}).trim(),'opencode');
+        original=openCodeProcessDigest(pid,i);
+        assert.equal(original,digest);
+      },
     });
     assert.equal(starts,1);assert.equal(receipt.processDigest,original);
     assert.equal(receipt.exit,0,JSON.stringify(receipt));assert.equal(receipt.sessionId,'fake-session');assert.equal(observed,'fake-session');
@@ -371,4 +376,55 @@ test('Every model turn remains bound to the original prompt, issued calls and au
   assert.throws(()=>send([user,assistant,read],fresh));
   writeFileSync(join(task.directory,'input.ts'),'password=restricted');
   assert.throws(()=>send([user,assistant,{...read,content:'password=restricted'}],fresh));
+});
+
+test('OpenCode paired edit and write declarations cannot add tool authority',()=>{
+  const tools=['edit','read','write'].map(name=>({type:'function',function:{name,description:'not trusted'}}));
+  const input=buffer({...chat,tools});
+  for(const name of ['edit','write']){
+    const task={...fixture,role:{...fixture.role,tools:['read',name]},scope:{...workerScope,dataClasses:['source']}};
+    const body=checkedChatBody(task,input,100);
+    assert.deepEqual(JSON.parse(body).tools.map(t=>t.function.name).sort(),['read',name].sort());
+    assert(!body.includes('not trusted'));
+    const other=name==='edit'?'write':'edit';
+    assert.throws(()=>checkTool(task,other,'output.ts'),{code:'TOOL_DENIED'});
+    const bad=Buffer.from(streamBody('output.ts').toString().replace('"name":"edit"','"name":"'+other+'"'));
+    assert.throws(()=>readChatStream(task,body,bad));
+    for(const names of [[other],[name,other,other],[name,'shell'],['read','read']])
+      assert.throws(()=>checkedChatBody(task,buffer({...chat,tools:names.map(n=>({type:'function',function:{name:n}}))}),100));
+  }
+});
+
+test('Darwin Worker initializes a read-only OpenCode home and can resolve cwd without reading sibling contents',
+  {skip:process.platform!=='darwin'},async t=>{
+    const {root,path,task,pin}=workerFixture(t);
+    const tables=readdirSync('/usr/share/icu').filter(name=>/^icudt[0-9]+l[.]dat$/.test(name));
+    assert.equal(tables.length,1);
+    writeFileSync(join(task.directory,'ungranted.txt'),'private');
+    execFileSync('/usr/bin/cc',['-x','c','-o',path,'-'],{input:String.raw`
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <sys/stat.h>
+int main() {
+  char line[128], cwd[4096], file[4096];
+  if (!fgets(line,sizeof line,stdin)) return 1;
+  if (!getcwd(cwd,sizeof cwd)) return 2;
+  FILE *icu=fopen("/usr/share/icu/${tables[0]}","r");
+  if (!icu || fgetc(icu)==EOF || fopen("/usr/share/icu/icutzformat.txt","r")) return 6;
+  fclose(icu);
+  snprintf(file,sizeof file,"%s/opencode/.gitignore",getenv("XDG_CONFIG_HOME"));
+  struct stat st;
+  if (stat(file,&st) || (st.st_mode & 0777)!=0400 || !fopen(file,"r") || fopen(file,"a")) return 3;
+  if (fopen("ungranted.txt","r") || fopen("ungranted.txt","a") || fopen("../opencode.json","r")) return 4;
+  if (fopen("input.ts","r") || fopen("input.ts","a") || fopen("/etc/hosts","r")) return 5;
+  puts("{\"sessionID\":\"worker-boot\",\"type\":\"step_finish\"}");
+  return 0;
+}`});
+    pin();
+    const receipt=await runOpenCode(root,actor,task,prepareOpenCode(root,task),{...noopJournal,authorize(){},started(){}});
+    assert.equal(receipt.exit,0);
+    assert.equal(receipt.reason,'MODEL_RECEIPT_MISSING');
+    assert.equal(receipt.independentlyVerified,false);
+    assert.equal(readFileSync(join(task.directory,'ungranted.txt'),'utf8'),'private');
 });

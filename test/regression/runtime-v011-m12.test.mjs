@@ -682,3 +682,21 @@ test('M12 confirmed failure permits only explicitly requested cleanup and cannot
     assert.deepEqual(jobs,name==='owned'?['execute','cleanup']:['execute']);
   }
 });
+
+test('M12 isolates versioned Xcode to the current Python framework and its matching executable',()=>{
+  const controller=join(import.meta.dirname,'../../tools/release/controller');
+  execFileSync('/usr/bin/python3',['-IB','-c',String.raw`
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+from project_protocol import xcode_python_framework
+for version in ('16.4','26.1.1'):
+    p=Path('/Applications/Xcode_'+version+'.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9')
+    assert xcode_python_framework(p,p/'bin/python3')==p
+    assert xcode_python_framework(p,p/'bin/python3.9')==p
+    for other in [p.parent,p/'lib',Path('/Users/test')/p.relative_to('/'),Path('/Applications/Other.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9')]:
+        assert xcode_python_framework(other,other/'bin/python3') is None
+    for binary in [p/'bin/other',p/'lib/python3',p.parent/'3.10/bin/python3',Path('/usr/bin/python3')]:
+        assert xcode_python_framework(p,binary) is None
+`,controller]);
+});

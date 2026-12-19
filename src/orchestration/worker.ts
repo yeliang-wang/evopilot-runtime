@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lookup } from 'node:dns';
-import { constants, chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
+import { constants, chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import https from 'node:https';
@@ -253,17 +253,32 @@ function stage(root:string,home:string,task:OpenCodeTask,intent:OpenCodeIntent,p
                 edit:permissions(task.writePaths)},
     mcp:{},plugin:[],share:'disabled',autoupdate:false,compaction:{auto:false,prune:false},
   };
+  // OpenCode initializes this file on first launch. The child must never
+  // need write access to its configuration.
+  writeFileSync(join(config,'opencode','.gitignore'),'*\n',{mode:0o400,flag:'wx'});
   writeFileSync(join(config,'opencode','opencode.json'),JSON.stringify(settings),{mode:0o400,flag:'wx'});
   const allow=(action:string,path:string)=>{
     const absolute=join(task.directory,path);
     const rule=lstatSync(absolute,{throwIfNoEntry:false})?.isDirectory()?'subpath':'literal';
     return '(allow '+action+' ('+rule+' '+JSON.stringify(absolute)+'))';
   };
+  // Resolve the single system table. A version wildcard in the sandbox
+  // would also admit additional files introduced after this check.
+  const tables=readdirSync('/usr/share/icu').filter(name=>/^icudt[0-9]+l[.]dat$/.test(name));
+  if (tables.length!==1) reject('WORKER_UNAVAILABLE','Expected one macOS ICU table',409);
+  const icu=join('/usr/share/icu',tables[0]!);
+  const info=lstatSync(icu);
+  if (!info.isFile() || info.uid!==0 || (info.mode&0o022))
+    reject('WORKER_UNAVAILABLE','Expected a protected macOS ICU table',409);
   const q=JSON.stringify;
   const rules=[
     '(version 1)','(deny default)',
     '(allow process-exec (literal '+q(binary)+'))',
     '(allow sysctl-read)',
+    // Bun loads the system ICU table before parsing the task. Darwin getcwd
+    // needs the exact task directory, not read access to any of its files.
+    '(allow file-read* (literal '+q(icu)+'))',
+    '(allow file-read-data (literal '+q(task.directory)+'))',
     '(allow file-read* (literal "/") (subpath "/System/Library") (subpath "/usr/lib") (literal "/dev/null") (literal "/dev/urandom") (literal "/dev/random") (subpath "/private/var/db/timezone") (subpath '+q(home)+'))',
     '(allow file-read-metadata (subpath '+q(task.directory)+'))',
     '(allow file-write-data (literal "/dev/null"))',
@@ -288,11 +303,11 @@ function stage(root:string,home:string,task:OpenCodeTask,intent:OpenCodeIntent,p
 export function openCodeProcessDigest(pid:number,intent:OpenCodeIntent):string|null {
   if (!Number.isSafeInteger(pid) || pid<1) return null;
   try {
-    const line=execFileSync('/bin/ps',['-ww','-p',String(pid),'-o','lstart=,pgid=,command='],{
+    const line=execFileSync('/bin/ps',['-ww','-p',String(pid),'-o','lstart=,pgid=,ucomm=,command='],{
       env:{PATH:'/bin:/usr/bin',LC_ALL:'C'},stdio:['ignore','pipe','ignore'],timeout:1500,
       maxBuffer:16384,encoding:'utf8',
     }).trim();
-    const parts=/^(.{24})\s+([0-9]+)\s+(.+)$/.exec(line);
+    const parts=/^(.{24})\s+([0-9]+)\s+opencode\s+(.+)$/.exec(line);
     if (!parts || Number(parts[2])!==pid ||
         !parts[3].includes(' run --pure --format json --title runtime-'+intent.operationId+' --dir ')) return null;
     return valueDigest({pid,start:parts[1],intentDigest:intent.digest});
@@ -339,7 +354,16 @@ async function launch(task:OpenCodeTask,intent:OpenCodeIntent,staged:ReturnType<
   const closed=new Promise<number|null>(resolve=>child.once('close',resolve));
   const timer=setTimeout(()=>stop('WORKER_TIMEOUT'),Math.max(1,task.deadlineMs-Date.now()));
   try {
-    if (pid===null || !(processDigest=openCodeProcessDigest(pid,intent))) stop('WORKER_IDENTITY');
+    // sandbox-exec already carries the full OpenCode argv. Wait for exec
+    // on this child before recording a worker identity or sending the input.
+    const until=Math.min(task.deadlineMs,Date.now()+1500);
+    while (pid!==null && !reason && child.exitCode===null && child.signalCode===null && Date.now()<until) {
+      processDigest=openCodeProcessDigest(pid,intent);
+      if (processDigest) break;
+      await new Promise<void>(resolve=>setTimeout(resolve,10));
+    }
+    if (Date.now()>=task.deadlineMs) stop('WORKER_TIMEOUT');
+    else if (pid===null || !processDigest || reason) stop('WORKER_IDENTITY');
     else {
       synchronous(hooks.started(intent,pid,processDigest));
       child.stdin.end(task.prompt);
