@@ -98,6 +98,8 @@ def _onboarding(fixture, calls):
                          step('register', state='BLOCKED', reason='PROJECT_CONTRACT_REQUIRED'),
                          step('bind', state='BOUND', **inspection)])
     capabilities = 'describe validate plan execute verify readback cleanup status reconcile'.split()
+    if fixture['projectId'] == 'relay':
+        capabilities.append('promote')
     expected.append(step('register', state='REGISTERED', mode=mode, capabilities=capabilities))
     p.exact(calls, expected, 'Missing rollback or missing-contract rejection')
 

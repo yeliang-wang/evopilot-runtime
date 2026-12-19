@@ -238,10 +238,11 @@ def _recipe(project):
     extension = ''
     if project == 'relay':
         config['cases'] = _relay_cases(commits)
+        config['docCommits'] = {name: commits[name] for name in ('single', 'derived')}
         config['historyPins'] = {
             name: {file: _sha(raw) for file, raw in versions[name].items()}
-            for name in ('broken', 'fixed', 'injected')}
-        extension = _RELAY_CASES
+            for name in ('broken', 'fixed', 'injected', 'single', 'derived')}
+        extension = _RELAY_CASES + _RELAY_DOCS + _RELAY_DELIVERY + _RELAY_REUSE + _RELAY_RETRY
     adapter = ('CONFIG = ' + repr(config) + '\n' + _ADAPTER + extension + _DEFAULT).encode()
     info = dict(schema='runtime-neutral-project/v1', projectId=project, sourceCommit=commits['main'],
                 mode='COMPATIBLE' if project in PROJECTS[:2] else 'NEW', inputs=inputs,
@@ -430,6 +431,11 @@ _RELAY_CASES = r'''
 import tempfile
 import zlib
 
+if action == 'describe':
+    result = dict(capabilities='describe validate plan execute verify readback cleanup status reconcile promote'.split())
+    print(encode(dict(response, result=result)).decode())
+    raise SystemExit(0)
+
 cases = CONFIG['cases']
 history = cases['history']
 
@@ -486,13 +492,16 @@ def select(mode):
         return 'injected', ['west'], None
     return None, [], 'UNKNOWN_POLICY'
 
-def revision_files(revision):
+def revision_files(revision, ref=None):
     # Read only the generated loose objects. No Git command, hooks, external
     # checkout or path chosen by the caller. Check the full input tree.
     repo = root / 'repository.git'
-    commit = history[revision]
-    pins = CONFIG['historyPins'][revision]
-    require(read(repo / 'refs/heads' / revision) == (commit + '\n').encode())
+    if revision == 'main':
+        commit, pins = CONFIG['sourceCommit'], CONFIG['inputs']
+    else:
+        commit = CONFIG['docCommits'].get(revision) or history[revision]
+        pins = CONFIG['historyPins'][revision]
+    require(read(ref or repo / 'refs/heads' / revision) == (commit + '\n').encode())
 
     def obj(kind, oid):
         require(re.fullmatch('[a-f0-9]{40}', oid))
@@ -629,6 +638,522 @@ if run.startswith(('eq04','eq05','eq06','eq17')) and action in ('plan','execute'
             raise
         finish('BLOCKED', reason='RESULT_DRIFT' if action in ('verify','readback','cleanup') else 'INPUT_DRIFT',
                businessPassed=False)
+
+'''
+
+
+_RELAY_DOCS = r'''
+def docs_tool(files, *args):
+    with tempfile.TemporaryDirectory(dir=work) as td:
+        for name, raw in files.items():
+            create(Path(td) / name, raw)
+        child = subprocess.run([sys.executable, '-IB', *args], cwd=td, timeout=5,
+                               env=dict(PATH='/usr/bin:/bin', HOME=td, TMPDIR=td),
+                               stdin=subprocess.DEVNULL, capture_output=True)
+    require(child.returncode == 0 and not (child.stdout and child.stderr))
+    return child.stdout or child.stderr
+
+def docs_dispatch():
+    require(q['input'] == dict(intent='qualification'))
+    mode = re.sub(r'-[0-9a-f]{8,32}$', '', run)
+    require(mode in ('eq03-single','eq03-maintenance','eq03-baseline','eq03-release'))
+    single = mode == 'eq03-single'
+    intent = 'maintenance' if single else mode[5:]
+    revision = 'single' if single else 'derived'
+    head = CONFIG['docCommits'][revision]
+    files = revision_files(revision)
+    jobs = ['manifest','docs']
+    if not single:
+        jobs += ['offline-policy','policy']
+    if intent != 'maintenance':
+        jobs += ['route','health']
+    if intent == 'release':
+        jobs += ['build']
+        # A separate local test grant outside writable work binds this one
+        # projection and run. Neither CI nor a real release is involved.
+        package = encode({k:files[k].hex() for k in ('contract.json','release_lifecycle.py','routes.json')})
+        scope = encode(dict(schema='relay-local-promotion/v1', projectId=project, runId=run,
+                            sourceCommit=head, artifactSha256=sha(package)))
+        require(read(root / '.evopilot' / (run + '.approval')) == scope)
+    # Preserve readback on the stale input before its mandatory failing verdict.
+    if single:
+        jobs.append('readback')
+    steps = [dict(id=j, action='execute') for j in jobs]
+    steps.append(dict(id='verify', action='verify'))
+    if intent == 'release':
+        steps.append(dict(id='promote', action='promote'))
+    steps += [dict(id='download' if single else 'readback',action='readback'),
+              dict(id='clean',action='cleanup')]
+    plan = dict(jobs=steps, rationale=mode + ' at ' + head)
+    if action == 'plan':
+        finish('PASS', **plan)
+    require(q['job'] in steps and action == q['job']['action'] and q['planDigest'] == sha(encode(plan)))
+    job = q['job']['id']
+    if job == 'manifest':
+        folder.mkdir(mode=0o700)
+    require(folder.resolve(strict=True) == folder)
+    result = dict(summary=project + ' ' + job)
+    refs = folder / 'refs/heads'
+    if job in ('verify','clean'):
+        measured = list(jobs)
+        if job == 'clean':
+            if intent == 'release':
+                measured.append('promote')
+            measured.append('readback')
+        records = []
+        for name in measured:
+            raw = read(folder / (name + '.json'))
+            row = json.loads(raw)
+            out = read(folder / (name + '.out'))
+            rule = dict(job=name, intent=intent)
+            expected = dict(job=name, head=head, status='EXECUTED', exitCode=0,
+                            receiptId=row['receiptId'], outputSha256=sha(out))
+            require(re.fullmatch('[a-f0-9-]{36}', row['receiptId']))
+            if name == 'offline-policy':
+                counted = re.search(rb'Ran ([1-9][0-9]*) tests? in ', out)
+                require(counted and out.rstrip().endswith(b'\nOK'))
+                if intent == 'maintenance':
+                    rule['target'] = dict(id=name, path='test_policy.py', suite='Policy', sha256=sha(files['test_policy.py']))
+                    expected.update(tests=int(counted[1]), skipped=0)
+            elif name == 'readback':
+                names = ['README.md'] if single else ['README.md','manifest.json']
+                branches = {key:dict(commit=head, files={k:sha(files[k]) for k in names}) for key in ('main','work')}
+                for branch in branches:
+                    require(revision_files(revision, refs / branch) == files)
+                require(out == encode(branches))
+                if intent == 'maintenance':
+                    expected['branches'] = branches
+                    rule['branches'] = list(branches)
+            elif name == 'manifest':
+                require(sha(out) == CONFIG['historyPins']['derived']['manifest.json'])
+                if single:
+                    expected.update(exitCode=1, reasons=['STALE_README'])
+            elif name in ('docs','policy'):
+                require(out == files['README.md' if name == 'docs' else 'manifest.json'])
+            elif name in ('route','health'):
+                require(out == encode({name:'PASS'}))
+            else:
+                require(name in ('build','promote') and out == package)
+            expected['specification'] = sha(encode(rule))
+            require(raw == encode(expected))
+            records.append(row)
+        require(len({row['receiptId'] for row in records}) == len(records))
+        result.update(evidenceSha256=sha(encode(records)), businessPassed=False)
+        if single:
+            finish('FAIL', **result, reason='STALE_README')
+        require(all(row['exitCode'] == 0 for row in records))
+        result['businessPassed'] = True
+        if job == 'clean':
+            if intent == 'release':
+                require(read(folder / 'candidate') == read(folder / 'promoted') == package)
+                (folder / 'candidate').unlink()
+            result['clean'] = not (folder / 'candidate').exists()
+        finish('PASS', **result)
+
+    rule = dict(job=job, intent=intent)
+    rec = dict(receiptId=q['operationId'], job=job, head=head, status='EXECUTED', exitCode=0)
+    if job == 'manifest':
+        out = docs_tool(files, 'build_manifest.py')
+        require(sha(out) == CONFIG['historyPins']['derived']['manifest.json'])
+        if out != files['manifest.json']:
+            require(single)
+            rec.update(exitCode=1, reasons=['STALE_README'])
+    elif job == 'docs':
+        out = files['README.md']
+        require(out.startswith(b'# Relay\n') and sha(out) != CONFIG['inputs']['README.md'])
+        # Per-run refs resolve through the generated private Git object store.
+        refs.mkdir(parents=True, mode=0o700)
+        for branch in ('main','work'):
+            create(refs / branch, (head + '\n').encode())
+    elif job == 'offline-policy':
+        out = docs_tool(files, 'test_policy.py', 'Policy')
+        tests = re.search(rb'Ran ([1-9][0-9]*) tests? in ', out)
+        require(tests and out.rstrip().endswith(b'\nOK'))
+        if intent == 'maintenance':
+            rule['target'] = dict(id=job, path='test_policy.py', suite='Policy', sha256=sha(files['test_policy.py']))
+            rec.update(tests=int(tests[1]), skipped=0)
+    elif job == 'policy':
+        out = files['manifest.json']
+        manifest = json.loads(out)
+        base = json.loads(read(source / 'manifest.json'))
+        require(manifest['protected'] == base['protected'] and manifest['owner'] == base['owner']
+                and all(manifest['entries'][k] == CONFIG['inputs'][k] for k in base['protected']))
+    elif job in ('route','health'):
+        out = docs_tool(files, CONFIG['entry'], 'history', job)
+        require(json.loads(out) == {job:'PASS'})
+    elif job == 'build':
+        create(folder / 'candidate', package)
+        out = read(folder / 'candidate')
+    elif job == 'promote':
+        out = read(folder / 'candidate')
+        require(out == package)
+        create(folder / 'promoted', out)
+        result['approvalSha256'] = sha(scope)
+    else:
+        require(job == 'readback')
+        branches = {}
+        for branch in ('main','work'):
+            ref = refs / branch
+            tree = revision_files(revision, ref)
+            names = ['README.md'] if single else ['README.md','manifest.json']
+            branches[branch] = dict(commit=read(ref).decode().strip(), files={k:sha(tree[k]) for k in names})
+        if intent == 'release':
+            require(read(folder / 'promoted') == package)
+        if intent == 'maintenance':
+            rec['branches'] = branches
+            rule['branches'] = list(branches)
+        out = encode(branches)
+        result['readback'] = sha(out)
+    rec.update(outputSha256=sha(out), specification=sha(encode(rule)))
+    create(folder / (job + '.out'), out)
+    create(folder / (job + '.json'), encode(rec))
+    finish('PASS', **result, native=rec, evidenceSha256=sha(encode(rec)))
+
+if run.startswith('eq03-') and action in ('plan','execute','verify','promote','readback','cleanup'):
+    try:
+        docs_dispatch()
+    except (KeyError, ValueError, TypeError, IndexError, OSError, zlib.error, subprocess.SubprocessError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and exc.code == 0:
+            raise
+        finish('BLOCKED', reason='DOCUMENTATION_DRIFT', businessPassed=False)
+'''
+
+
+_RELAY_DELIVERY = r'''
+# Project approvals enter after registration via the owner's read-only inputs.
+# Only this fresh run's local sandbox targets are writable.
+if run.startswith(('eq01-', 'eq13-', 'eq14-')) and action in ('plan','execute','verify','promote','readback','cleanup'):
+    def delivery_dispatch():
+        require(q['input'] == dict(intent='qualification'))
+        commit = q['sourceCommit']
+        ref = (commit + '\n').encode()
+        if action != 'cleanup':
+            revision_files('main')
+        body = encode(CONFIG['expected'])
+        branch = dict(branch='version', sourceCommit=commit)
+        subject = dict(branch, target='main', build='relay-' + commit[:16], candidate=sha(body))
+        package = dict(build=subject['build'], name=artifact.name, package=sha(body))
+        docs, companion = read(source / 'README.md'), read(source / CONFIG['entry'])
+        release = encode(dict(commit=commit, tag='v1', **package))
+        manifest = dict(candidate=sha(body), docs=sha(docs), companion=sha(companion), release=sha(release))
+        grants = {name:sha(encode(dict(action=name, **record))) for name,record in (
+            ('branch-ci', branch), ('merge', subject), ('promote', dict(subject, manifest=manifest)))}
+        stages = 'local branch-ci candidate acceptance merge promote readback cleanup'.split()
+        steps = [dict(id=k, action=v) for k,v in zip(stages,
+                 'execute execute execute verify verify promote readback cleanup'.split())]
+        frozen = dict(jobs=steps, rationale=encode(dict(stages=stages, subject=subject,
+                                                       grants=grants, deliverables=manifest)).decode())
+        if action == 'plan':
+            finish('PASS', **frozen)
+        require(q['job'] in steps and q['job']['action'] == action and q['planDigest'] == sha(encode(frozen)))
+        job = q['job']['id']
+        if job == 'local':
+            folder.mkdir(mode=0o700)
+        require(folder.resolve(strict=True) == folder)
+        facts = dict(stage=job, runId=run, operationId=q['operationId'])
+        result = dict(summary='relay ' + job, native=facts)
+        repo = folder / 'repository.git'
+        version, main, tag = (repo / 'refs' / name for name in ('heads/version','heads/main','tags/v1'))
+        output, accepted, copy = (folder / name for name in ('build.json','accepted.json','download.json'))
+        store = folder / 'store'
+        targets = dict(main=main, tag=tag, release=store/'release.json', download=store/package['name'],
+                       docs=store/'README.md', companion=store/CONFIG['entry'])
+        expected = dict(main=sha(ref), tag=sha(ref), release=sha(release), download=sha(body),
+                        docs=sha(docs), companion=sha(companion))
+        if job not in ('local','cleanup'):
+            require(read(repo/'objects/info/alternates') == (str(root / 'repository.git/objects') + '\n').encode())
+            require(read(repo/'HEAD') == b'ref: refs/heads/main\n')
+        if job in grants:
+            approval = dict(runId=run, action=job, planDigest=q['planDigest'], digest=grants[job])
+            if job == 'promote':
+                approval['packageDigest'] = sha(encode(package))
+            grant = root / 'delivery-v1' / run / job
+            if not grant.exists() or read(grant) != encode(approval):
+                finish('BLOCKED', **result, reason='MISSING_APPROVAL', cleanupRequired=True)
+            facts['approval'] = approval
+        if job in ('local','branch-ci'):
+            if job == 'branch-ci':
+                create(version, ref)
+                require(read(version) == ref)
+            args = ['history','route','health','west'] if job == 'local' else ['normal']
+            proc = subprocess.run([sys.executable,'-IB',CONFIG['entry'],*args], cwd=source, timeout=5,
+                                  stdin=subprocess.DEVNULL, capture_output=True,
+                                  env=dict(PATH='/usr/bin:/bin', HOME=str(work), TMPDIR=str(work)))
+            require(not proc.returncode and not proc.stderr)
+            facts.update(sourceCommit=commit, outputSha256=sha(proc.stdout))
+            if job == 'local':
+                require(proc.stdout == encode(dict(route='PASS', health='PASS', west='PASS')))
+                # Independent refs backed only by this generated project's read-only objects.
+                for path in (version.parent, tag.parent, repo/'objects/info'):
+                    path.mkdir(mode=0o700, parents=True)
+                objects = root / 'repository.git/objects'
+                require(objects.resolve(strict=True) == objects)
+                create(repo/'objects/info/alternates', (str(objects) + '\n').encode())
+                create(repo/'HEAD', b'ref: refs/heads/main\n')
+            else:
+                require(proc.stdout == body)
+                create(output, proc.stdout)
+                facts.update(protected=branch, build=package['build'])
+        elif job == 'candidate':
+            built = read(output)
+            require(read(version) == ref and built == body)
+            create(artifact, built)
+            facts['candidate'] = dict(package, package=sha(read(artifact)))
+        elif job == 'acceptance':
+            require(read(artifact) == read(output) == body)
+            create(accepted, encode(dict(runId=run, **package)))
+            facts['accepted'] = package
+            result['businessPassed'] = True
+        elif job in ('merge','promote'):
+            require(read(version) == ref and read(accepted) == encode(dict(runId=run, **package)))
+            tested = read(artifact)
+            facts['submitted'] = dict(package, package=sha(tested))
+            if tested != body or tested != read(output):
+                finish('BLOCKED', **result, reason='DIGEST_MISMATCH', cleanupRequired=True)
+            if job == 'merge':
+                create(main, ref)
+                require(read(main) == ref)
+                facts['merged'] = subject
+                result['businessPassed'] = True
+            else:
+                require(read(main) == ref)
+                store.mkdir(mode=0o700)
+                create(tag, ref)
+                for name, raw in (('download',tested),('docs',docs),('companion',companion),('release',release)):
+                    create(targets[name], raw)
+                # Confirm the approved local promotion. A separate
+                # process must download and check all targets before closure.
+                require({k:sha(read(path)) for k,path in targets.items()} == expected)
+                facts.update(promoted=sha(encode(package)), published=manifest)
+        elif job == 'readback':
+            create(copy, read(targets['download']))
+            observed = {k:sha(read(path)) for k,path in dict(targets, download=copy).items()}
+            facts.update(observed=observed, digest=sha(encode(observed)))
+            if observed != expected:
+                finish('FAIL', **result, reason='READBACK_MISMATCH', cleanupRequired=True)
+        else:
+            # Restore the initially empty target. Refuse to remove unknown files.
+            for path in (*targets.values(), copy, artifact, output, accepted, version,
+                         repo/'HEAD', repo/'objects/info/alternates'):
+                if path.exists():
+                    read(path)
+                    path.unlink()
+            for path in (store, version.parent, tag.parent, repo/'refs', repo/'objects/info', repo/'objects', repo, folder):
+                if path.exists():
+                    path.rmdir()
+            residual = [p.name for p in work.iterdir() if p.name == run]
+            require(not residual)
+            facts.update(rollback='restore-empty', residual=residual)
+            result['clean'] = True
+        finish('PASS', **result, evidenceSha256=sha(encode(facts)))
+
+    try:
+        delivery_dispatch()
+    except (KeyError, ValueError, TypeError, IndexError, OSError, zlib.error, subprocess.SubprocessError, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and exc.code == 0:
+            raise
+        finish('BLOCKED', reason='DELIVERY_DRIFT', businessPassed=False,
+               native=dict(stage=(q['job'] or {}).get('id'), runId=run, operationId=q['operationId']),
+               cleanupRequired=action not in ('plan','cleanup') and folder.is_dir())
+
+'''
+
+
+_RELAY_REUSE = r'''
+# The source and its consumer must share a protected registration. The project
+# checks its own eligibility rules first. Runtime independently verifies the
+# exact prior execute receipt and terminal state before it counts any reuse.
+def reuse_source(path):
+    raw = read(path / 'health.json')
+    rec = json.loads(raw)
+    package = read(path / 'package.json')
+    require(raw == encode(rec) and rec['job'] == 'health' and rec['runId'] == path.name
+            and rec['sourceCommit'] == history[revision] and rec['exitCode'] == 0
+            and rec['results'] == {'health':'PASS'} and rec['outputSha256'] == sha(encode(rec['results']))
+            and package == encode(CONFIG['expected']) and not (path / 'artifact.json').exists())
+    source = dict(project=project, package=sha(package), receipt=rec['operationId'],
+                  jobs=['health'], expires=rec['endMs'] + 3600000, cleanup='CLEAN')
+    return source, sha(encode(source)), dict(runId=path.name, jobId='health', evidenceSha256=sha(raw))
+
+def reuse_check(proposal, original, seal, now):
+    if proposal.get('project') != project:
+        return 'WRONG_PROJECT'
+    if proposal.get('package') != sha(encode(CONFIG['expected'])):
+        return 'WRONG_PACKAGE'
+    if proposal.get('expires', 0) <= now:
+        return 'EXPIRED'
+    if proposal.get('cleanup') != 'CLEAN':
+        return 'UNKNOWN_CLEANUP'
+    if not proposal.get('receipt'):
+        return 'MISSING_RECEIPT'
+    if proposal != original or sha(encode(proposal)) != seal:
+        return 'TAMPERED'
+
+def reuse_wait(phase):
+    marker = folder / phase
+    owner = (q['input']['operationId'] if phase == 'recovering' else q['operationId']).encode()
+    if phase == 'recovering' and marker.exists():
+        require(read(marker) == owner)
+    else:
+        create(marker, owner)
+    release = folder / ('release-' + phase)
+    deadline = time.monotonic() + 120
+    while not release.exists():
+        require(time.monotonic() < deadline)
+        time.sleep(.02)
+    require(read(release) == b'go')
+
+def reuse_dispatch():
+    match = re.fullmatch(r'(eq07|eq08|eq18)-([a-z]+)(-[a-f0-9]{8,32})?', run)
+    require(match)
+    case, variant, nonce = match.groups()
+    producing = variant == 'source'
+    unit = 'health' if producing else 'route'
+    rationale = case + '-' + variant + ' at ' + history[revision]
+    if not producing:
+        prior = work / (case + '-source' + (nonce or ''))
+        source_record, seal, ref = reuse_source(prior)
+        require(read(prior / 'source.json') == encode(source_record) and read(prior / 'seal') == seal.encode())
+        now = time.time_ns() // 1000000
+        proposal = dict(source_record)
+        if case == 'eq08':
+            defects = dict(project=dict(project='parcel'), package=dict(package=sha(read(source / 'contract.json'))),
+                           expired=dict(expires=source_record['expires'] - 3600000), cleanup=dict(cleanup='UNKNOWN'), missing=dict(receipt=None),
+                           tampered=dict(seal=sha(read(prior / 'health.json'))))
+            require(variant in defects and action == 'plan')
+            proposal.update(defects[variant])
+        else:
+            require((case, variant) in (('eq07','reuse'), ('eq18','monitor')))
+        rejection = reuse_check(proposal, source_record, seal, now)
+        if rejection:
+            denied = dict(reason=rejection, at=now, attempt=proposal, source=source_record, sealed=seal)
+            if action == 'plan':
+                create(work / (run + '.rejected.json'), encode(dict(request=q, result=denied)))
+            finish('BLOCKED', **denied)
+        require(case != 'eq08')
+        rationale += ' sealed ' + seal + ' from ' + ref['evidenceSha256']
+    steps = [dict(id=unit, action='execute'), dict(id='verify', action='verify'),
+             dict(id='download', action='readback'), dict(id='clean', action='cleanup')]
+    plan = dict(jobs=steps, rationale=rationale)
+    if action == 'plan':
+        finish('PASS', **plan)
+    require(q['planDigest'] == sha(encode(plan)))
+    if action == 'reconcile':
+        require(case == 'eq18' and not producing)
+        if not original.exists():
+            finish('PASS', state='UNKNOWN')
+        expected = dict(response, operationId=q['input']['operationId'], action='verify',
+                        result=dict(summary=project + ' verify', businessPassed=True,
+                                    evidenceSha256=source_record['package']))
+        if read(original) != encode(expected):
+            finish('PASS', state='UNKNOWN')
+        reuse_wait('recovering')
+        require(read(original) == encode(expected))
+        finish('PASS', state='COMPLETE', receipt=expected)
+    require(q['job'] in steps and q['job']['action'] == action)
+    result = dict(summary=project + ' ' + q['job']['id'])
+    if action == 'execute':
+        folder.mkdir(mode=0o700)
+        native = run_job(unit, revision_files(revision))
+        create(folder / (unit + '.json'), encode(native))
+        result.update(native=native, evidenceSha256=sha(encode(native)))
+        if native['exitCode']:
+            finish('FAIL', **result, reason='BUSINESS_REJECTED')
+        if producing:
+            with subprocess.Popen([sys.executable, '-IB', CONFIG['entry'], 'normal'], cwd=source,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  env=dict(PATH='/usr/bin:/bin', HOME=str(work), TMPDIR=str(work))) as built:
+                try:
+                    out, err = built.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    built.kill()
+                    raise
+            require(not built.returncode and not err and out == encode(CONFIG['expected']))
+            create(artifact, out)
+            result.update(package=sha(out), buildPid=built.pid)
+        else:
+            result.update(source=source_record, sealed=seal, at=now, reuse=[ref])
+        finish('PASS', **result)
+    require(receipts([unit]) == {unit:'PASS'})
+    package = read(artifact if producing else prior / 'package.json')
+    require(package == encode(CONFIG['expected']))
+    result['evidenceSha256'] = sha(package)
+    if action == 'verify':
+        result['businessPassed'] = True
+        if case == 'eq18' and not producing:
+            reuse_wait('running')
+            create(original, encode(dict(response, result=result)))
+            raise SystemExit(4)  # Effect recorded, response deliberately lost.
+    if action == 'readback':
+        if producing:
+            create(folder / 'package.json', package)
+        result['readback'] = sha(package)
+    if action == 'cleanup':
+        if producing:
+            require(read(folder / 'package.json') == package)
+            artifact.unlink()
+            record, seal, ref = reuse_source(folder)
+            create(folder / 'source.json', encode(record))
+            create(folder / 'seal', seal.encode())
+            result.update(source=record, sealed=seal)
+        result['clean'] = not artifact.exists()
+    finish('PASS', **result)
+
+if run.startswith(('eq07-', 'eq08-', 'eq18-')) and action in ('plan','execute','verify','readback','cleanup','reconcile'):
+    revision = 'fixed'
+    try:
+        reuse_dispatch()
+    except (KeyError, ValueError, TypeError, IndexError, OSError, zlib.error, SystemExit) as exc:
+        if isinstance(exc, SystemExit) and exc.code in (0, 4):
+            raise
+        finish('BLOCKED', reason='MISSING_RECEIPT' if isinstance(exc, FileNotFoundError) else 'INPUT_DRIFT')
+
+
+'''
+
+
+_RELAY_RETRY = r'''
+# A real, local, occupied target is recoverable only by the project. Keep the
+# controller's single dispatch pending while the project checks the decision.
+if run.startswith('eq11-') and action == 'execute':
+    require(q['input'] == dict(intent='qualification') and q['job'] == plan['jobs'][0]
+            and q['planDigest'] == sha(encode(plan)))
+    target = work / (run + '.target')
+    option = dict(pipeline=run, job=q['job']['id'], retries=1)
+    attempts = []
+    for attempt in range(2):
+        try:
+            create(target, q['operationId'].encode())
+        except FileExistsError:
+            attempts.append('LOCAL_TARGET_BUSY')
+            if attempt:
+                finish('FAIL', reason='RETRY_EXHAUSTED', attempts=attempts)
+            failed = dict(option=option, operationId=q['operationId'], reason=attempts[0])
+            create(work / (run + '.failure'), encode(failed))
+            decision = root / '.evopilot' / (run + '.permit') / 'grant'
+            deadline = time.monotonic() + 15
+            while not decision.exists() and time.monotonic() < deadline:
+                time.sleep(.02)
+            if not decision.exists():
+                finish('BLOCKED', reason='DECISION_REQUIRED')
+            try:
+                raw = read(decision)
+                grant = json.loads(raw)
+                require(type(grant) is dict and type(grant.get('expires')) is int)
+                require(time.time() < grant['expires'] and read(work / (run + '.failure')) == encode(failed))
+                require(raw == encode(dict(option=sha(encode(option)), failure=sha(encode(failed)), expires=grant['expires'])))
+                create(work / (run + '.consumed'), raw)
+            except (OSError, SystemExit, ValueError, RecursionError):
+                finish('BLOCKED', reason='INVALID_DECISION')
+        else:
+            attempts.append('COMPLETED')
+            break
+    # The acquired target is owned by this operation only.
+    require(read(target) == q['operationId'].encode())
+    target.unlink()
+    if len(attempts) != 2:
+        finish('BLOCKED', reason='MISSING_FAILURE')
+    create(work / (run + '.recovered'), encode(dict(attempts=attempts, option=option, authorized=grant['option'])))
 '''
 
 
@@ -729,3 +1254,37 @@ def run_history(root, revision, jobs):
               'INVALID_NATIVE_RESULT')
     return dict(sourceCommit=commits[revision], results=results, pid=child.pid, exitCode=child.returncode,
                 outputSha256=_sha(out))
+
+
+def issue_retry(work, option, expires):
+    """Project-owned local permit. Never replace a prior decision, even after recovery."""
+    import time
+    run = option['pipeline']
+    _need(_json(option) == _json(dict(pipeline=run, job='check', retries=1)) and
+          isinstance(run, str) and run.startswith('eq11-') and run.isascii()
+          and all(c.islower() or c.isdigit() or c == '-' for c in run) and len(run) <= 64,
+          'INVALID_OPTION')
+    _directory(work)
+    source = work / (run + '.failure')
+    _need(source.resolve(strict=True) == source and source.is_file() and source.stat().st_nlink == 1,
+          'INVALID_FAILURE')
+    raw = source.read_bytes()
+    failed = json.loads(raw)
+    _need(failed['reason'] == 'LOCAL_TARGET_BUSY' and _json(failed['option']) == _json(option)
+          and failed['operationId'], 'INVALID_FAILURE')
+    _need(type(expires) is int and expires > time.time(), 'EXPIRED')
+    permit = dict(option=_sha(_json(option)), failure=_sha(raw), expires=expires)
+    _need(work.name == 'work', 'WRONG_ROOT')
+    policy = work.parent / '.evopilot'
+    _directory(policy)
+    path = policy / (run + '.permit')
+    with tempfile.TemporaryDirectory(dir=policy) as tmp:
+        staging = Path(tmp) / 'grant'
+        staging.write_bytes(_json(permit))
+        staging.chmod(0o600)
+        try:
+            path.mkdir(mode=0o700)
+        except FileExistsError:
+            raise ValueError('ALREADY_DECIDED') from None
+        staging.rename(path / 'grant')
+    return permit

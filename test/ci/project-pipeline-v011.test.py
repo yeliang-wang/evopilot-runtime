@@ -369,6 +369,8 @@ def onboarding(fixture):
                    ('register', dict(state='BLOCKED', reason='PROJECT_CONTRACT_REQUIRED')),
                    ('bind', dict(inspection, state='BOUND'))]
     caps = 'describe validate plan execute verify readback cleanup status reconcile'.split()
+    if fixture['projectId'] == 'relay':
+        caps.append('promote')
     events.append(('register', dict(state='REGISTERED', mode=mode, capabilities=caps)))
     return [dict(action=action, response=dict(result, releaseAuthorized=False)) for action, result in events]
 

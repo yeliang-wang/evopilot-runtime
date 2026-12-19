@@ -190,7 +190,7 @@ class Controller(PrivateSandbox):
             self.assertEqual(row['reason'], reason, row)
         return row
 
-    def onboard(self, project):
+    def onboard(self, project, *, lifetime=300):
         self.project = project
         self.root = root = self.base / project
         self.home = self.base / (project + '-home')
@@ -226,7 +226,7 @@ class Controller(PrivateSandbox):
         self.assertFalse(self.call('init', *args, state='UNCHANGED')['needsProjectContract'])
         self.assertEqual(json.loads(cfg.read_bytes())['inputs'], info['inputs'])
         self.call('register', *args, '--valid-until', 1, reason='EXPIRED')
-        self.expiry = int(time.time()) + 300
+        self.expiry = int(time.time()) + lifetime
         reg = self.call('register', *args, '--valid-until', self.expiry, state='REGISTERED')
         self.protection = reg['protectionDigest']
         self.call('register', *args, '--valid-until', self.expiry, state='UNCHANGED')
@@ -449,6 +449,640 @@ class Controller(PrivateSandbox):
         self.submit('start', 'eq17-baseline', 'substituted', reason='PLAN_REJECTED')
         self.call('status', '--run', 'eq17-baseline', '--grant', self.grant, reason='RUN_REQUIRED')
         self.assertFalse(any((self.root / 'work').iterdir()))
+
+    def start_step(self, run, request, entry='project'):
+        proc = subprocess.Popen([sys.executable, '-IB', CONTROLLER, 'start', '--home', self.home,
+                                 '--project', self.project, '--grant', self.grant, '--run', run,
+                                 '--entry', entry, '--request-id', request, '--step',
+                                 '--protection-digest', self.protection], cwd=self.base,
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=self.poisoned)
+        def close():
+            if proc.poll() is None:
+                proc.terminate()
+            proc.communicate(timeout=10)
+        self.addCleanup(close)
+        return proc
+
+    def wait_marker(self, path, process=None):
+        deadline = time.monotonic() + 10
+        while not path.is_file() or not path.stat().st_size:
+            if process and process.poll() is not None:
+                self.fail(process.communicate(timeout=2))
+            self.assertLess(time.monotonic(), deadline, path.name)
+            time.sleep(.02)
+        return path.read_bytes()
+
+    def wait_step(self, proc):
+        out, err = proc.communicate(timeout=15)
+        self.assertEqual((proc.returncode, err), (0, b''), out)
+        row = json.loads(out)
+        self.assertEqual((row['state'], row['completed'], row['releaseAuthorized']), ('READY', 1, False))
+        return row
+
+    def assert_single_pipeline(self, run):
+        events = self.evidence(run)['events']
+        jobs = [e['dispatch'] for e in events if 'dispatch' in e]
+        self.assertEqual([o['job'] for o in jobs], neutral.plan('relay')['jobs'])
+        self.assertEqual(len(set(o['operationId'] for o in jobs)), len(jobs))
+        self.assertEqual({o['runId'] for o in jobs}, {run})
+        self.assertEqual(jobs[0]['operationId'],
+                         json.loads((self.root / 'work' / run / 'original.json').read_bytes())['operationId'])
+        self.call('revoke', state='REVOKED')
+        return events
+
+    def test_relay_disconnect_leaves_python_running_and_next_step_waits(self):
+        self.onboard('relay')
+        neutral.generate(self.base / 'parcel', 'parcel')
+        (self.base / 'parcel/work').mkdir(mode=0o700)
+        work, run = self.root / 'work', 'holder-eq09'
+        worker = self.start_step(run, 'offline')
+        operation = self.wait_marker(work / 'active', worker).decode()
+        # This read-only host client exits before the independent worker finishes.
+        before = self.call('status', '--run', run, '--grant', self.grant, state='UNKNOWN')
+        self.assertEqual(before['operationId'], operation)
+        self.assertIsNone(worker.poll())
+        (work / 'release').write_bytes(b'go')
+        first = self.wait_step(worker)
+        pending = self.evidence(run, 'READY')
+        self.assertEqual([e['dispatch']['action'] for e in pending['events'] if 'dispatch' in e], ['execute'])
+        self.assertEqual(pending['planDigest'], first['planDigest'])
+        self.assertTrue((work / run / 'artifact.json').is_file())
+        self.submit('resume', run, 'reconnected', state='PASS')
+        self.assert_single_pipeline(run)
+
+    def test_relay_controller_death_reattaches_to_live_project_job(self):
+        self.onboard('relay')
+        neutral.generate(self.base / 'parcel', 'parcel')
+        (self.base / 'parcel/work').mkdir(mode=0o700)
+        work, run = self.root / 'work', 'holder-eq10'
+        worker = self.start_step(run, 'first')
+        operation = self.wait_marker(work / 'active', worker).decode()
+        before = self.evidence(run, 'UNKNOWN')
+        self.assertEqual(before['operationId'], operation)
+        self.assertEqual(before['events'][-1]['dispatch']['operationId'], operation)
+        # Stop only our child controller. The sandboxed project process is in
+        # its own process group and still owns the original target operation.
+        worker.kill()
+        worker.communicate(timeout=5)
+        self.assertLess(worker.returncode, 0)
+        (work / 'release').write_bytes(b'go')
+        receipt = self.wait_marker(work / run / 'original.json')
+        self.assertEqual(json.loads(receipt)['operationId'], operation)
+        self.submit('resume', run, 'no-retry', reason='RECONCILE_REQUIRED')
+        status = self.submit('reconcile', run, 'attach', state='READY')
+        self.assertEqual(status['completed'], 1)
+        self.assertEqual(status['planDigest'], before['planDigest'])
+        self.submit('resume', run, 'continued', state='PASS')
+        events = self.assert_single_pipeline(run)
+        self.assertEqual(events[:len(before['events'])], before['events'])
+        self.assertEqual((work / run / 'original.json').read_bytes(), receipt)
+
+    def test_relay_project_owns_one_retry_for_busy_target(self):
+        self.onboard('relay')
+        work, run = self.root / 'work', 'eq11-owned'
+        target = work / (run + '.target')
+        target.write_bytes(b'occupied')
+        proc = self.start_step(run, 'authorized')
+        failure = json.loads(self.wait_marker(work / (run + '.failure'), proc))
+        option = dict(pipeline=run, job='check', retries=1)
+        self.assertEqual(failure['option'], option)
+        self.assertEqual(failure['reason'], 'LOCAL_TARGET_BUSY')
+        self.assertEqual(target.read_bytes(), b'occupied')
+        with self.assertRaisesRegex(ValueError, 'EXPIRED'):
+            neutral.issue_retry(work, option, int(time.time()) - 1)
+        until = int(time.time()) + 30
+        with self.assertRaisesRegex(ValueError, 'INVALID_OPTION'):
+            neutral.issue_retry(work, dict(option, retries=2), until)
+        target.unlink()
+        permit = neutral.issue_retry(work, option, until)
+        self.wait_step(proc)
+        with self.assertRaisesRegex(ValueError, 'ALREADY_DECIDED'):
+            neutral.issue_retry(work, option, until)
+        self.assertEqual((work / (run + '.consumed')).read_bytes(), canonical(permit))
+        self.assertEqual(json.loads((work / (run + '.recovered')).read_bytes()),
+                         dict(attempts=['LOCAL_TARGET_BUSY', 'COMPLETED'], option=option,
+                              authorized=sha(canonical(option))))
+        self.submit('resume', run, 'finish', state='PASS')
+        events = self.assert_single_pipeline(run)
+        self.assertEqual(events[1]['dispatch']['operationId'], failure['operationId'])
+        self.assertEqual(json.loads((work / (run + '.failure')).read_bytes()), failure)
+
+    def test_relay_retry_rejects_bad_grants_changed_failure_and_exhaustion(self):
+        self.onboard('relay')
+        work = self.root / 'work'
+        for mode in ('invalid','array','changed','occupied'):
+            with self.subTest(mode=mode):
+                run = 'eq11-' + mode
+                target = work / (run + '.target')
+                target.write_bytes(b'occupied')
+                proc = self.start_step(run, 'busy-' + mode)
+                path = work / (run + '.failure')
+                failure = self.wait_marker(path, proc)
+                if mode == 'occupied':
+                    neutral.issue_retry(work, json.loads(failure)['option'], int(time.time()) + 30)
+                else:
+                    raw = b'[]' if mode == 'array' else b'bad grant'
+                    if mode == 'changed':
+                        raw = canonical(dict(option=sha(canonical(json.loads(failure)['option'])),
+                                             failure=sha(failure), expires=int(time.time()) + 30))
+                        path.write_bytes(b'{}')
+                    stage = self.root / '.evopilot' / (run + '.permit')
+                    stage.mkdir(mode=0o700)
+                    (stage / 'tmp').write_bytes(raw)
+                    (stage / 'tmp').rename(stage / 'grant')
+                out, err = proc.communicate(timeout=15)
+                self.assertEqual((proc.returncode, err), (1, b''), out)
+                if mode == 'occupied':
+                    evidence = self.evidence(run, 'FAIL')
+                    self.assertEqual(evidence['events'][-1]['response']['result']['reason'], 'RETRY_EXHAUSTED')
+                else:
+                    evidence = self.blocked_relay('evidence', run)
+                    self.assertEqual(evidence['events'][-1]['response']['result']['reason'], 'INVALID_DECISION')
+                    self.assertFalse((work / (run + '.consumed')).exists())
+                self.assertEqual(target.read_bytes(), b'occupied')
+                self.assertFalse((work / (run + '.recovered')).exists())
+                self.assertEqual(sum('dispatch' in e for e in evidence['events']), 1)
+
+    def test_relay_unknown_held_until_independent_original_readback(self):
+        self.onboard('relay')
+        run = 'lost-eq12'
+        lost = self.submit('start', run, 'first', state='UNKNOWN')
+        original = self.root / 'work' / run / 'original.json'
+        outside = self.base / 'retained'
+        original.rename(outside)
+        first = self.submit('reconcile', run, 'not-visible', entry='ci', state='UNKNOWN')
+        self.assertEqual(first['operationId'], lost['operationId'])
+        self.submit('resume', run, 'retry', reason='RECONCILE_REQUIRED')
+        self.assertEqual(self.submit('start', run, 'first', entry='ci', state='UNKNOWN'), lost)
+        outside.rename(original)
+        self.submit('reconcile', run, 'visible', state='READY')
+        self.submit('resume', run, 'done', state='PASS')
+        events = self.assert_single_pipeline(run)
+        probes = [e['response']['result'] for e in events if e.get('request', {}).get('action') == 'reconcile']
+        self.assertEqual([p['state'] for p in probes], ['UNKNOWN','COMPLETE'])
+        self.assertEqual(probes[-1]['receipt'], json.loads(original.read_bytes()))
+
+    def test_relay_two_concurrent_entries_share_a_receipt_across_restarts(self):
+        self.onboard('relay')
+        neutral.generate(self.base / 'parcel', 'parcel')
+        (self.base / 'parcel/work').mkdir(mode=0o700)
+        work, run = self.root / 'work', 'holder-eq15'
+        first = self.start_step(run, 'one')
+        self.wait_marker(work / 'active', first)
+        other = self.start_step(run, 'one', 'ci')
+        self.submit('start', run, 'one', reason='REQUEST_CONFLICT')
+        self.assertIsNone(first.poll())
+        self.assertIsNone(other.poll())
+        (work / 'release').write_bytes(b'go')
+        result = self.wait_step(first)
+        self.assertEqual(result, self.wait_step(other))
+        self.submit('resume', run, 'next', state='PASS')
+        self.assertEqual(result, self.wait_step(self.start_step(run, 'one')))
+        self.submit('start', run, 'one', entry='ci', reason='REQUEST_CONFLICT')
+        self.assert_single_pipeline(run)
+
+    def test_relay_ci_and_project_cannot_bypass_protection(self):
+        self.onboard('relay', lifetime=7)
+        work, run = self.root / 'work', 'eq16-denied'
+        target = work / 'protected'
+        target.write_bytes(b'original')
+        template = self.root / '.evopilot/pipeline.yaml'
+        original = template.read_bytes()
+        forged = self.home / 'fabricated.grant'
+        forged.write_bytes(b'0' * 32)
+        forged.chmod(0o600)
+        for entry in ('ci', 'project'):
+            common = ['--entry', entry, '--run', run, '--protection-digest', self.protection]
+            self.call('start', *common, '--grant', self.grant, reason='REQUEST_ID_REQUIRED')
+            self.call('start', *common, '--grant', forged, '--request-id', 'fake', reason='GRANT_SCOPE')
+            self.submit('start', run, 'drift', entry=entry, protect='0'*64, reason='PROTECTION_DRIFT')
+            try:
+                template.write_bytes(canonical(dict(json.loads(original), sourceCommit='0'*40)))
+                changed = self.call('start', *common, '--grant', self.grant,
+                                    '--request-id', 'template', state='BLOCKED', reason='IDENTITY_MISMATCH')
+                self.assertNotIn('receiptId', changed)
+            finally:
+                template.write_bytes(original)
+        time.sleep(max(0, self.expiry - time.time() + .05))
+        for entry in ('ci','project'):
+            self.submit('start', run, 'expired', entry=entry, reason='EXPIRED')
+        self.assertEqual(list(work.iterdir()), [target])
+        self.assertEqual(target.read_bytes(), b'original')
+        import sqlite3
+        from contextlib import closing
+        ledger = self.home / 'relay/journal.sqlite3'
+        with closing(sqlite3.connect(ledger.as_uri() + '?mode=ro', uri=True)) as db:
+            for table in ('client_requests', 'events', 'runs', 'monitor'):
+                self.assertEqual(db.execute('SELECT count(*) FROM ' + table).fetchone(), (0,))
+        self.call('revoke', state='REVOKED')
+
+    def docs_reference(self, revision):
+        # Independent Git read and direct project tools, never adapter outputs.
+        checkout = self.base / revision
+        checkout.mkdir(mode=0o700)
+        head = self.git(self.root, 'rev-parse', revision).strip().decode()
+        for name in self.info['inputs']:
+            (checkout / name).write_bytes(self.git(self.root, 'show', head + ':' + name))
+        generated = subprocess.run([sys.executable, '-IB', 'build_manifest.py'], cwd=checkout, env=self.clean,
+                                   capture_output=True, timeout=5, check=True).stdout
+        self.assertEqual(generated, self.git(self.root, 'show', 'derived:manifest.json'))
+        before = (checkout / 'manifest.json').read_bytes()
+        self.assertEqual(before != generated, revision == 'single')
+        docs = (checkout / 'README.md').read_bytes()
+        self.assertTrue(docs.startswith(b'# Relay\n'))
+        files = {'README.md': sha(docs)}
+        output = {'manifest': generated, 'docs': docs}
+        if revision == 'derived':
+            native = subprocess.run([sys.executable, '-IB', 'test_policy.py', 'Policy'], cwd=checkout,
+                                    env=self.clean, capture_output=True, timeout=5, check=True)
+            self.assertIn(b'Ran 1 test', native.stderr)
+            self.assertTrue(native.stderr.rstrip().endswith(b'\nOK'))
+            original = json.loads(self.git(self.root, 'show', 'main:manifest.json'))
+            self.assertEqual(json.loads(before)['protected'], original['protected'])
+            self.assertEqual(json.loads(before)['owner'], original['owner'])
+            output['policy'] = generated
+            files['manifest.json'] = sha(generated)
+        branches = {}
+        for branch in ('main','work'):
+            pointer = self.base / (revision + '-' + branch)
+            pointer.write_text(head)
+            commit = pointer.read_text()
+            observed = {k:sha(self.git(self.root, 'show', commit + ':' + k)) for k in files}
+            self.assertEqual(observed, files)
+            branches[branch] = dict(commit=commit, files=observed)
+        output['readback'] = canonical(branches)
+        return output
+
+    def test_relay_docs_stale_then_maintenance_baseline_and_isolated_promotion(self):
+        self.onboard('relay')
+        direct = {rev:self.docs_reference(rev) for rev in ('single','derived')}
+        declarations = neutral.relay()
+        package = canonical({k:(self.base / 'derived' / k).read_bytes().hex()
+                             for k in ('contract.json','release_lifecycle.py','routes.json')})
+        counts = {}
+        for mode in ('single','maintenance','baseline','release'):
+            run = 'eq03-' + mode
+            single = mode == 'single'
+            revision = 'single' if single else 'derived'
+            head = declarations['change'][revision]
+            if mode == 'release':
+                subject = canonical(dict(schema='relay-local-promotion/v1', projectId='relay', runId=run,
+                                         sourceCommit=head, artifactSha256=sha(package)))
+                (self.root / '.evopilot' / (run + '.approval')).write_bytes(subject)
+            expected = ['manifest','docs','readback'] if single else declarations['plans'][mode]
+            state = 'FAIL' if single else 'PASS'
+            self.submit('start', run, 'req-' + run, state=state)
+            events = self.evidence(run, state)['events']
+            sent = [e['dispatch'] for e in events if 'dispatch' in e]
+            observed = [e for e in events if 'response' in e]
+            self.assertEqual([e['request'] for e in observed], sent)
+            self.assertEqual([q['job']['id'] for q in sent if q['action'] in ('execute','promote','readback')], expected)
+            rows = [e['response']['result']['native'] for e in observed if 'native' in e['response']['result']]
+            self.assertEqual([r['job'] for r in rows], expected)
+            counts[mode] = len(rows)
+            folder = self.root / 'work' / run
+            for row in rows:
+                job = row['job']
+                self.assertEqual((row['head'], row['exitCode']), (head, int(single and job == 'manifest')))
+                self.assertEqual((folder / (job + '.json')).read_bytes(), canonical(row))
+                output = (folder / (job + '.out')).read_bytes()
+                self.assertEqual(sha(output), row['outputSha256'])
+                if job in direct[revision]:
+                    self.assertEqual(output, direct[revision][job])
+                if job == 'offline-policy' and mode == 'maintenance':
+                    self.assertEqual((row['tests'], row['skipped']), (1, 0))
+            if single:
+                self.assertEqual(rows[0]['reasons'], ['STALE_README'])
+                self.assertEqual(observed[-1]['response']['result']['reason'], 'STALE_README')
+            else:
+                self.assertIs(observed[-1]['response']['result']['clean'], True)
+            self.assertFalse((folder / 'candidate').exists())
+            self.assertEqual((folder / 'promoted').exists(), mode == 'release')
+            if mode == 'release':
+                self.assertEqual((folder / 'promoted').read_bytes(), package)
+                self.assertEqual([q['action'] for q in sent][-4:], ['verify','promote','readback','cleanup'])
+                promoted, = [e for e in observed if e['request']['job']['id'] == 'promote']
+                self.assertEqual(promoted['response']['result']['approvalSha256'], sha(subject))
+        self.assertLess(counts['maintenance'], counts['baseline'])
+        self.assertLess(counts['baseline'], counts['release'])
+        self.assertEqual((self.root / 'work/eq03-single/manifest.out').read_bytes(), direct['derived']['manifest'])
+
+    def test_relay_docs_blocks_unapproved_release_unknown_intent_and_changed_inputs(self):
+        self.onboard('relay')
+        for run in ('eq03-release','eq03-unknown','eq03-release-deadbeef','eq03-maintenance'):
+            if run.endswith('deadbeef'):
+                (self.root / '.evopilot' / (run + '.approval')).write_bytes(b'{}')
+            if run.endswith('maintenance'):
+                heads = self.root / 'repository.git/refs/heads'
+                (heads / 'derived').write_bytes((heads / 'single').read_bytes())
+            self.submit('start', run, 'req-' + run, reason='PLAN_REJECTED')
+            self.call('status', '--run', run, '--grant', self.grant, reason='RUN_REQUIRED')
+            self.assertFalse(any((self.root / 'work').iterdir()))
+
+    def test_relay_docs_verify_and_cleanup_reject_receipt_drift(self):
+        self.onboard('relay')
+        for index, field in enumerate(('tests','skipped','status','specification','branches','output')):
+            with self.subTest(field=field):
+                run = 'eq03-maintenance-%08x' % index
+                readback = field in ('branches','output')
+                args = ['--grant', self.grant, '--run', run, '--entry', 'project',
+                        '--protection-digest', self.protection]
+                for step in range(6 if readback else 4):
+                    self.call('resume' if step else 'start', *args, '--step',
+                              '--request-id', run + '-' + str(step), state='READY')
+                base = self.root / 'work' / run / ('readback' if readback else 'offline-policy')
+                path = base.with_suffix('.json')
+                row = json.loads(path.read_bytes())
+                if readback:
+                    row['branches']['work']['commit'] = self.info['sourceCommit']
+                    if field == 'output':
+                        data = canonical(row['branches'])
+                        base.with_suffix('.out').write_bytes(data)
+                        row['outputSha256'] = sha(data)
+                elif field == 'specification':
+                    del row[field]
+                else:
+                    row[field] = dict(tests=0, skipped=1, status='SKIPPED')[field]
+                path.write_bytes(canonical(row))
+                self.blocked_relay('resume', run)
+                obs = self.blocked_relay('evidence', run)['events'][-1]
+                self.assertEqual(obs['request']['action'], 'cleanup' if readback else 'verify')
+                self.assertEqual(obs['response']['result']['reason'], 'DOCUMENTATION_DRIFT')
+
+    def test_relay_protected_delivery_and_rollback(self):
+        self.onboard('relay')
+        info = self.info
+        commit = info['sourceCommit']
+        policy = self.root/'delivery-v1'
+        policy.mkdir(mode=0o700)
+        stages = 'local branch-ci candidate acceptance merge promote readback cleanup'.split()
+        branch = dict(branch='version', sourceCommit=commit)
+        subject = dict(branch, target='main', build='relay-' + commit[:16], candidate=info['artifactSha256'])
+        package = dict(build=subject['build'], name='artifact.json', package=subject['candidate'])
+        release = canonical(dict(commit=commit, tag='v1', **package))
+        delivered = dict(candidate=package['package'], docs=info['inputs']['README.md'],
+                         companion=info['inputs']['release_lifecycle.py'], release=sha(release))
+        grants = {key:sha(canonical(dict(action=key, **record))) for key,record in (
+                  ('branch-ci', branch), ('merge', subject), ('promote', dict(subject, manifest=delivered)))}
+        expected = dict(stages=stages, subject=subject, grants=grants, deliverables=delivered)
+        ref = sha((commit + '\n').encode())
+        targets = dict(main=ref, tag=ref, release=sha(release), download=package['package'],
+                       docs=delivered['docs'], companion=delivered['companion'])
+
+        def delivery_step(run, job, state):
+            op = 'start' if job == 'local' else 'resume'
+            args = [sys.executable, '-IB', CONTROLLER, op, '--home', self.home, '--project', 'relay',
+                    '--grant', self.grant, '--run', run, '--entry', 'project', '--step',
+                    '--protection-digest', self.protection, '--request-id', run + '-' + job]
+            proc = subprocess.run(args, cwd=self.base, env=self.poisoned, capture_output=True, timeout=30)
+            self.assertEqual(proc.stderr, b'')
+            self.assertNotIn(b'never-forward', proc.stdout)
+            row = json.loads(proc.stdout)
+            self.assertEqual((proc.returncode, row['state']), (int(state in ('BLOCKED','FAIL')),state), row)
+            self.assertIs(row['releaseAuthorized'], False)
+            return row
+
+        for run, deny in [('eq01-normal',None), *(('eq01-no-' + key,key) for key in grants),
+                          ('eq01-stale','merge'), ('eq13-normal',None), ('eq13-replace','promote'),
+                          ('eq13-wrong','promote'),
+                          ('eq14-normal',None), ('eq14-docs','readback'), ('eq14-package','readback'),
+                          ('eq14-missing','readback'), ('eq14-alternates','readback')]:
+            with self.subTest(run=run):
+                (policy/run).mkdir(mode=0o700)
+                folder = self.root/'work'/run
+                store, repo = folder/'store', folder/'repository.git'
+                row = delivery_step(run, 'local', 'READY')
+                plan = self.evidence(run, 'READY')['events'][0]['plan']['response']['result']
+                self.assertEqual(json.loads(plan['rationale']), expected)
+                self.assertEqual(row['planDigest'], sha(canonical(plan)))
+                self.assertEqual([j['id'] for j in plan['jobs']], stages)
+                self.assertEqual([j['action'] for j in plan['jobs']],
+                                 'execute execute execute verify verify promote readback cleanup'.split())
+                outcome = 'PASS'
+                approvals = {}
+                observed = targets.copy()
+                for job in stages[1:-1]:
+                    if job in grants and not (run.startswith('eq01-no-') and job == deny):
+                        record = dict(action=job, digest=grants[job], runId=run, planDigest=row['planDigest'])
+                        if job == 'promote':
+                            record['packageDigest'] = sha(canonical(package))
+                            if run == 'eq13-wrong':
+                                record['packageDigest'] = sha(canonical(dict(package, build='other')))
+                        if run == 'eq01-stale' and job == deny:
+                            record['runId'] = 'eq01-normal'
+                        (policy/run/job).write_bytes(canonical(record))
+                        approvals[job] = record
+                    if job == deny:
+                        outcome = 'BLOCKED'
+                        if run == 'eq13-replace':
+                            (folder/'artifact.json').write_bytes(b'unaccepted replacement')
+                        if run == 'eq14-missing':
+                            (store/'README.md').unlink()
+                        elif run == 'eq14-alternates':
+                            (repo/'objects/info/alternates').write_bytes(b'wrong')
+                        elif job == 'readback':
+                            outcome = 'FAIL'
+                            name, key = ('README.md','docs') if run == 'eq14-docs' else ('artifact.json','download')
+                            (store/name).write_bytes(b'drift')
+                            observed[key] = sha(b'drift')
+                    row = delivery_step(run, job, outcome if job == deny else 'READY')
+                    if job == deny:
+                        self.assertEqual(row['cleanupState'], 'REQUIRED')
+                        if job != 'readback':
+                            self.assertFalse(store.exists())
+                            self.assertFalse((repo/'refs/tags/v1').exists())
+                        if job in ('branch-ci','merge'):
+                            self.assertFalse((repo/'refs/heads/main').exists())
+                        if job == 'branch-ci':
+                            self.assertFalse((repo/'refs/heads/version').exists())
+                            self.assertFalse((folder/'build.json').exists())
+                        break
+                    if job in ('branch-ci','merge','promote'):
+                        name = {'branch-ci':'version','merge':'main','promote':'v1'}[job]
+                        self.assertEqual(self.git(folder, 'rev-parse', name).decode().strip(), commit)
+                    if job == 'acceptance':
+                        self.assertEqual(sha((folder/'artifact.json').read_bytes()), package['package'])
+                    if job == 'promote':
+                        self.git(folder, 'fsck', '--strict')
+                        self.assertEqual((store/'artifact.json').read_bytes(), (folder/'artifact.json').read_bytes())
+                        self.assertEqual((store/'release.json').read_bytes(), release)
+                        for file in ('README.md','release_lifecycle.py'):
+                            self.assertEqual((store/file).read_bytes(), self.git(folder, 'show', 'v1:' + file))
+                if job == 'readback' and outcome != 'BLOCKED':
+                    self.assertEqual(sha((folder/'download.json').read_bytes()), observed['download'])
+                    self.assertFalse(os.path.samefile(folder/'download.json', store/'artifact.json'))
+                final = delivery_step(run, 'cleanup', outcome)
+                self.assertFalse(folder.exists())
+                if deny:
+                    self.assertEqual(final['cleanupState'], 'PASS')
+                evidence = self.blocked_relay('evidence', run) if outcome == 'BLOCKED' else self.evidence(run, outcome)
+                sent = [e['dispatch'] for e in evidence['events'] if 'dispatch' in e]
+                replies = [e for e in evidence['events'] if 'response' in e]
+                self.assertEqual(sent, [e['request'] for e in replies])
+                self.assertEqual([r['job']['id'] for r in sent], stages[:stages.index(job)+1] + ['cleanup'])
+                self.assertEqual(len({r['operationId'] for r in sent}), len(sent))
+                for request, event in zip(sent,replies):
+                    response = event['response']
+                    facts = response['result']['native']
+                    name = request['job']['id']
+                    self.assertEqual((facts['stage'],facts['runId'],facts['operationId']), (name,run,request['operationId']))
+                    if response['status'] == 'PASS':
+                        self.assertEqual(response['result']['evidenceSha256'], sha(canonical(facts)))
+                    if name in grants and response['result'].get('reason') != 'MISSING_APPROVAL':
+                        self.assertEqual(facts['approval'], approvals[name])
+                    if name == 'branch-ci' and name != deny:
+                        self.assertEqual(facts['protected'], branch)
+                        self.assertEqual(facts['outputSha256'], package['package'])
+                    if name == 'candidate':
+                        self.assertEqual(facts['candidate'], package)
+                    if name == 'merge' and name != deny:
+                        self.assertEqual(facts['merged'], subject)
+                    if name == 'acceptance':
+                        self.assertEqual(facts['accepted'], package)
+                    if name == 'promote' and deny != 'promote':
+                        self.assertEqual((facts['promoted'], facts['published']), (sha(canonical(package)), delivered))
+                    if name == 'readback' and outcome != 'BLOCKED':
+                        self.assertEqual((facts['observed'],facts['digest']), (observed,sha(canonical(observed))))
+                    if name == 'cleanup':
+                        self.assertEqual((facts['rollback'],facts['residual']), ('restore-empty',[]))
+                if deny:
+                    failed = replies[-2]['response']['result']
+                    reason = {'eq13-replace':'DIGEST_MISMATCH', 'eq14-docs':'READBACK_MISMATCH',
+                              'eq14-missing':'DELIVERY_DRIFT','eq14-alternates':'DELIVERY_DRIFT',
+                              'eq14-package':'READBACK_MISMATCH'}.get(run,'MISSING_APPROVAL')
+                    self.assertEqual(failed['reason'], reason)
+                    if run == 'eq13-replace':
+                        self.assertEqual(failed['native']['submitted'], dict(package,package=sha(b'unaccepted replacement')))
+
+    def reuse_projection(self, run):
+        import sqlite3
+        from contextlib import closing
+        path = self.home / 'relay/journal.sqlite3'
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as db:
+            raw, data, binding, latest = db.execute(
+                'SELECT m.data,r.data,b.binding,(SELECT MAX(seq) FROM events WHERE run=m.id) '
+                'FROM monitor m JOIN runs r ON m.id=r.id CROSS JOIN registration b WHERE m.id=?',
+                (run,)).fetchone()
+        progress = json.loads(data)['monitor']
+        self.assertEqual(progress['sequence'], latest)
+        self.assertEqual(json.loads(raw), dict(schema='runtime-project-monitor/v1', runId=run, projectId='relay',
+                         ledgerId=json.loads(binding)['ledgerId'], bindingDigest=sha(binding),
+                         runDigest=sha(data), **progress))
+        return progress
+
+    def test_relay_reuse_references_only_the_original_clean_execution(self):
+        self.onboard('relay')
+        prior, run = 'eq07-source-0a1b2c3d', 'eq07-reuse-0a1b2c3d'
+        self.submit('start', run, 'absent', reason='PLAN_REJECTED')
+        self.submit('start', prior, 'measure', state='PASS')
+        events = self.evidence(prior)['events']
+        health = events[2]['response']['result']
+        folder = self.root / 'work' / prior
+        self.assertEqual(health['native']['results'], {'health':'PASS'})
+        self.assertEqual(health['evidenceSha256'], sha((folder / 'health.json').read_bytes()))
+        self.assertEqual(health['package'], self.info['artifactSha256'])
+        self.assertFalse((folder / 'artifact.json').exists())
+        self.assertEqual(health['package'], sha((folder / 'package.json').read_bytes()))
+        original = json.loads((folder / 'source.json').read_bytes())
+        self.assertEqual(original, dict(project='relay', package=health['package'], jobs=['health'], cleanup='CLEAN',
+                         receipt=events[2]['request']['operationId'], expires=health['native']['endMs'] + 3600000))
+        self.assertEqual(events[-1]['response']['result']['source'], original)
+        self.submit('start', 'eq07-reuse', 'other-batch', reason='PLAN_REJECTED')
+        seal = (folder / 'seal').read_bytes()
+        self.assertEqual(seal, sha(canonical(original)).encode())
+        (folder / 'seal').write_bytes(b'0' * 64)
+        self.submit('start', run, 'drift', reason='PLAN_REJECTED')
+        (folder / 'seal').write_bytes(seal)
+        self.submit('start', run, 'reference', state='PASS')
+        used = self.evidence(run)['events']
+        self.assertEqual([e['dispatch']['job']['id'] for e in used if 'dispatch' in e],
+                         ['route', 'verify', 'download', 'clean'])
+        result = used[2]['response']['result']
+        self.assertEqual(result['native']['results'], {'route':'PASS'})
+        self.assertEqual(result['reuse'], [dict(runId=prior, jobId='health', evidenceSha256=health['evidenceSha256'])])
+        self.assertEqual(result['source'], original)
+        self.assertEqual(result['sealed'], sha(canonical(original)))
+        self.assertLess(result['at'], original['expires'])
+        self.assertEqual(self.reuse_projection(run)['reused'], 1)
+        self.assertFalse((folder.parent / run / 'health.json').exists())
+        self.assertEqual(self.evidence(prior)['events'], events)
+
+    def test_relay_invalid_reuse_stops_before_dispatch(self):
+        self.onboard('relay')
+        self.submit('start', 'eq08-source', 'source', state='PASS')
+        work = self.root / 'work'
+        source = json.loads((work / 'eq08-source/source.json').read_bytes())
+        failures = dict(project='WRONG_PROJECT', package='WRONG_PACKAGE', expired='EXPIRED',
+                        cleanup='UNKNOWN_CLEANUP', tampered='TAMPERED', missing='MISSING_RECEIPT')
+        for variant, reason in failures.items():
+            with self.subTest(variant=variant):
+                run = 'eq08-' + variant
+                self.submit('start', run, 'req-' + run, reason='PLAN_REJECTED')
+                self.call('status', '--grant', self.grant, '--run', run, reason='RUN_REQUIRED')
+                self.assertFalse((work / run).exists())
+                denial = json.loads((work / (run + '.rejected.json')).read_bytes())
+                self.assertEqual((denial['request']['action'], denial['request']['runId']), ('plan', run))
+                result = denial['result']
+                self.assertEqual((result['source'], result['sealed'], result['reason']),
+                                 (source, sha(canonical(source)), reason))
+                attempt = result['attempt']
+                field = dict(expired='expires', missing='receipt', tampered='seal').get(variant, variant)
+                self.assertEqual(attempt, dict(source, **{field:attempt[field]}))
+                self.assertNotEqual(attempt[field], source.get(field, result['sealed']))
+                if variant == 'expired':
+                    self.assertLessEqual(attempt['expires'], result['at'])
+                if variant == 'missing':
+                    self.assertIsNone(attempt['receipt'])
+
+    def test_relay_monitor_five_states_on_one_protected_run(self):
+        self.onboard('relay')
+        self.submit('start', 'eq18-source', 'source', state='PASS')
+        run = 'eq18-monitor'
+        folder = self.root / 'work' / run
+        args = ['--grant', self.grant, '--run', run, '--entry', 'project', '--protection-digest', self.protection]
+        self.call('start', *args, '--step', '--request-id', 'start', state='READY')
+        observations = [self.reuse_projection(run)]
+        for command, phase, expected in [('resume','running','UNKNOWN'), ('reconcile','recovering','READY')]:
+            argv = [sys.executable, '-IB', CONTROLLER, command, '--home', self.home, '--project', 'relay',
+                    *args, '--request-id', phase]
+            with subprocess.Popen(argv, cwd=self.base, env=self.poisoned,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+                try:
+                    deadline = time.monotonic() + 15
+                    while not (folder / phase).exists():
+                        self.assertIsNone(child.poll())
+                        self.assertLess(time.monotonic(), deadline)
+                        time.sleep(.02)
+                    observations.append(self.reuse_projection(run))
+                finally:
+                    (folder / ('release-' + phase)).write_bytes(b'go')
+                out, err = child.communicate(timeout=10)
+            self.assertEqual((child.returncode, err), (int(expected == 'UNKNOWN'), b''))
+            result = json.loads(out)
+            self.assertEqual(result['state'], expected)
+            self.assertIs(result['releaseAuthorized'], False)
+            if expected == 'UNKNOWN':
+                observations.append(self.reuse_projection(run))
+                original = json.loads((folder / 'original.json').read_bytes())
+                self.assertEqual(original['operationId'], result['operationId'])
+                self.submit('resume', run, 'blocked', reason='RECONCILE_REQUIRED')
+                wrong = dict(original, result=dict(original['result'], summary='unrelated'))
+                (folder / 'original.json').write_bytes(canonical(wrong))
+                self.submit('reconcile', run, 'bad-receipt', state='UNKNOWN')
+                self.assertFalse((folder / 'recovering').exists())
+                (folder / 'original.json').write_bytes(canonical(original))
+        self.submit('resume', run, 'last', state='PASS')
+        observations.append(self.reuse_projection(run))
+        self.assertEqual([(v['state'], v['executed'], v['reused']) for v in observations],
+                         [('waiting',1,1), ('running',2,1), ('failed',2,1), ('recovering',2,1), ('completed',4,1)])
+        numbers = [v['sequence'] for v in observations]
+        self.assertEqual(numbers, sorted(set(numbers)))
+        events = self.evidence(run)['events']
+        self.assertEqual([e['dispatch']['action'] for e in events if 'dispatch' in e],
+                         ['execute','verify','readback','cleanup'])
+        self.assertEqual([e['response']['result']['receipt'] for e in events
+                          if e.get('request', {}).get('action') == 'reconcile'
+                          and e['response']['result'].get('state') == 'COMPLETE'], [original])
 
 
 if __name__ == '__main__':
