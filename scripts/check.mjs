@@ -35,7 +35,10 @@ const expected = {
     "governance",
     "LICENSE",
     "NOTICE",
-    "provenance"
+    "provenance",
+    "tools/release/controller/project.py",
+    "tools/release/controller/project_protocol.py",
+    "tools/release/controller/project_store.py"
   ],
   "exports": {
     ".": {
@@ -54,6 +57,7 @@ const expected = {
   },
   "license": "Apache-2.0",
   "bin": {
+    "evopilot-pipeline": "tools/release/controller/project.py",
     "evopilot-runtime": "dist/server/cli.js",
     "evopilot-runtime-install": "dist/installation/installer.js",
     "evopilot-next-runtime": "dist/cli.js"
@@ -112,7 +116,7 @@ export async function checkSource() {
   const pkg = JSON.parse(await readFile(resolve(ROOT, 'package.json'), 'utf8'));
   for (const [key, value] of Object.entries(expected)) assert.deepEqual(key === 'dependencies' ? pkg[key] ?? {} : pkg[key], value, key);
   for (const key of ['peerDependencies', 'optionalDependencies']) assert.deepEqual(pkg[key] ?? {}, {});
-  assert.deepEqual(pkg.bin, { 'evopilot-next-runtime': 'dist/cli.js', 'evopilot-runtime': 'dist/server/cli.js', 'evopilot-runtime-install': 'dist/installation/installer.js' });
+  assert.deepEqual(pkg.bin, { 'evopilot-pipeline': 'tools/release/controller/project.py', 'evopilot-next-runtime': 'dist/cli.js', 'evopilot-runtime': 'dist/server/cli.js', 'evopilot-runtime-install': 'dist/installation/installer.js' });
   const installerPath=resolve(ROOT,pkg.bin['evopilot-runtime-install']);
   assert((await readFile(installerPath,'utf8')).startsWith('#!/usr/bin/env node\n'));
   assert((await lstat(installerPath)).isFile()&&((await lstat(installerPath)).mode&0o111)===0o111);

@@ -4,6 +4,7 @@ from __future__ import annotations
 from contextlib import closing
 import json
 from pathlib import Path
+import runpy
 import shutil
 import struct
 import sys
@@ -96,10 +97,13 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(status['productAcceptance'], 'NOT_EVALUATED')
         self.assertFalse(status['releaseAuthorized'])
         self.assertEqual(status['post'], ['DEL-04'])
-        self.assertEqual(len(status['pre']), 87)
-        self.assertEqual(len(set(status['pre'] + status['post'])), 88)
+        self.assertEqual(len(status['pre']), 88)
+        self.assertEqual(status['pipelineScenarios'], ['EQ-%02d' % i for i in range(1, 19)])
+        self.assertEqual(len(set(status['pre'] + status['post'])), 89)
         self.assertEqual(status['deferred'], [])
         self.assertEqual(status['revision'], 'R3')
+        self.assertEqual(status['projectMatrix'], ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness'])
+        self.assertIs(status['crossProjectIsolation'], True)
         self.assertEqual(status['executionRoutes'], ['host-subagent', 'opencode'])
         self.assertEqual(status['requiredSubscenarios'],
                          ['HOST-08', 'HOST-03', 'ORCH-01', 'ORCH-04', 'REC-01', 'AUTH-07', 'BUD-01', 'DASH-02'])
@@ -442,10 +446,18 @@ class AcceptanceTest(unittest.TestCase):
 
     def synthetic_journal(self):
         # Isolate journal semantics from native verification. No synthetic PASS export.
+        real_verify = PRODUCT.verify
+        fixture = runpy.run_path(str(ROOT / 'test/ci/project-pipeline-v011.test.py'))
+        member = patch.object(PRODUCT.PIPE, 'verify_controller_member')
+        member.start()
+        self.addCleanup(member.stop)
         for key, case in CASES.items():
             folder = self.root / case['phase'] / key
             folder.mkdir(mode=0o700, parents=True)
             folder.parent.chmod(0o700)
+            if key == 'PIPE-01':
+                fixture['write_pipeline'](folder, self.c, case)
+                continue
             for name in case['evidence']:
                 write(folder / name, dict(synthetic=key))
             if key in CHILDREN:
@@ -455,6 +467,8 @@ class AcceptanceTest(unittest.TestCase):
         shutil.copytree(self.dist, self.post / 'distribution')
 
         def stub(case, c, folder):
+            if case['id'] == 'PIPE-01':
+                return real_verify(case, c, folder)
             bindings = [dict(project='fixture', **{k: role for k in PRODUCT.BINDING_FIELDS})
                         for role in case.get('providers', [])]
             result = dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(PRODUCT.inventory(folder, case)),
@@ -487,14 +501,17 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_phase_split_recovery_and_stale_inputs(self):
         self.synthetic_journal()
-        self.assertEqual(self.action('plan')['required'], 87)
+        self.assertEqual(self.action('plan')['required'], 88)
         with self.assertRaises(ValueError):
             self.action('plan', 'published')
         self.assertEqual(self.action('run', step=True)['passed'], 1)
         with self.assertRaises(ValueError):
             self.action('resume', tool='sha256:' + 'd' * 64)
         report = self.action('resume')
-        self.assertEqual(report['passed'], 87)
+        self.assertEqual(report['passed'], 88)
+        self.assertEqual(set(report['projectReceipts']), set(suite.registry()['projectMatrix']) | {'isolation'})
+        self.assertEqual(set(report['pipelineReceipts']), set(PRODUCT.PIPE.REQUIRED))
+        self.assertEqual(len(set(report['pipelineReceipts'].values())), 18)
         self.assertEqual(set(report['subscenarioReceipts']), set(CHILDREN))
         self.assertEqual(len(set(report['subscenarioReceipts'].values())), 8)
         self.assertNotIn('DEL-04', self.action('report')['cases'])
@@ -504,10 +521,27 @@ class AcceptanceTest(unittest.TestCase):
         result = self.action('run', 'published')
         self.assertEqual(result['cases'], {'DEL-04': 'PASS'})
         self.assertEqual(result['subscenarioReceipts'], {})
+        self.assertEqual(result['pipelineReceipts'], {})
         self.assertFalse(result['releaseAuthorized'])
         (self.pre / 'AUTH-03/native.json').write_text('changed')
         with self.assertRaises(ValueError):
             self.action('report', 'published')
+
+    def test_pipe_requires_every_observation_and_pins_across_resume(self):
+        self.synthetic_journal()
+        for key in PRODUCT.PIPE.REQUIRED:
+            path = self.pre / 'PIPE-01' / key / 'audit.json'
+            data = path.read_bytes()
+            path.unlink()
+            with self.subTest(missing=key), self.assertRaises((ValueError, OSError)):
+                self.action('plan')
+            path.write_bytes(data)
+            path.chmod(0o600)
+        report = self.action('plan')
+        self.assertEqual(report['pipelineReceipts'], {})
+        (self.pre / 'PIPE-01/EQ-17/native.json').write_text('{}')
+        with self.assertRaises(ValueError):
+            self.action('resume')
 
     def test_controller_binding_and_readback(self):
         self.synthetic_journal()

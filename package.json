@@ -21,7 +21,10 @@
     "governance",
     "LICENSE",
     "NOTICE",
-    "provenance"
+    "provenance",
+    "tools/release/controller/project.py",
+    "tools/release/controller/project_protocol.py",
+    "tools/release/controller/project_store.py"
   ],
   "exports": {
     ".": {
@@ -61,6 +64,7 @@
   },
   "license": "Apache-2.0",
   "bin": {
+    "evopilot-pipeline": "tools/release/controller/project.py",
     "evopilot-runtime": "dist/server/cli.js",
     "evopilot-runtime-install": "dist/installation/installer.js",
     "evopilot-next-runtime": "dist/cli.js"

@@ -3,15 +3,18 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "ebdb24c219309d3fac873d4c36a5a3f22ecff2ac7bbd2ac2fd1f5b14dec59c41",
+  "roadmapDigest": "f023bd2dd451757864bfed652fe4c1f756d7214dd48ef1185585047219ea8e3f",
   "pins": {
-    "governance/roadmap-v011.json": "ebdb24c219309d3fac873d4c36a5a3f22ecff2ac7bbd2ac2fd1f5b14dec59c41",
-    "governance/acceptance-v011.json": "fbe487b4cf240e607b48a562e6c9603d6fc8d2feaaf48b018c4265c30f999e19",
-    "docs/architecture/runtime-v011-host-independence.md": "570f3e788376bdd03d0f8d07771ddb9ba0061c75571c7aa6d451c5bc785be09c",
-    "docs/runtime-v011-migration.md": "18d52c1d6d9b652af9f0e68bbe26384128d532dc1e2dd198e03ddbf56b9b17ef",
-    "docs/zh-CN/runtime-v011-migration.md": "fd5cdf4f6ee84b5724f72146e452f5b035235456451f838b8bd0ab08c7ee7833",
-    "governance/release/roadmap-v011.json": "79109f174bf6d9139058a0593d38137e3aedfed89122123d3dd52957a25d49c0",
-    "docs/roadmap.md": "4ad3f73f935c680fd5d90705d51e75bfc18f68a1a403b4aa5b6d43afb2d0818a"
+    "governance/roadmap-v011.json": "f023bd2dd451757864bfed652fe4c1f756d7214dd48ef1185585047219ea8e3f",
+    "governance/acceptance-v011.json": "92c05ae17917604ecee1d5b4dc170444e2da94afb8c9fca87c57e97c351991a9",
+    "docs/architecture/runtime-v011-host-independence.md": "400a07f12b293ec7cbaad968f58f01242df258889ed743fee39576805c9f9a76",
+    "docs/runtime-v011-migration.md": "5e77e033cc8562078eab4ed39def7212ddddf7e24fc2e23f86f59899857a6d9e",
+    "docs/zh-CN/runtime-v011-migration.md": "ca227da431128e3d2b50cfdc88b13b34afc199f3cb5bc6463b584e9e5586eede",
+    "governance/release/roadmap-v011.json": "78269061600c1176228369b14e44a7a465be644d8aa3db794fa7d169817fea75",
+    "docs/roadmap.md": "982ed5bdef5d364359e592bcf809db839416f732b38500cc8d39aa8cf628355b",
+    "docs/architecture/runtime-v011-project-pipeline.md": "91ef634953e385dd877866ad3dd77f87305b84be7c3f0b3356359a357369ec14",
+    "docs/zh-CN/runtime-v011-project-pipeline.md": "06c737ea9e1b4867c74e1ed6a8dbfa10f168fa85100de903b946e00b37c203c7",
+    "governance/release/target-v011.json": "57f4785703cf0e5401a1ef35270c29fd6a87998b5780c0f39203eb2658804d38"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -26,7 +29,12 @@
     "test/e2e-v0/versions/0.11.0.json",
     "test/test-common/e2e/runner/acceptance_v011.py",
     "tools/release/controller/index.py",
-    "tools/release/controller/v011.py"
+    "tools/release/controller/v011.py",
+    "test/acceptance/v011/project-pipeline.py",
+    "test/ci/project-pipeline-v011.test.py",
+    "governance/release/project-pipeline-v1.json",
+    "test/ci/project-controller-v011.test.py",
+    "test/acceptance/v011/project-matrix.py"
   ],
   "governance": [
     "governance/roadmap-v011.json",
@@ -39,7 +47,9 @@
     "governance/target-v011.json",
     "scripts/roadmap.mjs",
     "scripts/roadmap-v011.mjs",
-    "test/ci/roadmap-v011.test.mjs"
+    "test/ci/roadmap-v011.test.mjs",
+    "docs/architecture/runtime-v011-project-pipeline.md",
+    "docs/zh-CN/runtime-v011-project-pipeline.md"
   ],
   "workPackets": {
     "M1": {
@@ -262,7 +272,10 @@
         "test/acceptance/v011/real-journey.mjs",
         "test/acceptance/v011/release-readback.mjs",
         "test/regression/cli.test.mjs",
-        "test/regression/reference.test.mjs"
+        "test/regression/reference.test.mjs",
+        "tools/release/controller/project.py",
+        "tools/release/controller/project_store.py",
+        "tools/release/controller/project_protocol.py"
       ],
       "acceptance": [
         "DEL-01",
@@ -276,7 +289,8 @@
         "HOST-05",
         "HOST-06",
         "HOST-07",
-        "HOST-08"
+        "HOST-08",
+        "PIPE-01"
       ]
     }
   },
@@ -292,5 +306,7 @@
   "releaseAuthorized": false,
   "amendmentDigest": "399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519",
   "delegationReviewDigest": "c6475bcad738f60ef4e9763f86dd070506059f0bf5f598b0eab7bc26126028d3",
-  "versionScopeDigest": "b84ca8c2742e7a8de0889a3524451afff643c80450c784e42964389a4cab36b0"
+  "versionScopeDigest": "b84ca8c2742e7a8de0889a3524451afff643c80450c784e42964389a4cab36b0",
+  "pipelineReviewDigest": "b7bc092e56d7144daf8632940ca08b6e1eaf1713046a01c554b2cec084eb26e2",
+  "matrixReviewDigest": "2f7311b988d1f270cd4d49343ca8b32dc4948222367630302a92f91e16765e70"
 }

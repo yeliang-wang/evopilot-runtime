@@ -64,4 +64,4 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 ## 验收边界
 
-本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)包括无 Codex 的真实 OpenCode 执行、两个不同模型身份、Desktop 卡片及断线恢复。单独统计发布前 87 项用例。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
+本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)包括无 Codex 的真实 OpenCode 执行、两个不同模型身份、Desktop 卡片及断线恢复。单独统计发布前 88 项用例，其中 [PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。

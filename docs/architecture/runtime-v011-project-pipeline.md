@@ -1,0 +1,71 @@
+# Replacement ADR · v0.11.0 Preview project release acceptance
+
+English | [简体中文](../zh-CN/runtime-v011-project-pipeline.md)
+
+## Decision and limits
+
+The approved M12 revision supersedes only the fixed inventory and counts of the [R3 decision](runtime-v011-host-independence.md) at `0e63962134486be3a86dd1aa38d740b841166d9e`. The original 87 pre-release cases retain their obligations, including eight separately evidenced R3 subscenarios. The [catalog](../../governance/acceptance-v011.json) adds PIPE-01 as one pre-release case with 18 mandatory checks. The total is 89 main cases, 88 before publication and DEL-04 alone afterwards. No deferrals. This decision defines acceptance criteria. Product acceptance remains unevaluated and release requires separate approval.
+
+The project owns planning, impact analysis, selection, reuse, jobs and business verdicts. Runtime must validate, dispatch, reconcile and record through the common Python interface. Exercise two valid project policies on identical input to detect controller overrides. Keep project counts and estimated savings out of shared policy.
+
+DataRig is the first isolated example. The initial decision covered acceptance and RS1 integration only. The four-project decision below supersedes the controller and adapter exclusions. It originally excluded implementing the product controller or project adapter, changing HOST-02/03 registration, editing DataRig, accessing real databases, paid calls and production operations. It establishes no production onboarding or enforcement.
+
+## Evidence required before credit
+
+Use the actual Runtime candidate, public control interface and executable adapter. Use controlled test repositories and isolated external substitutes with independent ledgers. Block if any prerequisite is missing. Prototypes, simulated controllers, source CI, historical diffs and inventory snapshots cannot establish a pass. Verify redacted historical failure receipts at their source and distinguish them from injected faults.
+
+For each check bind the candidate digest, project plan, execution identity, request, native receipts, independent audit and cleanup. Preserve both successful and adverse paths. Reject missing, skipped, duplicated, tampered, unauthorized, mismatched or unverifiable evidence and unresolved cleanup. Compare full and incremental runs on identical input, tools and environment. Record job counts, elapsed time with units, external calls and human interventions. Require measured reductions for documentation and single-component examples, zero missed known failures, intact approvals and identical required artifacts. Claim speedup only when measured.
+
+## Mandatory checks within PIPE-01
+
+| ID | Exercise and acceptance criterion | Evidence |
+| --- | --- | --- |
+| EQ-01 | Run local checks, branch CI, candidate creation, acceptance, merge, promotion, readback and cleanup on a protected test branch. Match baseline order, approval subjects and deliverables. Omit approval and verify no unauthorized effect. | Plan, stage trace, three approval classes and manifest |
+| EQ-02 | Run the same business validator directly and through Runtime on good and degraded samples. Match every verdict. Fallback cannot satisfy intelligent routing. | Contract digest, both raw outputs and diff |
+| EQ-03 | For an unpackaged README edit, run only documentation checks and repository readback. Verify zero product E2E, builds and database operations. Request a release separately for the same edit and require its own project plan. | Intent, checks and external counts |
+| EQ-04 | Compare full and selective runs for a single endpoint patch, then vary project policy. Dispatch exactly each plan. Selection must reduce actual jobs and retain every known failure. | Impact map, plans, dispatches and outcomes |
+| EQ-05 | Change shared dispatch and separately remove dependency data. Follow project-defined transitive expansion and declared fallback or blocking on uncertainty. | Dependencies, project decisions and dispatch diff |
+| EQ-06 | Add a capability and run its new cases. Reject both plans and results missing a frozen obligation. Project review identifies undeclared requirements. | Contract versions, inventory diff and rejection |
+| EQ-07 | Reference sealed branch evidence with project permission and proof of candidate equivalence. Separate references from jobs run. Require zero external database calls after finalization and no extra build. | Source digests, comparison, references and counts |
+| EQ-08 | Reject wrong project, wrong package, expiry, unknown cleanup, tampering and missing original receipt individually. No implicit rerun or prohibited database access. | Source references and rejection reasons |
+| EQ-09 | Disconnect the Host and resume from a new client. Authorized Python jobs continue, dependent work waits and the same run resumes without extra model or job dispatch. | Disconnect log, process records and run readback |
+| EQ-10 | Restart isolated Runtime during an external pipeline. Reconcile the same pipeline ID from the last event position without repeating finished jobs. | Boot identities, checkpoint and pipeline/job counts |
+| EQ-11 | Inject a transient image pull failure. Retry only the permitted original job once on the same pipeline. Retain first failure and reject expired or repeated choices. | Failure, option digest, authority, retry and readback |
+| EQ-12 | Lose a response after a write. Reconnect two clients. Block resend while unknown, then recover from the verified original receipt. Count exactly one write. | Independent ledger, operation ID and reconciliation |
+| EQ-13 | Attempt same-name substitution. Promote only approved, tested bytes without rebuilding. Mismatch produces no publication. | Build identity, digests, approval and promotion records |
+| EQ-14 | Verify main, tag, release, downloads, docs and companion deliverables. Inject document or artifact mismatch and exercise project rollback and cleanup. Only full agreement closes the project. DEL-04 remains separate. | Independent downloads, document digests and recovery report |
+| EQ-15 | Submit concurrently from two clients and replay after restart. Recover one original receipt and one external effect. Reject changed parameters under the same request ID. | Requests, native receipt and effect counts |
+| EQ-16 | Try direct jobs, template edits, stale authority and forged success through isolated CI and project entry points. Protected targets stay unchanged. Protection drift blocks onboarding. | Permissions, denials and before/after state |
+| EQ-17 | Freeze verified failures and fixes. Compare full and selective replay, then remove a key mapping. Require zero missed failures and reject false zero matches. Separate historical and injected samples. | Redacted failure receipts, expected set, selection diff and negative result |
+| EQ-18 | Compare browser, native jobs and Runtime during waiting, running, failure, recovery and completion. Match state, pipeline ID and executed/reused counts. Detect stream loss, hide unauthorized projects and reject writes. | Screenshots, events, native state and denials |
+
+## Migration and rollback
+
+Follow the [migration guide](../runtime-v011-migration.md) and [RS1 sandbox](runtime-release-sandbox.md). Bind the revised Roadmap, Target and path guards before updating the sandbox and its self-tests. Use the [single v0 suite](../../test/e2e-v0/README-v011.md) with the revised inventory and new evidence. Keep old approvals and receipts bound to their historical scope. Recheck live private R12 eligibility for the changed tool digest. On rollback preserve both histories and pending operations, reconcile uncertain effects before retry and block release under the old inventory.
+
+## Four-project replacement decision
+
+Extend the acceptance-only scope with an isolated Python controller and project-owned adapters. Projects decide the plan, work and business result. Runtime validates protocol, controls transitions and reconciles prior effects. The sole PIPE-01 case now also requires separate DataRig, Runtime, Ontology and Harness executions, and independent cross-project isolation evidence. Preserve EQ-01 through EQ-18. The parent index is excluded. Bind the running controller before testing its successor. A candidate may neither replace the active controller nor approve its own release.
+
+Use private source snapshots and externally isolated effects. No sibling repository edits, real databases, paid calls, daily installations or release authority. Reconcile active runs before migration or rollback. Keep input and tool digests, old journals and evidence intact. The new inventory requires fresh qualification.
+
+## Deterministic onboarding
+
+The Python 3.9+ command `evopilot-pipeline` needs no Expert, Agent, model key or hosted service. For isolated qualification on macOS, prepare two separate, non-overlapping private directories (0700, absolute canonical paths). Use an empty `STATE` and a dedicated `ROOT` containing a reviewed read-only snapshot under `source/`. Set `SHA` to its verified 40-character Git commit. Never put credentials in the project tree or adapter output. Use trusted project code only. The process tree runs under macOS sandbox-exec with network denied and project writes confined to `work/`. Registration fails closed without that isolation.
+
+* **New.** `scan` does not execute repository code. Without a recognized sandbox it reports `NEW`. CI files alone do not establish a compatible sandbox. `init` creates the workspace and `.evopilot/pipeline.yaml` (strict JSON subset of YAML). If missing, `adapter.py` is an intentionally incomplete template. The project implements the adapter and declares its own inputs. Run `bind` with the same setup arguments and repeated `--input` paths to complete an empty template.
+* **Compatibility.** `COMPATIBLE` signals detection of a known entry such as `tools/gitlab/release_lifecycle.py` or `tools/release/controller/index.py`. It does not certify compatibility. Supply the project wrapper as `ROOT/adapter.py` and include the original entry and contracts as inputs. Runtime preserves existing scripts and CI. A tracked `.evopilot/pipeline.yaml` must match the v1 binding (the tracked commit field may say `snapshot`). Unknown formats or mismatched inputs block. No arbitrary script translation. Before registration, `migrate` upgrades a matching local v0 template to v1. `rollback` restores the original bytes only if the migration output still matches. Use a fresh private workspace for changed registered bindings.
+
+Example with a project-supplied adapter and one contract under `source/test/`.
+
+```sh
+evopilot-pipeline scan --project example --home "$STATE" --root "$ROOT" --source "$SHA"
+evopilot-pipeline init --project example --home "$STATE" --root "$ROOT" --source "$SHA" --input test/contract.json
+evopilot-pipeline register --project example --home "$STATE" --root "$ROOT" --source "$SHA"
+evopilot-pipeline start --project example --home "$STATE" --grant "$STATE/example.grant" --run rehearsal --step
+evopilot-pipeline resume --project example --home "$STATE" --grant "$STATE/example.grant" --run rehearsal
+```
+
+The [protocol](../../governance/release/project-pipeline-v1.json) uses one UTF-8 JSON object each way over stdin/stdout (128 KiB max). Requests carry schema, projectId, sourceCommit, runId, operationId, action, input, job and planDigest. Echo projectId, runId, operationId and action with the response schema, status and result. Report capabilities in `describe`, and valid, sourceCommit and input hashes in `validate` (field `inputs`). For intent `qualification`, return a rationale and ordered jobs with unique id and action. The project owns selection, reuse and business checks. Run execute, verify, readback and cleanup in order. Only explicitly declared local simulations may exercise promotion or publication. Each successful job supplies summary and evidenceSha256. Verification also requires businessPassed and cleanup requires clean.
+
+Registration binds the controller, adapter and inputs. Keep the grant private. Repeating start reads the existing run. Use `status` or `evidence` with the same arguments as resume. An uncertain dispatch blocks new work. Use `reconcile` with that run to look up the original operationId. Only a confirmed COMPLETE with a matching receipt permits progress. Then resume. `revoke --project example --home "$STATE"` disables the grant. Preserve the private SQLite journal and project evidence. These rehearsals never authorize a release.

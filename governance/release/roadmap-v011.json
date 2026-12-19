@@ -34,7 +34,7 @@
     "productReadback": "public-anonymous-after-publish",
     "requireCurrentToolDigest": true,
     "requireIndependentDecision": true,
-    "pre": 87,
+    "pre": 88,
     "post": [
       "DEL-04"
     ],
@@ -85,5 +85,33 @@
     "AUTH-07",
     "BUD-01",
     "DASH-02"
-  ]
+  ],
+  "pipelineScenarios": [
+    "EQ-01",
+    "EQ-02",
+    "EQ-03",
+    "EQ-04",
+    "EQ-05",
+    "EQ-06",
+    "EQ-07",
+    "EQ-08",
+    "EQ-09",
+    "EQ-10",
+    "EQ-11",
+    "EQ-12",
+    "EQ-13",
+    "EQ-14",
+    "EQ-15",
+    "EQ-16",
+    "EQ-17",
+    "EQ-18"
+  ],
+  "pipelineReviewSha256": "b7bc092e56d7144daf8632940ca08b6e1eaf1713046a01c554b2cec084eb26e2",
+  "projectMatrix": [
+    "datarig",
+    "evopilot-runtime",
+    "evopilot-ontology",
+    "evopilot-harness"
+  ],
+  "matrixReviewSha256": "2f7311b988d1f270cd4d49343ca8b32dc4948222367630302a92f91e16765e70"
 }

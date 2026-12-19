@@ -4,7 +4,7 @@
 
 ## v0.11.0 Preview 候选验收
 
-按 [R3 沙箱方案](../../governance/release/roadmap-v011.json)和 [v0.11 操作说明](../../test/e2e-v0/README-v011.md)执行。保留原始 CI ZIP、对应制品及干净的候选提交。发布前验证 87 项，其中 8 个必测子场景随主项验收。真实私有 R12 单独留证。发布须对审阅过的准确候选另行决定。
+按 [R3 沙箱方案](../../governance/release/roadmap-v011.json)和 [v0.11 操作说明](../../test/e2e-v0/README-v011.md)执行。保留原始 CI ZIP、对应制品及干净的候选提交。发布前验证 88 项，保留原有 8 个 R3 子场景，另要求 [PIPE-01](runtime-v011-project-pipeline.md) 内部 18 项检查全部通过。加上发布后的 DEL-04 共 89 个主项。缺真实候选、公共接口、可运行适配器或独立核实的证据时阻断 S3。项目回读不能抵扣 DEL-04。历史回执独立保留，按当前工具摘要重新核验 R12 资格。真实私有 R12 单独留证。发布须对审阅过的准确候选另行决定。
 
 对已运行的隔离安装，使用 `node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT [ORIGINAL_RESPONSE]` 核对身份，可附原始响应。发布后使用 `node test/acceptance/v011/release-readback.mjs EVIDENCE NEW_PRIVATE_OUTPUT` 匿名读回。参数使用私有目录下的绝对路径。两个工具只采集证据。DEL-04 仍需全新安装、真实 Expert 交互与双语文档核对。
 

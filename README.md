@@ -10,6 +10,8 @@ Runtime is an independent lifecycle service. It owns project definitions, goals,
 
 Choose `host-subagent` or `opencode` per role. The authorized host starts its own subagent. Runtime launches OpenCode locally. Manage workflows through `/mcp` and follow progress on the read-only `/overview` and `/monitor` pages. Real models and signed-in Desktop still require separate acceptance.
 
+The [Python onboarding guide](docs/architecture/runtime-v011-project-pipeline.md#deterministic-onboarding) covers new and existing project sandboxes. The isolated controller works without a model. Each project supplies its tests, selection policy and adapter.
+
 **Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
 
 **For maintainers.** Start each plan by updating the sandbox and its scope. Then update the version contract and cases in the [v0 acceptance suite](test/e2e-v0/README.md). Pass sandbox self-tests before product work. The suite separates offline checks, S3 candidate acceptance and read-only verification of a published release.

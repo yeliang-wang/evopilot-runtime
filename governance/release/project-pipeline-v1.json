@@ -1,0 +1,43 @@
+{
+  "schema": "runtime-project-pipeline/v1",
+  "mode": "isolated",
+  "actions": [
+    "describe",
+    "validate",
+    "plan",
+    "execute",
+    "status",
+    "verify",
+    "evidence",
+    "reconcile",
+    "resume",
+    "promote",
+    "publish",
+    "readback",
+    "rollback",
+    "cleanup"
+  ],
+  "request": "project-pipeline-request/v1",
+  "response": "project-pipeline-response/v1",
+  "required": [
+    "describe",
+    "validate",
+    "plan",
+    "execute",
+    "verify",
+    "readback",
+    "cleanup",
+    "status",
+    "reconcile"
+  ],
+  "terminal": [
+    "PASS",
+    "FAIL",
+    "BLOCKED"
+  ],
+  "unknown": "reconcile-only",
+  "authority": "local-owner",
+  "modelCalls": false,
+  "network": false,
+  "automaticFallback": false
+}

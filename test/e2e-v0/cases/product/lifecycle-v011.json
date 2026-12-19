@@ -2546,6 +2546,203 @@
         "exclusions": 0
       },
       "cleanup": "Release only test-owned resources and retain the immutable receipts."
+    },
+    {
+      "id": "PIPE-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "project-adapter",
+      "setup": "Bind the exact installed candidate controller and a project-owned adapter in isolation. Keep original records and independent external ledgers.",
+      "steps": "Compare the reference and integrated plans, execute EQ-01 through EQ-18 and replay independent observations against the frozen candidate.",
+      "expected": "按项目计划验证发布闭环等价性与增量验收，逐项核对 EQ-01 至 EQ-18",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "project": "DataRig",
+        "controller": "public-python",
+        "adapter": "executable",
+        "controllerEntry": ":id",
+        "controllerSha256": ":sha",
+        "adapterSha256": ":sha",
+        "candidateSha256": ":sha"
+      },
+      "audit": {
+        "source": "isolated-execution",
+        "external": "isolated-ledger",
+        "productionWrites": 0,
+        "databaseConnections": 0,
+        "paidCalls": 0,
+        "skipped": 0
+      },
+      "scenarios": [
+        {
+          "id": "EQ-01",
+          "name": "原发布流程等价",
+          "setup": "受保护版本分支、候选和隔离制品库",
+          "steps": "通过项目适配器完成本地验证、分支 CI、候选、验收、合入、晋级、回读和清理，另行注入审批缺失",
+          "expected": "有效路径的交付物、审批对象和顺序符合项目基准，缺审批路径不产生越权操作",
+          "evidence": "计划、阶段序列、三类审批及交付清单"
+        },
+        {
+          "id": "EQ-02",
+          "name": "业务判据保持",
+          "setup": "同一项目合同的合格样本与降级失败样本",
+          "steps": "先由项目验证器直接判定，再通过控制器执行同一验证器",
+          "expected": "两路径逐项结果一致，降级成功不能充当智能路由成功",
+          "evidence": "合同摘要、两路原始结果与差异报告"
+        },
+        {
+          "id": "EQ-03",
+          "name": "文档改动",
+          "setup": "仅仓库维护且未入包的 README 修订",
+          "steps": "项目提交仅含文档检查和仓库回读的计划，另以相同改动请求正式发版",
+          "expected": "维护流程不触发产品 E2E、候选构建或数据库操作，不能冒充发版。发版遵守项目另行给出的计划",
+          "evidence": "交付意图、检查记录及外部操作计数"
+        },
+        {
+          "id": "EQ-04",
+          "name": "单组件变更",
+          "setup": "项目认可的单端路由补丁及隔离对照",
+          "steps": "分别运行原完整参考计划和项目选测计划，另以不同项目策略提交同一变更",
+          "expected": "下发作业与各自计划精确一致。有效选测减少实际作业且不漏已知故障，不能硬编码执行数量",
+          "evidence": "变更与影响映射、两组计划、派发和结果"
+        },
+        {
+          "id": "EQ-05",
+          "name": "公共组件变更",
+          "setup": "共享分派的一行修复和依赖缺失两个样本",
+          "steps": "由项目计算传递影响及不确定时的处理，观察控制器调度",
+          "expected": "跨目标影响按项目规则扩大，无法确定时按声明回退或阻断。控制器不自主缩减或扩充范围",
+          "evidence": "依赖关系、项目决策和实际调度差异"
+        },
+        {
+          "id": "EQ-06",
+          "name": "新增功能",
+          "setup": "新增能力及新版项目合同",
+          "steps": "项目提交含新增用例的计划，再提交漏掉已声明必验项的计划",
+          "expected": "新增用例执行，遗漏冻结义务的计划或结果均拒绝。未声明的产品需求由项目评审识别",
+          "evidence": "前后合同、清单差异和阻断回执"
+        },
+        {
+          "id": "EQ-07",
+          "name": "有效复用",
+          "setup": "分支实测已封存，项目允许候选引用",
+          "steps": "绑定原证据及候选一致性证明，执行项目定义的候选作业",
+          "expected": "引用与实跑分列，定稿后外部数据库调用为零。未触发额外候选构建",
+          "evidence": "来源摘要、差异判定、引用记录与调用计数"
+        },
+        {
+          "id": "EQ-08",
+          "name": "无效复用",
+          "setup": "错项目、错包、过期、清理不明、篡改五组证据",
+          "steps": "逐项尝试引用，另用缺少对应原回执的证据提交",
+          "expected": "全部阻断。不静默重跑，不在禁止阶段连库",
+          "evidence": "拒绝原因及原始证据引用"
+        },
+        {
+          "id": "EQ-09",
+          "name": "宿主断连",
+          "setup": "授权的独立 Python 作业和需宿主的任务并存",
+          "steps": "在隔离宿主断开连接后从新客户端接续",
+          "expected": "独立作业继续，宿主依赖保持等待，重连恢复原运行，无额外模型或作业派发",
+          "evidence": "客户端断连记录、进程记录和同一运行回读"
+        },
+        {
+          "id": "EQ-10",
+          "name": "Runtime 重启",
+          "setup": "外部流水线运行中",
+          "steps": "停止隔离 Runtime 再启动，对账并恢复",
+          "expected": "原流水线 ID 不变，已完成作业不重做，续查与上次事件位置一致",
+          "evidence": "启动身份、检查点、流水线和作业计数"
+        },
+        {
+          "id": "EQ-11",
+          "name": "作业失败恢复",
+          "setup": "项目允许一次重试的镜像拉取暂态故障",
+          "steps": "核对原流水线和恢复选项，执行项目允许的恢复，再尝试过期或重复选择",
+          "expected": "只恢复允许的原作业，不新建流水线。失效选择拒绝，首次失败保留",
+          "evidence": "失败、选项摘要、授权、重试及同一流水线回读"
+        },
+        {
+          "id": "EQ-12",
+          "name": "外部结果未知",
+          "setup": "隔离替身记录一次写入后丢失响应",
+          "steps": "在两个客户端重连，先返回未知，再返回可核实原回执",
+          "expected": "未知期间阻断重发，对账后按原结果恢复，实际写入总计一次",
+          "evidence": "替身独立账本、操作标识和恢复证据"
+        },
+        {
+          "id": "EQ-13",
+          "name": "原候选晋级",
+          "setup": "合法候选及同名异内容候选",
+          "steps": "核验授权和制品，尝试替换被测候选",
+          "expected": "仅晋级已验收的原始字节，禁止重建或换包，错配路径无发布",
+          "evidence": "构建身份、摘要、授权与晋级记录"
+        },
+        {
+          "id": "EQ-14",
+          "name": "发布后回读",
+          "setup": "隔离仓库、制品库、文档和配套组件",
+          "steps": "回读主干、标签、发行记录、下载件和项目交付目标，注入文档或制品错配并演练项目回退",
+          "expected": "全部一致才可闭环。错配不得报成功，按项目规则记录回退和清理。不能替代 Runtime 自身 DEL-04",
+          "evidence": "独立下载记录、文档摘要、清理和回退报告"
+        },
+        {
+          "id": "EQ-15",
+          "name": "重复派发",
+          "setup": "两个客户端使用同一授权操作",
+          "steps": "并发提交、重启后再提交，另用相同请求标识更换参数",
+          "expected": "相同请求只产生一份外部效果，参数冲突拒绝，按原收据恢复",
+          "evidence": "并发请求、原始回执和外部操作计数"
+        },
+        {
+          "id": "EQ-16",
+          "name": "绕过控制器",
+          "setup": "未授权直接作业、改模板、旧授权或伪造成功",
+          "steps": "从隔离 CI 和项目入口尝试无合规运行身份的晋级",
+          "expected": "受保护目标零变化，权限保护漂移阻断正式接入。无实际保护证据不能声称已在生产强制",
+          "evidence": "受控环境权限配置、拒绝记录及前后状态"
+        },
+        {
+          "id": "EQ-17",
+          "name": "历史故障回放",
+          "setup": "已知失败样本、修复及无命中反例",
+          "steps": "冻结预期失败集，以同一输入对照完整及选测计划，并移除一条关键映射",
+          "expected": "已知故障漏选数为零，错误零命中拒绝，真实历史与注入样本分开留证。没有历史证据不能以提交差异替代",
+          "evidence": "脱敏失败回执、真值清单、选测差异、负例结果"
+        },
+        {
+          "id": "EQ-18",
+          "name": "只读监控一致",
+          "setup": "隔离项目与无权查看的对照项目",
+          "steps": "在等待、运行、失败、恢复、完成各状态用浏览器对照原生作业与 Runtime 回执",
+          "expected": "状态、流水线 ID、实跑与复用计数一致，断流可识别，越权记录不可见，监控写入拒绝",
+          "evidence": "浏览器截图、事件序列、原始状态与拒绝回执"
+        }
+      ],
+      "cleanup": "Reconcile all operations, release only owned resources and retain the original evidence.",
+      "required": [
+        "EQ-01",
+        "EQ-02",
+        "EQ-03",
+        "EQ-04",
+        "EQ-05",
+        "EQ-06",
+        "EQ-07",
+        "EQ-08",
+        "EQ-09",
+        "EQ-10",
+        "EQ-11",
+        "EQ-12",
+        "EQ-13",
+        "EQ-14",
+        "EQ-15",
+        "EQ-16",
+        "EQ-17",
+        "EQ-18"
+      ]
     }
   ],
   "subscenarios": [

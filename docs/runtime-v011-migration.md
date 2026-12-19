@@ -42,3 +42,10 @@ Update the two CLI and two package API expectations with the source version.
 No stored state, public API, credentials or v0.10 assets change. For rollback,
 restore the original tests and product version together at the original
 revision. The previous Target binding cannot authorize the amended scope.
+
+## Project pipeline evidence
+
+Preserve prior records under their original inventory. The [PIPE-01 amendment](architecture/runtime-v011-project-pipeline.md)
+requires a newly bound Target, tool qualification and candidate evidence.
+Stop new work and reconcile pending operations before rollback. Historical
+records cannot satisfy the expanded inventory. No project data is migrated.

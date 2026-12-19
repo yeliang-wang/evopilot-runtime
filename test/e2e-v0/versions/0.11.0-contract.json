@@ -88,7 +88,8 @@
     "AUTH-05",
     "AUTH-06",
     "AUTH-07",
-    "AUTH-08"
+    "AUTH-08",
+    "PIPE-01"
   ],
   "post": [
     "DEL-04"
@@ -227,12 +228,13 @@
     "AUTH-05",
     "AUTH-06",
     "AUTH-07",
-    "AUTH-08"
+    "AUTH-08",
+    "PIPE-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "fbe487b4cf240e607b48a562e6c9603d6fc8d2feaaf48b018c4265c30f999e19",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "694d2d476ffd47e2f23119308a4fe70dae8d4ae89f9cce3dd62048dc8d5034a0",
-    "test/e2e-v0/profiles/acceptance-v011.json": "ee69cd49a1c5326381e87e20a437ec62708ae390a819b05f8241e3f14f59eb07",
+    "governance/acceptance-v011.json": "92c05ae17917604ecee1d5b4dc170444e2da94afb8c9fca87c57e97c351991a9",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "1b5b8d838885ee208d32d6c8475a2926bdf33a56033d32ce1edc06a62a14ce15",
+    "test/e2e-v0/profiles/acceptance-v011.json": "251949484fc840e7d86d1b2b33fe24c003eb5df3657e5bccdc8ed592effd7ef5",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -264,5 +266,32 @@
     "AUTH-07",
     "BUD-01",
     "DASH-02"
-  ]
+  ],
+  "pipelineScenarios": [
+    "EQ-01",
+    "EQ-02",
+    "EQ-03",
+    "EQ-04",
+    "EQ-05",
+    "EQ-06",
+    "EQ-07",
+    "EQ-08",
+    "EQ-09",
+    "EQ-10",
+    "EQ-11",
+    "EQ-12",
+    "EQ-13",
+    "EQ-14",
+    "EQ-15",
+    "EQ-16",
+    "EQ-17",
+    "EQ-18"
+  ],
+  "projectMatrix": [
+    "datarig",
+    "evopilot-runtime",
+    "evopilot-ontology",
+    "evopilot-harness"
+  ],
+  "crossProjectIsolation": true
 }

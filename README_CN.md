@@ -10,6 +10,8 @@ Runtime 是独立生命周期服务，管理项目定义、目标、Target、实
 
 按角色选择 `host-subagent` 或 `opencode`。前者由获授权的 Host 启动子代理，后者由 Runtime 在本机执行。通过 `/mcp` 管理工作流，在只读的 `/overview` 和 `/monitor` 查看进度。真实模型和登录态 Desktop 仍需单独验收。
 
+[Python 沙箱接入指南](docs/zh-CN/runtime-v011-project-pipeline.md#无需模型的项目接入)介绍新建和兼容两种模式。隔离控制器无需模型，项目自行提供验收项、选测策略和适配器。
+
 **v0.10.0 Preview 已发布。** 模拟 Expert 范围内，发布前 18 项、发布后 2 项均已通过。后两项为匿名公开读回和全新隔离安装后的模拟 Expert 验收。[发布沙箱指南](docs/zh-CN/runtime-release-sandbox.md)介绍仅在 `main` 源码中提供的维护工具。v0.10.0 标签与下载制品保持不变，均不包含该工具。
 
 **维护者入口。** 每次制定方案，先更新发布沙箱及其范围，再更新 [v0 版本验收套件](test/e2e-v0/README.md)中的版本契约和用例。沙箱自检通过后才能开始产品实现。套件区分离线检查、S3 候选包验收和已发布版本的只读复核。

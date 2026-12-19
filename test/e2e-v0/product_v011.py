@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -14,6 +15,19 @@ from common.store import canonical_sha
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = '0.11.0'
+
+
+def _pipeline_verifier():
+    path = ROOT / 'test/acceptance/v011/project-pipeline.py'
+    require(path.is_file() and path.resolve() == path, 'Missing project verifier')
+    spec = importlib.util.spec_from_file_location('project_pipeline_v011', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+PIPE = _pipeline_verifier()
+
 MAX_CAPTURE = 32 * 1024 * 1024
 MAX_SCANLINES = 128 * 1024 * 1024
 PATTERNS = {
@@ -56,6 +70,8 @@ def private(path, *, folder=False):
 
 
 def inventory(folder, case):
+    if case['id'] == 'PIPE-01':
+        return PIPE.inventory(folder, case)
     private(folder, folder=True)
     names = {p.name for p in folder.iterdir()}
     # An attached scenario has its own inventory and audit. Keep its digest separate
@@ -240,6 +256,8 @@ def _verify_api_call(folder, role, native, audit, receipts):
 
 
 def verify(case, c, folder):
+    if case['id'] == 'PIPE-01':
+        return PIPE.verify_pipeline(folder, c, case)
     pins = inventory(folder, case)
     native = read_json(folder / 'native.json')
     audit = read_json(folder / 'audit.json')

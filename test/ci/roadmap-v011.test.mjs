@@ -15,7 +15,9 @@ test('roadmap check cannot authorize promotion',()=>{
   assert.equal(r.status,'BLOCKED');
   assert.equal(r.releaseAuthorized,false);
 });
-for (const file of ['governance/acceptance-v011.json','governance/target-v011.json','governance/roadmap-v011.json']){
+for (const file of ['governance/acceptance-v011.json','governance/target-v011.json','governance/roadmap-v011.json',
+                    'docs/architecture/runtime-v011-project-pipeline.md','docs/zh-CN/runtime-v011-project-pipeline.md',
+                    'governance/release/target-v011.json']){
   test('reject changed '+file,t=>{
     const dir=mkdtempSync(join(tmpdir(),'v011-check-'));
     t.after(()=>rmSync(dir,{recursive:true,force:true}));
@@ -69,4 +71,38 @@ test('M12 allows only the paired version correction and leaves test behavior int
   const other=structuredClone(target);
   other.workPackets.M1.paths.push(files[0]);
   assert.throws(()=>validateVersionScope(other,roadmap,after));
+});
+
+test('PIPE-01 adds one mandatory case and retains 18 ordered checks without expansion',async()=>{
+  const {checkPipelineScope}=await import('../../scripts/roadmap-v011.mjs');
+  const load=file=>JSON.parse(readFileSync(join(root,'governance',file+'-v011.json')));
+  const input=[load('target'),load('roadmap'),load('release/roadmap'),load('acceptance')];
+  checkPipelineScope(...input);
+  for(const mutate of [
+    x=>x[3].pipelineScenarios.pop(),
+    x=>x[1].projectMatrix.push('evopilot'),
+    x=>x[2].projectMatrix.pop(),
+    x=>x[3].crossProjectIsolation=false,
+    x=>x[2].pipelineScenarios.fill('EQ-01'),
+    x=>x[1].pipelineScope.paths.push('src/adapters/bindings.ts'),
+    x=>x[2].qualification.pre--,
+    x=>x[3].cases.find(c=>c.id==='PIPE-01').phase='post',
+    x=>x[0].workPackets.M1.acceptance.push('PIPE-01'),
+  ]){
+    const changed=structuredClone(input);
+    mutate(changed);
+    assert.throws(()=>checkPipelineScope(...changed));
+  }
+});
+
+test('PIPE-01 punctuation and case never widen the reviewed paths',async()=>{
+  const {implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const load=file=>JSON.parse(readFileSync(join(root,'governance',file+'-v011.json')));
+  const target=load('target'), roadmap=load('roadmap');
+  for(const intent of ['PIPE-01','PIPE-01：流水线','pipe-01 integration','check PIPE-01.']){
+    const scope=implementationPaths(target,roadmap,'M12','runtime-v0.11/M12: '+intent);
+    assert(scope.includes('test/acceptance/v011/project-pipeline.py'));
+    assert(!scope.includes('package.json')&&!scope.includes('src/index.ts'));
+    assert.deepEqual(implementationPaths(target,roadmap,'M2',intent),[]);
+  }
 });

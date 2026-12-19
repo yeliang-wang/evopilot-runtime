@@ -50,6 +50,21 @@ def registry():
                 for source in (c, profiles, official)), 'R3 route or subscenario drift')
     require(canonical_sha(c['modelAccess']) == canonical_sha(profiles['modelAccess']) ==
             canonical_sha(product.MODEL_ACCESS), 'OpenCode requires scoped API key access')
+    pipeline = ['EQ-%02d' % n for n in range(1, 19)]
+    parent = [row for row in rows if row['id'] == 'PIPE-01']
+    require(len(parent) == 1 and parent[0]['phase'] == 'pre' and parent[0]['kind'] == 'live'
+            and parent[0]['origin'] == 'project-adapter'
+            and parent[0]['required'] == pipeline == list(product.PIPE.REQUIRED)
+            and [row['id'] for row in parent[0]['scenarios']] == pipeline
+            and all(all(isinstance(row.get(k), str) and row[k].strip()
+                        for k in ('name', 'setup', 'steps', 'expected', 'evidence'))
+                    for row in parent[0]['scenarios'])
+            and all(source.get('pipelineScenarios') == pipeline for source in (c, profiles, official)),
+            'Require all 18 independent PIPE-01 checks')
+    product.PIPE.validate_case(parent[0])
+    matrix = ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness']
+    require(all(source.get('projectMatrix') == matrix and source.get('crossProjectIsolation') is True
+                for source in (official, profiles, c)), 'Project matrix drift')
     extra = catalog['subscenarios']
     require([x['parent'] for x in extra] == list(product.SUBSCENARIOS)
             and official['subscenarios'] == [dict(id='R3-' + x['parent'], parent=x['parent'],
@@ -62,7 +77,7 @@ def registry():
     require(official['version'] == VERSION and catalog['schema'] == 'runtime-v011-cases/v1'
             and profiles['schema'] == 'runtime-v011-phases/v1' and catalog['failure']
             and official['cases'] == [dict(id=x['id'], phase=x['phase'], observe=x['expected']) for x in rows]
-            and len({x['id'] for x in rows}) == len(rows) == 88 and len(c['pre']) == 87
+            and len({x['id'] for x in rows}) == len(rows) == 89 and len(c['pre']) == 88
             and c['post'] == ['DEL-04'], 'R3 scenario drift')
     for mode, phase in PHASE.items():
         require(c[phase] == [x['id'] for x in rows if x['phase'] == phase]
@@ -216,6 +231,16 @@ class Verifier:
     def read(self, key):
         observed = product.verify(self.cases[key], self.plan['candidate'], self.base / key)
         require(observed['digest'] == self.plan['inputs'][key], 'Observation drift')
+        if key == 'PIPE-01':
+            matrix = observed.get('projectReceipts')
+            require(isinstance(matrix, dict) and set(matrix) == set(registry()['projectMatrix']) | {'isolation'}
+                    and all(isinstance(v, str) and re.fullmatch('sha256:[0-9a-f]{64}', v) for v in matrix.values())
+                    and len(set(matrix.values())) == 5, 'Missing or duplicate project matrix receipt')
+            checks = observed.get('scenarioReceipts')
+            require(isinstance(checks, dict) and set(checks) == set(product.PIPE.REQUIRED)
+                    and all(isinstance(v, str) and re.fullmatch('sha256:[0-9a-f]{64}', v)
+                            for v in checks.values())
+                    and len(set(checks.values())) == 18, 'Missing or duplicate project pipeline proof')
         if key in product.SUBSCENARIOS:
             child = product.verify(self.attached[key], self.plan['candidate'], self.base / key / 'r3')
             require(child['caseId'] == 'R3-' + key and child['kind'] == 'live'
@@ -252,6 +277,8 @@ def summarize(record, verifier):
     rows = (record.state() or {}).get('cases', {})
     require(set(rows) <= {'runtime:' + key for key in ids}, 'Unregistered ledger entries')
     states, receipts, attached, seen = {}, {}, {}, set()
+    pipeline, projects = {}, {}
+    checks = list(product.PIPE.REQUIRED) if 'PIPE-01' in ids else []
     required = [key for key in product.SUBSCENARIOS if key in ids]
     for key in ids:
         name = 'runtime:' + key
@@ -265,6 +292,9 @@ def summarize(record, verifier):
             raw = verifier.read(key)
             require(record.intent(op) == intent and saved == dict(
                 intent=intent, state='PASS', cleanupVerified=True, raw=raw), 'Receipt changed: ' + key)
+            if key == 'PIPE-01':
+                pipeline = raw['scenarioReceipts']
+                projects = raw['projectReceipts']
             proofs = [raw]
             if key in required:
                 proofs.append(raw['subscenario'])
@@ -276,7 +306,8 @@ def summarize(record, verifier):
                 seen.update(refs)
             receipts[key] = canonical_sha(saved)
     passed = len(receipts)
-    decision = 'PASS' if passed == len(ids) and set(attached) == set(required) else 'INCOMPLETE'
+    complete = passed == len(ids) and set(attached) == set(required) and set(pipeline) == set(checks)
+    decision = 'PASS' if complete else 'INCOMPLETE'
     if set(states.values()) - {'PASS', 'PENDING'}:
         decision = 'FAIL'
     if record.pending_writes() or record.pending_intents():
@@ -285,7 +316,8 @@ def summarize(record, verifier):
                 sourceCommit=plan['sourceCommit'], planDigest=canonical_sha(plan),
                 releaseBound=plan['releaseAttempt'] is not None, releaseAuthorized=False,
                 required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[],
-                requiredSubscenarios=required, subscenarioReceipts=attached)
+                requiredSubscenarios=required, subscenarioReceipts=attached,
+                pipelineScenarios=checks, pipelineReceipts=pipeline, projectReceipts=projects)
 
 
 def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, binding=None, step=False):
@@ -371,6 +403,8 @@ def cli(argv, tool_digest):
         return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
                     deferred=[], revision=contract['revision'], executionRoutes=contract['executionRoutes'],
                     requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
+                    pipelineScenarios=contract['pipelineScenarios'], projectMatrix=contract['projectMatrix'],
+                    crossProjectIsolation=contract['crossProjectIsolation'],
                     releaseAuthorized=False,
                     productAcceptance='NOT_EVALUATED')
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')

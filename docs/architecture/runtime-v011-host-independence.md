@@ -67,7 +67,7 @@ For OpenCode, track each verified model and its API key binding separately. Veri
 
 Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real no-Codex GLM work, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Only preliminary Desktop validation may use simulation. Keep text fallback evidence separate. During development unresolved Flash access blocks only the distinct-model path. Require all [eight R3 subscenarios](../roadmap.md#r3-required-subscenarios) with separate evidence before publication. Keep v0.10 deferred results unchanged.
 
-Report the 87 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
+Report the 88 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
 
 No execution route beyond host delegation and OpenCode, general model gateway, distributed worker, scheduled dispatch, new chat surface, other named client certification, coordinated owner release or production project access is included.
 
@@ -81,3 +81,9 @@ change. Keep the independent literal comparisons, original test names and
 baseline inventory. Require a new implementation binding for the revised
 Target. Runtime behavior, execution authority, the 87 pre-release cases,
 eight subscenarios, private R12 and post-release DEL-04 remain unchanged.
+
+## M12 replacement decision for pipeline acceptance
+
+The [PIPE-01 decision](runtime-v011-project-pipeline.md) supersedes the earlier
+fixed inventory count. Keep all original cases and require 18 distinct observations
+under one new pre-publication case. This change grants no execution or publication rights.

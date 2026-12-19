@@ -47,10 +47,18 @@ PACKET = {
     'test/e2e-v0/product_v011.py', 'test/e2e-v0/README-v011.md',
     'test/test-common/e2e/runner/acceptance_v011.py',
     'test/ci/release-sandbox-v011.test.py', 'test/ci/release-acceptance-v011.test.py',
+    'test/ci/project-pipeline-v011.test.py', 'test/acceptance/v011/project-pipeline.py',
+    'test/ci/project-controller-v011.test.py', 'test/acceptance/v011/project-matrix.py',
+    'governance/release/project-pipeline-v1.json',
 }
 CHECKS = tuple(ci.Check(name, 'test/ci/release-' + name + '.test.py',
                         r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z')
-               for name in ('sandbox-v011', 'acceptance-v011'))
+               for name in ('sandbox-v011', 'acceptance-v011')) + (
+    ci.Check('project-controller-v011', 'test/ci/project-controller-v011.test.py',
+             r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z'),
+    ci.Check('project-pipeline-v011', 'test/ci/project-pipeline-v011.test.py',
+             r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z'),
+)
 
 
 def _pin(path):
@@ -66,6 +74,12 @@ def _scope(paths):
                  ('ls-files', '-z', '--others', '--exclude-standard')):
         changed.update(filter(None, _git(ROOT, *args, '--', *ROOTS).decode().split('\0')))
     changed.discard('test/ci/roadmap-v011.test.mjs')  # Bound by the product Target.
+    # Package source is bound separately to the candidate and product Target.
+    product_controller = {'tools/release/controller/' + name + '.py'
+                          for name in ('project', 'project_protocol', 'project_store')}
+    allowed = read(ROOT / 'governance/target-v011.json')['workPackets']['M12']['paths']
+    require(product_controller <= set(allowed), 'Unbound pipeline controller')
+    changed -= product_controller
     require(not changed - PACKET, 'Outside RS1 packet: ' + ','.join(sorted(changed - PACKET)))
     # Include every shared and historical engineering dependency in the current
     # digest. A new tool cannot inherit the rehearsal or readiness of a prior one.
@@ -123,8 +137,16 @@ def gate(rs):
             and policy.get('delegationReviewDigest') == roadmap['delegationReviewSha256']
             and policy.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'Execution policy and engineering evidence mismatch')
+    matrix = ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness']
+    require(roadmap.get('projectMatrix') == policy.get('projectMatrix') == matrix
+            and policy['matrixScope']['reviewSha256'] == roadmap['matrixReviewSha256'],
+            'Project matrix mismatch')
+    pipeline = ['EQ-%02d' % n for n in range(1, 19)]
+    require(roadmap.get('pipelineScenarios') == policy.get('pipelineScenarios') == pipeline
+            and roadmap.get('pipelineReviewSha256') == policy['pipelineScope']['reviewSha256']
+            and policy.get('pre') == 88, 'Project pipeline scope mismatch')
     _expect(roadmap['qualification'], dict(**original['qualification'], requireCurrentToolDigest=True,
-                                          requireIndependentDecision=True, pre=87, post=['DEL-04'], deferred=[]),
+                                          requireIndependentDecision=True, pre=88, post=['DEL-04'], deferred=[]),
             'RS1 R3 qualification')
     inventory = read(GOV / 'acceptance.json')
     require(list(inventory['required']) == packet['acceptance'] == ['R%02d' % n for n in range(1, 13)]
@@ -132,9 +154,11 @@ def gate(rs):
             and inventory['required']['R12']['requiresLive'] is True, 'Engineering inventory mismatch')
     import acceptance_v011
     c = acceptance_v011.registry()
-    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 87
+    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 88
+            and c.get('projectMatrix') == matrix and c.get('crossProjectIsolation') is True
+            and 'PIPE-01' in c['pre'] and c.get('pipelineScenarios') == pipeline
             and 'DEL-04' not in c['pre'] and c['post'] == ['DEL-04'] and c['deferred'] == [],
-            'Require 87 pre-release cases and DEL-04 after publication')
+            'Require 88 pre-release cases and DEL-04 after publication')
     require(c.get('revision') == 'R3' and c.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'R3 requires all eight additional scenario receipts')
     return c, tool
@@ -343,6 +367,8 @@ def verify_packages(c, candidate, distribution):
     required = {'package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/server/cli.js',
                 'dist/installation/installer.js', 'dist/host/header-helper.js', 'dist/dashboard/index.html',
                 plugin, 'plugins/codex/mcp.template.json', 'plugins/codex/skills/evopilot-runtime-expert/SKILL.md'}
+    required.update('tools/release/controller/' + n + '.py'
+                    for n in ('project', 'project_protocol', 'project_store'))
     require(required <= npm.keys() and all(npm[key]['bytes'] > 0 for key in required),
             'Incomplete Runtime distribution')
     # npm excludes .gitignore from shipped directories. Every other declared

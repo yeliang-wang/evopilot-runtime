@@ -90,7 +90,8 @@
       "AUTH-05",
       "AUTH-06",
       "AUTH-07",
-      "AUTH-08"
+      "AUTH-08",
+      "PIPE-01"
     ]
   },
   "published": {
@@ -132,5 +133,32 @@
     "AUTH-07",
     "BUD-01",
     "DASH-02"
-  ]
+  ],
+  "pipelineScenarios": [
+    "EQ-01",
+    "EQ-02",
+    "EQ-03",
+    "EQ-04",
+    "EQ-05",
+    "EQ-06",
+    "EQ-07",
+    "EQ-08",
+    "EQ-09",
+    "EQ-10",
+    "EQ-11",
+    "EQ-12",
+    "EQ-13",
+    "EQ-14",
+    "EQ-15",
+    "EQ-16",
+    "EQ-17",
+    "EQ-18"
+  ],
+  "projectMatrix": [
+    "datarig",
+    "evopilot-runtime",
+    "evopilot-ontology",
+    "evopilot-harness"
+  ],
+  "crossProjectIsolation": true
 }

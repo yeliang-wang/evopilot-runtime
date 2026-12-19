@@ -245,10 +245,10 @@ Keep strict `0.11.0` comparisons and the full historical regression inventory.
 
 Follow the [engineering sequence](../governance/release/roadmap-v011.json) before
 product implementation. The [Target](../governance/target-v011.json) binds the
-[machine roadmap](../governance/roadmap-v011.json) and [88 conditions](../governance/acceptance-v011.json).
+[machine roadmap](../governance/roadmap-v011.json) and [89 conditions](../governance/acceptance-v011.json).
 Require real Desktop disconnection, independent OpenCode execution and collaboration
 between two distinct models with separately authorized API key bindings. Preserve fault injection labels.
-Before a separate candidate decision require 87 cases, applicable regressions,
+Before a separate candidate decision require 88 cases, applicable regressions,
 CI and live private R12 qualification. DEL-04 requires anonymous public readback,
 fresh installation and real verification after publication. No deferred cases.
 
@@ -259,6 +259,15 @@ subscription, OAuth, anonymous access and inherited credentials at dispatch,
 retry and restart. Missing prerequisites pause dependent work without changing routes.
 Runtime owns scheduling, budgets, recovery and evidence. Authorized deterministic
 steps and the Python release sandbox remain independent of chat and model access.
+
+### Project pipeline acceptance
+
+M12 adds one pre-publication case, [PIPE-01](architecture/runtime-v011-project-pipeline.md).
+Keep the original 87 cases and all eight R3 scenarios. Verify 18 separate
+project pipeline observations on the same candidate. The project selects
+work and determines business results. Runtime enforces protocol, authority,
+evidence and recovery. Missing controller or adapter evidence blocks delivery.
+Synthetic tests only qualify the verifier. DEL-04 remains the sole public check.
 
 ### R3 required subscenarios
 
@@ -281,3 +290,7 @@ for reconciliation. Release qualification still requires real Desktop and model 
 Use a dedicated test project. No production DataRig work, sibling upgrades,
 shared personal credentials, implicit paid fallback, third execution route,
 new LLM gateway, distributed scheduling or WorkBuddy qualification.
+
+### M12 isolated project controller
+
+Use the [four-project decision](architecture/runtime-v011-project-pipeline.md#four-project-replacement-decision) for the common Python release protocol. Require the four separate runs and cross-project isolation under PIPE-01 before publication. Keep the 88 plus one inventory. Changes to sibling repositories remain excluded.

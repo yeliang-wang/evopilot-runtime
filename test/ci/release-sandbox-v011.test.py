@@ -96,6 +96,21 @@ class VersionTest(PrivateTest):
                 with self.assertRaisesRegex(ValueError, 'R3 execution policy'):
                     current.gate(rs)
 
+    def test_project_receipts_are_mandatory_and_new_tools_cannot_reuse_old_checks(self):
+        self.assertIn('test/acceptance/v011/project-pipeline.py', current.PACKET)
+        self.assertIn('project-pipeline-v011', [c.id for c in current.CHECKS])
+        read = current.read
+
+        def changed(path):
+            data = read(path)
+            if path == current.ROOT / 'governance/roadmap-v011.json':
+                data['pipelineScenarios'].pop()
+            return data
+
+        with patch.object(current, 'read', side_effect=changed):
+            with self.assertRaisesRegex(ValueError, 'Project pipeline scope'):
+                current.gate(rs)
+
     def test_expanded_target_and_unknown_sandbox_files_fail(self):
         paths = list(current.PACKET)
         with self.assertRaisesRegex(ValueError, 'work packet'):
@@ -197,6 +212,8 @@ class CandidateTest(PrivateTest):
             'plugins/codex/mcp.template.json': b'{}',
             'plugins/codex/skills/evopilot-runtime-expert/SKILL.md': b'Test skill',
         }
+        self.shipped.update({'tools/release/controller/' + n + '.py': b'# fixture'
+                             for n in ('project', 'project_protocol', 'project_store')})
         for name, data in self.shipped.items():
             path = self.source / name
             path.parent.mkdir(parents=True, exist_ok=True)

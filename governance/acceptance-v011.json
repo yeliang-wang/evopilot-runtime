@@ -440,6 +440,11 @@
       "id": "AUTH-08",
       "phase": "pre",
       "observe": "检查对话、命令参数、日志、SQLite、工作区和验收包，无密钥或可重放登录材料"
+    },
+    {
+      "id": "PIPE-01",
+      "phase": "pre",
+      "observe": "按项目计划验证发布闭环等价性与增量验收，逐项核对 EQ-01 至 EQ-18"
     }
   ],
   "revision": "R3",
@@ -514,5 +519,32 @@
       "phase": "pre",
       "observe": "只读监控准确呈现实测路径、等待原因、恢复状态和原始证据，未知模型与费用保持未知，直调写接口被拒绝"
     }
-  ]
+  ],
+  "pipelineScenarios": [
+    "EQ-01",
+    "EQ-02",
+    "EQ-03",
+    "EQ-04",
+    "EQ-05",
+    "EQ-06",
+    "EQ-07",
+    "EQ-08",
+    "EQ-09",
+    "EQ-10",
+    "EQ-11",
+    "EQ-12",
+    "EQ-13",
+    "EQ-14",
+    "EQ-15",
+    "EQ-16",
+    "EQ-17",
+    "EQ-18"
+  ],
+  "projectMatrix": [
+    "datarig",
+    "evopilot-runtime",
+    "evopilot-ontology",
+    "evopilot-harness"
+  ],
+  "crossProjectIsolation": true
 }
