@@ -65,7 +65,7 @@ npm test
 
 保留的 `readiness.*` API 使用 `standardVersion: "v2"`：L1 为领域理解，L2 为实现规格，L3 为重建规格内容完备。`assetAssessment` 和 `reconstructionVerification` 独立，`L3 / NOT_REQUESTED` 有效，不证明生成软件功能等价，也不授予发布权限。参阅 [v2 API（英文）](docs/readiness-v2.md)。
 
-秘密保存在受保护引用中，不进入 YAML 或普通日志。服务管理的操作校验范围、权限和精确证据；Runtime 不控制用户在纳管路径之外执行的无关操作。本机信任边界假定 OS 用户非恶意。Preview 不代表 GA 或生产部署支持。历史记录和 [v0.8.3 文档](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.8.3/README_CN.md)保持原义。
+秘密保存在受保护引用中，不进入 YAML 或普通日志。服务管理的操作校验范围、权限和精确证据；Runtime 不控制用户在纳管路径之外执行的无关操作。本机信任边界假定 OS 用户非恶意。Preview 不代表 GA 或生产部署支持。历史记录和 [v0.8.3 英文原版文档](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.8.3/README.md)保持原义。
 
 ## 文档与贡献
 

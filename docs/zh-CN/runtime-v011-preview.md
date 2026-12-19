@@ -62,6 +62,12 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 绑定缺失时，由服务管理员检查私有状态目录（0700）。记录名为 `<category>-<hash>.json`，须为服务用户独占的普通文件（0600、单一链接、最大 128 KiB）。将规范 JSON 数组 `[workspaceId,projectId,key]` 按 UTF-8 编码，取 SHA-256 的小写十六进制值作为 hash。按类别选择 key。用实例 ID 查 `run-permit`，操作 ID 查 `host-session` 和 `task-proof`，新尝试 ID 查 `model-decision`，授权 ID 查 `retry-decision`。依据原授权或独立证据核对记录。禁止根据任务自报补造缺失的批准或证明。
 
+## 恢复隔离项目注册
+
+保留原项目根目录及其私有状态目录。首次注册将账本标识固定在 `.evopilot/ledger.json` 中。更换 `--home`、复制账本或撤销授权都不能把同一根目录转给新控制器。升级前先用原控制器处理在途操作，再使用新的隔离根目录重新注册。不得删除绑定文件来跳过未决操作。
+
+`register` 中断后，使用原状态目录、项目、提交和输入重复运行同一命令。已有授权文件须与待完成的注册记录匹配。显式指定的 `--input` 须与已冻结的输入集合一致。结果为 `UNKNOWN` 时先用 `reconcile` 对账。对于已确认的 `FAIL` 或 `BLOCKED`，项目可在结果中将 `cleanupRequired` 设为真。随后经授权的 `resume` 只执行原计划末尾的 `cleanup` 作业一次。通过 `cleanupState` 单独查看清理结果。账本保留原失败结论。
+
 ## 验收边界
 
 本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)包括无 Codex 的真实 OpenCode 执行、两个不同模型身份、Desktop 卡片及断线恢复。单独统计发布前 88 项用例，其中 [PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。

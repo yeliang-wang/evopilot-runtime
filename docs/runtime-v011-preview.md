@@ -62,6 +62,12 @@ After `TAKE_OVER`, commit manual edits before `RETURN`. Runtime compares the cle
 
 When a binding is missing, the service operator can check the private state directory (0700). Use an owner-only regular file (0600, one link, at most 128 KiB) named `<category>-<hash>.json`. The hash is lowercase SHA-256 hex over the UTF-8 canonical JSON array `[workspaceId,projectId,key]`. Use the instance ID for `run-permit`, operation ID for `host-session` and `task-proof`, new attempt ID for `model-decision`, and authorization ID for `retry-decision`. Verify the record against the original grant or independent proof. Never manufacture a missing approval or proof from the task report.
 
+## Recover isolated project registration
+
+Keep the original project root and its private state directory together. The first registration pins the ledger in `.evopilot/ledger.json`. Changing `--home`, copying the ledger or revoking its grant cannot transfer the same root to a new controller. Finish pending work with the original controller before an upgrade, then use a new isolated root and a fresh registration. Never erase the marker to clear an unresolved operation.
+
+After an interrupted `register`, repeat the same command with the same home, project, source and inputs. An existing grant must match the pending registration. Explicit `--input` values must match the frozen set. If the outcome is `UNKNOWN`, use `reconcile` before any more work. For a confirmed `FAIL` or `BLOCKED`, a project may set `cleanupRequired` to true in the result. A subsequent authorized `resume` may then execute just the final frozen `cleanup` job once. Inspect `cleanupState` separately. The original failure remains in the ledger.
+
 ## Acceptance boundary
 
 Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) include real OpenCode work without Codex, two distinct model identities, Desktop cards and disconnect recovery. Track the 88 pre-publication cases separately, including [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.

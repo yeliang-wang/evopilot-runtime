@@ -5,8 +5,8 @@ import https from 'node:https';
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync,realpathSync,rmSync,writeFileSync,mkdirSync } from 'node:fs';
+import { execFileSync,spawnSync } from 'node:child_process';
+import { existsSync,readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync,mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -569,4 +569,116 @@ test('UI-03 profile metadata requires exact authority and verified identity, rep
   await f.write(testOp,fresh);
   assert.equal(calls,4);
   assert.equal((await inspect()).connection.status,'VERIFIED');
+});
+
+// Exercise the same public CLI in fresh processes. Tests supply only the project contract.
+function pipelineFixture(t){
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'runtime-isolated-registration-')));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const home=join(dir,'ledger'),other=join(dir,'other'),root=join(dir,'project');
+  for(const p of [home,other,root,join(root,'source')])mkdirSync(p,{mode:0o700});
+  writeFileSync(join(root,'source','input'),'project');
+  writeFileSync(join(root,'source','other'),'different');
+  writeFileSync(join(root,'adapter.py'),String.raw`
+import hashlib,json,sys
+from pathlib import Path
+q=json.load(sys.stdin)
+r={k:q[k] for k in ('projectId','runId','operationId','action')}
+r.update(schema='project-pipeline-response/v1',status='PASS')
+a=q['action']
+if a=='describe':
+    v=dict(capabilities='describe validate plan execute verify readback cleanup status reconcile'.split())
+elif a=='validate':
+    v=dict(sourceCommit=q['sourceCommit'],valid=True,inputs={'input':hashlib.sha256(b'project').hexdigest()})
+elif a=='plan':
+    v=dict(jobs=[dict(id=j,action=j) for j in ('execute','verify','readback','cleanup')],rationale='recover an interrupted qualification')
+elif a=='execute':
+    if q['runId']=='pending':
+        sys.exit(3)
+    r.update(status='FAIL')
+    v=dict(cleanupRequired=q['runId']=='owned')
+elif a=='cleanup':
+    path=Path('work')/(q['runId']+'-cleanup')
+    with path.open('x') as f:
+        f.write('clean')
+    v=dict(summary='project confirmed cleanup',clean=True,evidenceSha256=hashlib.sha256(path.read_bytes()).hexdigest())
+else:
+    raise ValueError(a)
+print(json.dumps(dict(r,result=v)))
+`);
+  const entry=join(import.meta.dirname,'../../tools/release/controller/project.py');
+  const scope=['--root',root,'--source','a'.repeat(40)];
+  function call(op,args=[],ok=true,state=home,interruption=false){
+    const interrupt=String.raw`
+import os,sys
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[1]).parent))
+sys.argv=sys.argv[1:]
+import project,project_store
+original=project_store.write
+def interrupt(path,*a,**kw):
+    original(path,*a,**kw)
+    if path.suffix=='.grant':
+        os._exit(91)
+project_store.write=interrupt
+sys.exit(project.cli())
+`;
+    const child=spawnSync('/usr/bin/python3',['-IB',...(interruption?['-c',interrupt]:[]),entry,op,
+      '--home',state,'--project','example',...args],{encoding:'utf8',timeout:30000});
+    assert.ifError(child.error);
+    if(interruption){assert.equal(child.status,91,child.stderr);return;}
+    const row=JSON.parse(child.stdout);
+    assert.equal(child.status,ok?0:1,JSON.stringify(row));
+    assert.equal(row.releaseAuthorized,false);
+    return row;
+  }
+  call('init',[...scope,'--input','input']);
+  return {call,scope,root,home,other,run:name=>['--grant',join(home,'example.grant'),'--run',name]};
+}
+
+test('M12 project onboarding rejects changed explicit inputs on first registration and replay',t=>{
+  const {call,scope,home}=pipelineFixture(t);
+  assert.equal(call('register',[...scope,'--input','other'],false).reason,'BINDING_DRIFT');
+  assert.equal(existsSync(join(home,'example.grant')),false);
+  call('register',[...scope,'--input','input']);
+  for(const name of ['other','../adapter.py'])call('register',[...scope,'--input',name],false);
+  assert.equal(call('register',scope).state,'UNCHANGED');
+});
+test('M12 one root retains its journal across unconfirmed operations and revocation',t=>{
+  const {call,scope,other,run}=pipelineFixture(t);
+  call('register',scope);
+  const initial=call('start',run('pending'),false);
+  assert.equal(initial.state,'UNKNOWN');
+  assert.equal(call('register',scope,false,other).reason,'ROOT_ALREADY_BOUND');
+  assert.equal(call('resume',run('pending'),false).operationId,initial.operationId);
+  call('revoke');
+  assert.equal(call('register',scope,false,other).reason,'ROOT_ALREADY_BOUND');
+  assert.equal(existsSync(join(other,'example.grant')),false);
+});
+test('M12 interrupted registration recovers only its original grant and never adopts replacement bytes',t=>{
+  for(const replace of [false,true]){
+    const {call,scope,home,other}=pipelineFixture(t);
+    call('register',scope,false,home,true);
+    const path=join(home,'example.grant'),bytes=replace?randomBytes(32):readFileSync(path);
+    if(replace)writeFileSync(path,bytes);
+    call('register',scope,false,other);
+    const row=call('register',scope,!replace);
+    assert.equal(replace?row.reason:row.state,replace?'GRANT_REJECTED':'REGISTERED');
+    assert.deepEqual(readFileSync(path),bytes);
+    if(!replace)assert.equal(call('register',scope).state,'UNCHANGED');
+  }
+});
+test('M12 confirmed failure permits only explicitly requested cleanup and cannot turn into success',t=>{
+  const {call,scope,root,run}=pipelineFixture(t);
+  call('register',scope);
+  for(const name of ['owned','unrequested']){
+    const auth=run(name);
+    assert.equal(call('start',auth,false).state,'FAIL');
+    assert.equal(existsSync(join(root,'work',name+'-cleanup')),false);
+    assert.equal(call('resume',auth,false).state,'FAIL');
+    assert.equal(call('resume',auth,false).state,'FAIL');
+    assert.equal(existsSync(join(root,'work',name+'-cleanup')),name==='owned');
+    const jobs=call('evidence',auth,false).events.filter(e=>e.dispatch).map(e=>e.dispatch.action);
+    assert.deepEqual(jobs,name==='owned'?['execute','cleanup']:['execute']);
+  }
 });
