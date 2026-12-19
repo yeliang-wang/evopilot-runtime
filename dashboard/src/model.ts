@@ -1,5 +1,21 @@
 import {parseDocument,visit,isAlias,isNode} from 'yaml';
-import type {Base,Field,GraphNode} from './types';
+import type {Base,Field,GraphNode,ObservedAttempt} from './types';
+
+// Readback can settle an operation after the host disconnects. A host event
+// describes that earlier observation, never the current verification decision.
+export function lastHostReport(attempt:ObservedAttempt):string|null {
+ if(attempt.actualRoute!=='host-subagent'||attempt.hostState===null)return null;
+ switch(attempt.hostState){
+  case 'RUNNING':return '当时仍在执行';
+  case 'SUBMITTED':return '已提交结果';
+  case 'FAILED':return '执行失败';
+  case 'UNKNOWN':return '结果待核对';
+  // OFFERED and CLAIMED are service transitions, not host reports.
+  case 'OFFERED':
+  case 'CLAIMED':return null;
+  default:return '未知';
+ }
+}
 
 export const stageLabels:Record<string,string>={scope:'范围定义',plan:'方案设计',implementation:'实现与评审',candidate:'候选构建',verification:'验收验证','release-decision':'发布决定',publication:'版本发布',closure:'交付闭环'};
 

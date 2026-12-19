@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {ApiError,feedbackMonitor,readMonitorPages} from './api';
 import {FeedbackMonitorGraph,Graph,TaskGraph} from './Graph';
-import {feedbackStageLabels,feedbackStatusLabels,stageLabels,type FeedbackCase,type FeedbackMonitorPage} from './model';
+import {feedbackStageLabels,feedbackStatusLabels,stageLabels,lastHostReport,type FeedbackCase,type FeedbackMonitorPage} from './model';
 import type {MonitorPage,Session,ExecutionRoute,RunProjection} from './types';
 
 const labels:Record<string,string>={PENDING:'待进行',RUNNING:'进行中',UNKNOWN:'结果待核对',FAILED:'未通过',PASSED:'已通过'};
@@ -223,21 +223,23 @@ function RunDetails({run}:{run:RunProjection}){
    </table></div>
    <h2 className="attempts-heading">尝试与证据</h2>
    {!run.tasks.some(task=>task.attempts.length)?<p className="muted">尚无任务回执。</p>:null}
-   {run.tasks.flatMap(task=>task.attempts.map((a,index)=>
-    <details key={a.attemptId} data-attempt-id={a.attemptId}>
+   {run.tasks.flatMap(task=>task.attempts.map((a,index)=>{
+    const reported=lastHostReport(a);
+    return <details key={a.attemptId} data-attempt-id={a.attemptId}>
      <summary>{task.id} · 第 {index+1} 次 · {a.decision==='ACCEPT'?'已接纳':a.decision==='REJECT'?'已退回':'尚无决定'}</summary>
      <dl className="details">
       <dt>操作 ID</dt><dd><code>{a.operationId}</code></dd>
       <dt>尝试 ID</dt><dd><code>{a.attemptId}</code></dd>
-      <dt>执行方式</dt><dd>{a.actualRoute?displayRoute(a.actualRoute):'未知'} {a.hostState}</dd>
+      <dt>执行方式</dt><dd>{a.actualRoute?displayRoute(a.actualRoute):'未知'}</dd>
+      {reported!==null?<><dt>宿主上次上报</dt><dd>{reported}</dd></>:null}
       <dt>模型调用</dt><dd>{a.callCount?a.callCount+' 次，最近实测 '+(a.observedModel??'未知'):'未知'}</dd>
       <dt>请求 ID</dt><dd><code>{a.requestId??'未知'}</code></dd>
       <dt>用量与费用</dt><dd>{a.tokens??'未知'} Token · {a.costMicros??'未知'} 微单位</dd>
       <dt>恢复状态</dt><dd>{reasons[a.recovery]} {a.waiting?' · '+reasons[a.waiting]:''}</dd>
       <dt>证据摘要</dt><dd><code>{a.evidenceDigest??'尚无可核对证据'}</code></dd>
      </dl>
-    </details>
-   ))}
+    </details>;
+   }))}
   </section>
  </div>;
 }

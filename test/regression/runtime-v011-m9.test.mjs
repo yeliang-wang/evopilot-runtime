@@ -6,7 +6,7 @@ import {dashboardEnvelope,monitorEvents} from '../../dist/server/dashboard.js';
 import {budgetObjects,createBudgetLedger,reserveBudget,settleBudget} from '../../dist/orchestration/budget.js';
 import {claimOperation,observeOperation,operationObject,prepareOperation} from '../../dist/orchestration/journal.js';
 import {claimDelegation,offerDelegation,observeDelegation} from '../../dist/orchestration/host-delegation.js';
-import {summarizeInstance,taskLayout} from '../../dashboard/src/model.ts';
+import {summarizeInstance,taskLayout,lastHostReport} from '../../dashboard/src/model.ts';
 
 const workspaceId='fixture',projectId='alpha',instanceId='run',pinsDigest=hash('pins'),authorityDigest=hash('permission');
 const actor={id:'operator',projects:[projectId],revision:1,permissions:['read','execution.request'],expiresAt:'2099-01-01T00:00:00Z'};
@@ -99,6 +99,18 @@ test('DASH-02 / LLM-09 mixed task graph retains dependencies, exact observation,
  assert.equal(tests.attempts[0].costMicros,null);
  assert.equal(tests.waiting,'HOST_DISCONNECTED');
  assert.equal(tests.attempts[0].recovery,'RECONCILE');
+ // A trusted readback can settle a task without any later host event.
+ // The last report must stay historical even after an ACCEPT or REJECT.
+ const latest={...tests.attempts[0],hostState:'RUNNING',recovery:'READ_RECEIPT',waiting:null};
+ for(const decision of ['ACCEPT','REJECT',null]){
+   assert.equal(lastHostReport({...latest,decision}),'当时仍在执行');
+ }
+ assert.equal(lastHostReport({...latest,hostState:'UNKNOWN'}),'结果待核对');
+ assert.equal(lastHostReport({...latest,hostState:'private-unsupported'}),'未知');
+ for(const hostState of [null,'OFFERED','CLAIMED']){
+   assert.equal(lastHostReport({...latest,hostState}),null);
+ }
+ assert.equal(lastHostReport({...call,hostState:'RUNNING'}),null);
 });
 test('DASH-03 replace a gapped snapshot from original attempts without replaying event bodies',()=>{
  const {snapshot,records}=fixture();
