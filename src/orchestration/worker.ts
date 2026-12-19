@@ -286,6 +286,9 @@ function stage(root:string,home:string,task:OpenCodeTask,intent:OpenCodeIntent,p
     ...[cache,data,state,tmp].map(p=>'(allow file-write* (subpath '+q(p)+'))'),
     ...(canRead?task.role.paths.map(p=>allow('file-read*',p)):[]),
     ...task.writePaths.map(p=>allow('file-write*',p)),
+    // A service registration above the task is not a project configuration.
+    '(deny file-read* (with errno 2) (literal '+q(join(root,'opencode.json'))+'))',
+    '(deny file-read-metadata (with errno 2) (literal '+q(join(root,'opencode.json'))+'))',
   ];
   writeFileSync(profile,rules.join('\n')+'\n',{mode:0o400,flag:'wx'});
   const env={

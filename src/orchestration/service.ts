@@ -12,7 +12,7 @@ import type { RuntimeStore, MutationResult, StoredObject } from '../server/store
 import { pinPublishedAssets } from './assets.js';
 import { budgetStatus, retryGrantDigest, grantBudgetRetries, type RetryDecision, readBudgetLedger, budgetUsage, budgetObjects, createBudgetLedger, reserveBudget, settleBudget } from './budget.js';
 import { ModelKeyBroker } from './credentials.js';
-import { prepareOpenCode, type OpenCodeTask, type OpenCodeIntent } from './executor.js';
+import { openCodeAvailable, prepareOpenCode, type OpenCodeTask, type OpenCodeIntent } from './executor.js';
 import { claimDelegation, observeDelegation, offerDelegation, readDelegation, requireDigest,
   type Delegation, type HostObservation } from './host-delegation.js';
 import { cancelUnclaimed, readOperation, prepareOperation, operationObject, claimOperation, observeOperation, recoveryAction,
@@ -21,7 +21,7 @@ import { bounded, hostContext, lifecycle, loadRun, permit, privateRecord,
   ORCHESTRATION_WRITES, type Run, type Permit } from './operations.js';
 import { agentIdentity, assertReusable, initialControl, intervene, outstanding, type ChangeReadback, type HostUse, type Intervention } from './recovery.js';
 import { freshProgress, schedulingDecision, taskInput, verifySubmission, overlaps, unresolved, type ScheduledTask } from './scheduler.js';
-import { initialCandidateDigest, verifyIntegratedCandidate, inspectRepository, createTaskWorkspace, inspectTaskWorkspace, prepareWorkspaceMerge, type TaskWorkspace, type WorkspaceManifest } from './workspace.js';
+import { cleanupTaskWorkspace, initialCandidateDigest, verifyIntegratedCandidate, inspectRepository, createTaskWorkspace, inspectTaskWorkspace, prepareWorkspaceMerge, type TaskWorkspace, type WorkspaceManifest } from './workspace.js';
 import { activateWorkflow, pinWorkflow, readWorkflowRevision, resolveWorkflowBase, saveWorkflowDraft, validateWorkflow,
   workflowObjects, type WorkflowDraft, type WorkflowRevision } from './workflow.js';
 
@@ -251,6 +251,11 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     if(!final)reject('INTEGRATED_REVIEW_REQUIRED','No verified task covers the complete candidate',409);
     return verifyIntegratedCandidate(grant.repository,final.candidateDigest);
   }
+  function readiness(task:ScheduledTask,tasks:ScheduledTask[]){
+    // Only inspect the service registration for an otherwise eligible OpenCode task.
+    return schedulingDecision(task,tasks,{hostConnected:true,hostDelegation:true,
+      get openCodeAvailable(){return openCodeAvailable(store.root,ws);},usableProfiles:[task.pin.profileId]});
+  }
   function prepare(actor:Principal,r:Run,w:WorkflowRevision,grant:Permit,task:ScheduledTask,now:number,recoveryDeadline:number,retryId?:string){
     const p=r.projectId;
     active(r);
@@ -262,8 +267,8 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     if(!retryId&&task.progress.phase==='PENDING'&&task.progress.generation!==0)
       reject('RECONCILE_REQUIRED','Revalidate the previous attempt before preparing work',409);
     if(retryId)task.progress=freshProgress(task.progress.generation);
-    const decision=schedulingDecision(task,r.tasks,{hostConnected:true,hostDelegation:true,
-      openCodeAvailable:true,usableProfiles:[role.profileId]});
+    const decision=readiness(task,r.tasks);
+    if(decision==='MISSING_OPENCODE')reject(decision,'Register the approved OpenCode executable before dispatch',409);
     if(decision!=='READY')reject('TASK_NOT_READY','Resolve dependencies or reconcile the previous attempt',409);
     if(all<Run>(p,runs).some(run=>run.tasks.some(t=>unresolved(t.progress.phase)&&overlaps(t.pin.writePaths,task.pin.writePaths))))
       reject('WRITE_CONFLICT','Reconcile existing writers in this project',409);
@@ -310,27 +315,34 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       keyRefDigest:binding?.keyRefDigest??null,tokens:allocation.tokens,costMicros:allocation.costMicros,wallMs},now);
     const root=join(store.root,'task-trees');ensurePrivateRoot(root);
     const workspace=createTaskWorkspace({repository:grant.repository,root,baseCommit:grant.baseCommit,projectId:p,
-      instanceId:r.instanceId,taskId:task.pin.id,attemptId,writePaths:task.pin.writePaths},dependencies(r,task));
-    const inputDigest=taskInput(task,r.tasks,valueDigest({pins:r.pinsDigest,workflow:r.workflowDigest,
-      authority:r.authorityDigest,code:r.control.codeDigest,candidate:initialCandidateDigest(workspace),assets:r.assetDigest,binding}));
-    const intent={...ids,roleId:role.id,generation,inputDigest,scopeDigest:task.pin.scopeDigest,
-      authorityDigest:r.authorityDigest,deadlineMs:next.reservation.deadlineMs};
-    const prepared=prepareOperation(store,{...intent,route:role.route});
-    const objects=[...prepared.objects,...budgetObjects(next.ledger,old),...links,obj(trees,operationId,workspace)];
-    let offerDigest:string;
-    if(!binding){
-      const d=offerDelegation({...intent,principalId:actor.id,principalRevision:actor.revision,hostId:role.profileId});
-      offerDigest=d.intentDigest;objects.push(obj(hosts,operationId,d));
-    }else{
-      const job:OpenCodeTask={...ids,generation,deadlineMs:intent.deadlineMs,role,scope,binding,directory:workspace.directory,
-        writePaths:task.pin.writePaths,prompt:allocation.prompt,maxCalls:allocation.maxCalls,maxTokens:allocation.tokens!};
-      const plan=prepareOpenCode(store.root,job);
-      offerDigest=plan.digest;
-      objects.push(obj('orchestration-worker',operationId,plan),obj('orchestration-binding',operationId,binding));
+      instanceId:r.instanceId,taskId:task.pin.id,attemptId,writePaths:task.pin.writePaths},dependencies(r,task),binding?'opencode':'host');
+    try{
+      const inputDigest=taskInput(task,r.tasks,valueDigest({pins:r.pinsDigest,workflow:r.workflowDigest,
+        authority:r.authorityDigest,code:r.control.codeDigest,candidate:initialCandidateDigest(workspace),assets:r.assetDigest,binding}));
+      const intent={...ids,roleId:role.id,generation,inputDigest,scopeDigest:task.pin.scopeDigest,
+        authorityDigest:r.authorityDigest,deadlineMs:next.reservation.deadlineMs};
+      const prepared=prepareOperation(store,{...intent,route:role.route});
+      const objects=[...prepared.objects,...budgetObjects(next.ledger,old),...links,obj(trees,operationId,workspace)];
+      let offerDigest:string;
+      if(!binding){
+        const d=offerDelegation({...intent,principalId:actor.id,principalRevision:actor.revision,hostId:role.profileId});
+        offerDigest=d.intentDigest;objects.push(obj(hosts,operationId,d));
+      }else{
+        const job:OpenCodeTask={...ids,generation,deadlineMs:intent.deadlineMs,role,scope,binding,directory:workspace.directory,
+          writePaths:task.pin.writePaths,prompt:allocation.prompt,maxCalls:allocation.maxCalls,maxTokens:allocation.tokens!};
+        const plan=prepareOpenCode(store.root,job);
+        offerDigest=plan.digest;
+        objects.push(obj('orchestration-worker',operationId,plan),obj('orchestration-binding',operationId,binding));
+      }
+      task.progress={...task.progress,phase:'OFFERED',attemptId,generation,inputDigest};
+      objects.push(runObject(r),obj('orchestration-link',attemptId,{operationId}));
+      return mutation('task-prepared',{...ids,inputDigest,offerDigest,route:role.route,deadlineMs:intent.deadlineMs},objects);
+    }catch(error){
+      // No offer has escaped this transaction. SQLite rollback cannot remove
+      // the detached tree. Refuse cleanup if its ownership or contents changed.
+      cleanupTaskWorkspace(workspace);
+      throw error;
     }
-    task.progress={...task.progress,phase:'OFFERED',attemptId,generation,inputDigest};
-    objects.push(runObject(r),obj('orchestration-link',attemptId,{operationId}));
-    return mutation('task-prepared',{...ids,inputDigest,offerDigest,route:role.route,deadlineMs:intent.deadlineMs},objects);
   }
   function hostWrite(actor:Principal,p:string,r:Run,op:Operation,input:Record<string,unknown>,claim:boolean,sessionProof?:string|string[]){
     checkOwner(r,actor);
@@ -782,11 +794,13 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
         }).finally(()=>inflight.delete(id));
         inflight.set(id,work);
       }
-      if(!r.automatic||t.progress.phase!=='PENDING'||schedulingDecision(t,r.tasks,
-        {hostConnected:true,hostDelegation:true,openCodeAvailable:true,usableProfiles:[t.pin.profileId]})!=='READY')continue;
+      if(!r.automatic||t.progress.phase!=='PENDING')continue;
       const key=valueDigest([p,instanceId,t.pin.id,t.progress.generation]);
       if(issues.has(key))continue;
       try{
+        const decision=readiness(t,r.tasks);
+        if(decision==='MISSING_OPENCODE'){issues.set(key,decision);continue;}
+        if(decision!=='READY')continue;
         await write(actor,p,'orchestration.task.prepare',{instanceId,taskId:t.pin.id},'schedule-'+key.slice(7),
           store.revision(p),()=>current(p,r));
       }catch(e){

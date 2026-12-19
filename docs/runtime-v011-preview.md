@@ -28,6 +28,12 @@ For `runtime_write`, also supply the current project `expectedRevision` and a un
 
 5. **Preparation can trigger paid execution.** With `automatic: true` the service prepares ready tasks. With `automatic: false` the authorized run owner calls `orchestration.task.prepare` with `instanceId` and `taskId`. Both paths reserve budget and create a task worktree. The worker can launch prepared OpenCode work in either mode.
 
+OpenCode receives a detached checkout of the pinned commit. Runtime keeps the Git index and HEAD outside the task directory and verifies them with the workspace inventory. The worker cannot invoke Git. Host tasks keep their existing detached worktrees.
+
+If the OpenCode registration or its executable is missing during initial preparation, manual preparation returns `MISSING_OPENCODE`. In automatic mode, check the task’s `issue` in `orchestration.run.inspect`. A `PENDING` task with a null `operationId` has no budget reservation or worktree. Restore the approved executable and registration, then pause and resume the run to recheck automatic admission. Independent host tasks and authorized controls remain available.
+
+If `MISSING_OPENCODE` occurs at launch after the task was `OFFERED`, the existing operation, budget reservation and worktree remain. Inspect the original `operationId` before recovery. Resuming does not clear this launch error. Do not dispatch a duplicate. An invalid registration or a changed binary requires separate inspection.
+
 ## Follow one operation
 
 For a host task, retain the preparation receipt. With a current protected `host-session`, call `orchestration.host.claim` with `operationId` and the delegation `intentDigest` (the host preparation receipt's `offerDigest`). Read `orchestration.host.offer` by operation ID. It returns `launch: false`. Only the authorized host can start its subagent. Report the original child ID and generation in the `event` sent with `operationId` to `orchestration.host.report`.

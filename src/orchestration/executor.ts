@@ -24,25 +24,45 @@ function inaccessible():never {
   return reject('UNSAFE_EXECUTOR','An isolated, locally qualified OpenCode binary is required',409);
 }
 
+// Admission checks the protected registration and file metadata. The complete
+// content digest is still checked when preparing the intent and again at launch.
+function registeredBinary(root:string, workspaceId:string) {
+  try {
+    const dir=lstatSync(root);
+    if (realpathSync.native(root)!==root || !dir.isDirectory() || (dir.mode&0o777)!==0o700 ||
+        dir.uid!==process.getuid?.()) inaccessible();
+    const registration=join(root,'opencode.json');
+    if (!lstatSync(registration,{throwIfNoEntry:false})) return null;
+    const pin=record(readPrivateJson(registration));
+    exact(pin,['schema','workspaceId','origin','path','version','digest','qualificationDigest']);
+    const path=string(pin.path,4096), version=string(pin.version,64), digest=string(pin.digest,71);
+    const origin='npm:opencode-darwin-'+process.arch+'@'+version;
+    if (pin.schema!=='runtime-opencode/v1' || pin.workspaceId!==workspaceId ||
+        pin.origin!==origin || !/^\d+\.\d+\.\d+$/.test(version) || !/^sha256:[0-9a-f]{64}$/.test(digest) ||
+        basename(path)!=='opencode' || resolve(path)!==path) inaccessible();
+    if (pin.qualificationDigest!==valueDigest({workspaceId,path,version,digest,origin}))
+      reject('EXECUTOR_CHANGED','Requalify the executable origin, digest and version before launch',409);
+    const file=lstatSync(path,{throwIfNoEntry:false});
+    if (!file) return null;
+    if (!file.isFile() || realpathSync.native(path)!==path || file.nlink!==1 || (file.mode&0o6022) || !(file.mode&0o111) ||
+        (file.uid!==0 && file.uid!==process.getuid?.()) || file.size<1 || file.size>536870912) inaccessible();
+    return {path,version,digest,qualificationDigest:String(pin.qualificationDigest)};
+  } catch(error) {
+    if (error instanceof ServiceError) throw error;
+    return inaccessible();
+  }
+}
+
+export function openCodeAvailable(root:string, workspaceId:string):boolean {
+  return registeredBinary(root,workspaceId)!==null;
+}
+
 function qualifiedBinary(root:string, workspaceId:string) {
-  const dir=lstatSync(root);
-  if (realpathSync.native(root)!==root || !dir.isDirectory() || (dir.mode&0o777)!==0o700 ||
-      dir.uid!==process.getuid?.()) inaccessible();
-  const pin=record(readPrivateJson(join(root,'opencode.json')));
-  exact(pin,['schema','workspaceId','origin','path','version','digest','qualificationDigest']);
-  const path=string(pin.path,4096), version=string(pin.version,64);
-  const origin='npm:opencode-darwin-'+process.arch+'@'+version;
-  if (pin.schema!=='runtime-opencode/v1' || pin.workspaceId!==workspaceId ||
-      pin.origin!==origin || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version) ||
-      basename(path)!=='opencode' || realpathSync.native(path)!==path)
-    inaccessible();
-  const file=lstatSync(path);
-  if (!file.isFile() || file.nlink!==1 || (file.mode&0o6022) || !(file.mode&0o111) ||
-      (file.uid!==0 && file.uid!==process.getuid?.()) || file.size<1 || file.size>536870912) inaccessible();
-  const digest=byteDigest(readFileSync(path));
-  if (digest!==pin.digest || pin.qualificationDigest!==valueDigest({workspaceId,path,version,digest,origin}))
+  const pin=registeredBinary(root,workspaceId);
+  if (!pin) return reject('MISSING_OPENCODE','Register the approved OpenCode executable before dispatch',409);
+  if (byteDigest(readFileSync(pin.path))!==pin.digest)
     reject('EXECUTOR_CHANGED','Requalify the executable origin, digest and version before launch',409);
-  return {path,version,digest,qualificationDigest:String(pin.qualificationDigest)};
+  return pin;
 }
 
 export function openCodeArgs(task:OpenCodeTask):string[] {

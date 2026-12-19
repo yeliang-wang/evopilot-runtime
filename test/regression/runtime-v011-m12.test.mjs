@@ -6,7 +6,7 @@ import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { execFileSync,spawnSync } from 'node:child_process';
-import { existsSync,readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync,mkdirSync } from 'node:fs';
+import { readdirSync,existsSync,readFileSync,mkdtempSync,realpathSync,rmSync,writeFileSync,mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
@@ -460,6 +460,51 @@ async function sharedProfile(t){
   return {f,root,key,model,roleIds};
 }
 
+for(const automatic of [false,true])test('Missing OpenCode blocks only its role before reservation or workspace allocation, automatic='+automatic,async t=>{
+  const {f,root}=await sharedProfile(t);
+  f.workflow.roles[1]={id:'review',route:'host-subagent',profileId:'local',tools:['read'],paths:['src']};
+  if(automatic)rmSync(join(root,'model-profiles.json'));
+  await f.activate(automatic);
+  const inspect=()=>f.read('orchestration.run.inspect',{instanceId});
+  const prepare=taskId=>f.envelope('orchestration.task.prepare',{instanceId,taskId});
+  const trees=join(root,'task-trees');
+  if(!automatic){
+    const request=await prepare('design');
+    assert.equal((await f.post(request,'operator',409)).code,'MISSING_OPENCODE');
+    assert.equal((await f.read('runtime.status')).revision,request.expectedRevision);
+    assert.equal(await f.read('orchestration.budget.inspect'),null);
+    assert.ok(!existsSync(trees));
+    await f.post(await prepare('review'));
+  }
+  const deadline=Date.now()+8000;
+  let state=await inspect();
+  while(automatic&&Date.now()<deadline&&(!state.status[0].issue||!state.status[1].operationId)){
+    await new Promise(resolve=>setTimeout(resolve,50));
+    state=await inspect();
+  }
+  if(automatic)assert.equal(state.status[0].issue,'MISSING_OPENCODE');
+  assert.equal(state.status[0].operationId,null);
+  assert.ok(state.status[1].operationId);
+  assert.deepEqual(state.run.tasks.map(task=>task.progress.phase),['PENDING','OFFERED']);
+  assert.equal(readdirSync(trees).length,1);
+  await f.write('orchestration.run.control',{instanceId,action:'PAUSE',reasonDigest:hash('manual check')});
+  assert.equal((await inspect()).run.control.state,'PAUSED');
+});
+
+test('OpenCode admission rechecks the binary before dispatch and removes an untouched tree on digest mismatch',async t=>{
+  const {f,root}=await sharedProfile(t);
+  const path=join(root,'opencode'),version='0.0.1';
+  writeFileSync(path,'changed',{mode:0o700});
+  const pin={workspaceId,path,version,digest:byteDigest('original'),origin:'npm:opencode-darwin-'+process.arch+'@'+version};
+  writeFileSync(join(root,'opencode.json'),JSON.stringify({schema:'runtime-opencode/v1',...pin,qualificationDigest:hash(pin)}),{mode:0o600});
+  await f.activate();
+  const request=await f.envelope('orchestration.task.prepare',{instanceId,taskId:'design'});
+  assert.equal((await f.post(request,'operator',409)).code,'EXECUTOR_CHANGED');
+  assert.equal((await f.read('runtime.status')).revision,request.expectedRevision);
+  assert.equal(await f.read('orchestration.budget.inspect'),null);
+  assert.deepEqual(readdirSync(join(root,'task-trees')),[]);
+});
+
 test('shared OpenCode profile retains one budget identity for independent task reservations and bills after restart',async t=>{
   const {f,root,roleIds,model}=await sharedProfile(t);
   const save=(file,payload)=>writeFileSync(join(root,file),JSON.stringify(payload),{mode:0o600});
@@ -474,6 +519,9 @@ test('shared OpenCode profile retains one budget identity for independent task r
     const rows=readBudgetLedger(workspaceId,projectId,(kind,id)=>s.object(projectId,kind,id)).reservations;
     assert.equal(rows.length,2);
     const bills=rows.map(({request},i)=>{
+      const tree=s.object(projectId,'orchestration-tree',request.operationId);
+      assert.ok(existsSync(tree.directory));
+      assert.equal(existsSync(join(tree.directory,'.git')),false);
       const binding=s.object(projectId,'orchestration-binding',request.operationId),requestId='synthetic-'+i;
       return modelBilling(binding,{...request,requestId},{origin:'model-service',requestId,identityId:'unit',model,tokens:3+i,costMicros:null});
     });

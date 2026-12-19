@@ -28,6 +28,12 @@
 
 5. **准备任务可能触发付费执行。** 设置 `automatic: true` 时服务自动准备就绪任务。设置 `automatic: false` 时，获授权的运行负责人用 `instanceId` 与 `taskId` 调用 `orchestration.task.prepare`。两种方式都会预留预算并创建任务工作树，后台均可启动已准备的 OpenCode 任务。
 
+OpenCode 使用固定提交的独立工作目录。Runtime 将 Git 索引和 HEAD 存放在任务目录之外，并在核对工作区时检查这些文件。Worker 无权调用 Git。Host 任务沿用原有的分离工作树。
+
+首次准备任务时，如果缺少 OpenCode 注册文件或已登记的可执行文件，手动准备会返回 `MISSING_OPENCODE`。自动模式下可在 `orchestration.run.inspect` 中查看任务的 `issue`。此时任务处于 `PENDING` 且 `operationId` 为空，尚未预留预算或创建工作树。恢复获准的可执行文件与注册信息后，暂停并恢复运行，触发自动准入复查。独立的 Host 任务和已授权的人工操作仍可进行。
+
+如果任务已进入 `OFFERED`，启动时才出现 `MISSING_OPENCODE`，原操作、已预留的预算和工作树都会保留。恢复前请按原 `operationId` 核对状态。暂停后恢复不会清除此启动错误，请勿重复派发。注册信息无效或文件摘要发生变化时，需要单独核查。
+
 ## 跟踪单次操作
 
 Host 任务需保留准备回执。具备当前有效的受保护 `host-session` 后，用 `operationId` 和委托的 `intentDigest`（Host 准备回执的 `offerDigest`）调用 `orchestration.host.claim`。按操作编号读取 `orchestration.host.offer`，返回值为 `launch: false`。只有获授权的 Host 能启动自己的子代理。将原子任务编号和代次写入 `event`，连同 `operationId` 提交给 `orchestration.host.report`。

@@ -49,7 +49,7 @@ import { randomBytes } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
 import https from 'node:https';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { symlinkSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { byteDigest } from '../../dist/lifecycle/base.js';
@@ -140,6 +140,28 @@ function workerFixture(t,scope=workerScope) {
   }
   return {root,path,task,key,pin,save};
 }
+
+test('OpenCode absence is distinct from a corrupt registration, a dangling link or a changed binary',async t=>{
+  const {root,path,task,pin,save}=workerFixture(t);
+  const {openCodeAvailable}=await import('../../dist/orchestration/executor.js');
+  const available=()=>openCodeAvailable(root,task.workspaceId);
+  assert.equal(available(),false);
+  assert.throws(()=>prepareOpenCode(root,task),{code:'MISSING_OPENCODE'});
+  writeFileSync(path,'synthetic executable');const config=pin();
+  assert.equal(available(),true);
+  assert.throws(()=>openCodeAvailable(root,'foreign'),{code:'UNSAFE_EXECUTOR'});
+  rmSync(path);
+  assert.equal(available(),false);
+  assert.throws(()=>prepareOpenCode(root,task),{code:'MISSING_OPENCODE'});
+  symlinkSync('absent',path);
+  assert.throws(available,{code:'UNSAFE_EXECUTOR'});
+  rmSync(path);
+  save('opencode.json',{...config,qualificationDigest:valueDigest('tampered')});
+  assert.throws(available,{code:'EXECUTOR_CHANGED'});
+  save('opencode.json',config);
+  writeFileSync(path,'new content',{mode:0o700});
+  assert.throws(()=>prepareOpenCode(root,task),{code:'EXECUTOR_CHANGED'});
+});
 
 test('The intent pins binary, version, input and argument identity before launch',async t=>{
   const {root,path,task,key,pin,save}=workerFixture(t);
@@ -406,6 +428,8 @@ test('Darwin Worker initializes a read-only OpenCode home and can resolve cwd wi
 #include <stdlib.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <errno.h>
+#include <spawn.h>
 int main() {
   char line[128], cwd[4096], file[4096];
   if (!fgets(line,sizeof line,stdin)) return 1;
@@ -418,6 +442,10 @@ int main() {
   if (stat(file,&st) || (st.st_mode & 0777)!=0400 || !fopen(file,"r") || fopen(file,"a")) return 3;
   if (fopen("ungranted.txt","r") || fopen("ungranted.txt","a") || fopen("../opencode.json","r")) return 4;
   if (fopen("input.ts","r") || fopen("input.ts","a") || fopen("/etc/hosts","r")) return 5;
+  if (lstat("../opencode.json",&st)==0 || errno!=ENOENT) return 7;
+  char *args[]={"git","--version",NULL}, *env[]={NULL};
+  pid_t pid;
+  if (posix_spawn(&pid,"/usr/bin/git",NULL,NULL,args,env)!=EPERM) return 8;
   puts("{\"sessionID\":\"worker-boot\",\"type\":\"step_finish\"}");
   return 0;
 }`});

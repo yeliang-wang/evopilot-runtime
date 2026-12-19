@@ -157,7 +157,8 @@ function matchCommit(directory:string,algorithm:string,files:ReturnType<typeof c
 // Copy only this commit and its tree objects into a shallow, private Git store.
 // A linked worktree of the user's repository would expose its refs, hooks,
 // remotes and object database. No branch, alternate, hard link or fetch is used.
-function checkout(w:WorkspaceInput,base:string,directory:string) {
+type CheckoutRoute='host'|'opencode';
+function checkout(w:WorkspaceInput,base:string,directory:string,route:CheckoutRoute) {
   const algorithm=w.baseCommit.length===40?'sha1':'sha256';
   const {objects,files}=committedFiles(w);
   const store=join(base,'store.git');
@@ -165,8 +166,17 @@ function checkout(w:WorkspaceInput,base:string,directory:string) {
   const pack=git(w.repository,['pack-objects','--stdout','--no-reuse-delta'],[...objects].join('\n')+'\n');
   git(store,['index-pack','--stdin'],pack);
   writeFileSync(join(store,'shallow'),w.baseCommit+'\n',{flag:'wx',mode:0o600});
-  git(store,['worktree','add','--detach',directory,w.baseCommit]);
-  if(git(directory,['rev-parse','HEAD']).toString().trim()!==w.baseCommit)unsafe();
+  if(route==='opencode'){
+    // OpenCode probes a visible .git entry and tries to start Git. Keep the
+    // index and detached HEAD in the private store, outside the worker view.
+    mkdirSync(directory,{mode:0o700});
+    git(store,['--work-tree='+directory,'checkout','--detach',w.baseCommit]);
+    if(git(store,['rev-parse','HEAD']).toString().trim()!==w.baseCommit)unsafe();
+    if(lstatSync(join(directory,'.git'),{throwIfNoEntry:false}))unsafe();
+  }else{
+    git(store,['worktree','add','--detach',directory,w.baseCommit]);
+    if(git(directory,['rev-parse','HEAD']).toString().trim()!==w.baseCommit)unsafe();
+  }
   const initial=inventory(base);
   matchCommit(directory,algorithm,files,initial);
   return initial;
@@ -285,13 +295,14 @@ function materialize(base:string,directory:string,initial:Entry[],plan:ReturnTyp
 function registration(w:WorkspaceInput,base:string,initial:Entry[],inherited:Inherited) {
   return {rootId:directoryId(w.root,true),baseId:directoryId(base,true),initial,inherited};
 }
-export function createTaskWorkspace(input:WorkspaceInput,prior:readonly WorkspaceDependency[]=[]):TaskWorkspace {
+export function createTaskWorkspace(input:WorkspaceInput,prior:readonly WorkspaceDependency[]=[],route:CheckoutRoute='host'):TaskWorkspace {
   return guarded(()=>{
     exact(record(input),inputs);
+    if(route!=='host'&&route!=='opencode')unsafe();
     const treeId=check(input),base=join(input.root,treeId),directory=join(base,'tree');
     const repositoryId=pinned(input),plan=dependencyPlan(input,repositoryId,prior);
     mkdirSync(base,{mode:0o700}); // exclusive per attempt, including failed/replayed attempts
-    const {entries,inherited}=materialize(base,directory,checkout(input,base,directory),plan);
+    const {entries,inherited}=materialize(base,directory,checkout(input,base,directory,route),plan);
     for(const {workspace,manifest} of prior){
       if(review(workspace).manifest.manifestDigest!==manifest.manifestDigest)conflict();
     }

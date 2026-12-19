@@ -328,3 +328,28 @@ test('REC-06 Git handback uses scoped inputs, both sides of renames and no uncom
   assert.deepEqual(inspectRepository(repository,input.baseCommit,[tasks[2]]).affectedTaskIds,[]);
   assert.throws(()=>inspectRepository(repository,'1'.repeat(40),tasks));
 });
+test('OpenCode keeps Git metadata outside the checkout and verifies the same candidate as Host',t=>{
+  const {input,create,repository}=fixture(t);
+  const worker=createTaskWorkspace(input,[],'opencode'),host=create({taskId:'review'});
+  const base=join(input.root,worker.treeId),store=join(base,'store.git');
+  assert.equal(existsSync(file(worker,'.git')),false);
+  assert.equal(git(store,'rev-parse','HEAD'),input.baseCommit);
+  assert.equal(git(store,'rev-parse','--abbrev-ref','HEAD'),'HEAD');
+  assert.equal(git(store,'remote'),'');
+  assert.equal(initialCandidateDigest(worker),initialCandidateDigest(host));
+  writeFileSync(file(worker),'worker');
+  const manifest=inspectTaskWorkspace(worker);
+  assert.deepEqual(manifest.changes.map(c=>c.path),['src/a']);
+  const child=create({taskId:'child',attemptId:'child-attempt',writePaths:[]},[{workspace:worker,manifest}]);
+  assert.equal(content(file(child)),'worker');
+  assert.equal(initialCandidateDigest(child),manifest.candidateDigest);
+  assert.equal(content(join(repository,'src/a')),'base');
+  cleanupTaskWorkspace(child);
+  cleanupTaskWorkspace(worker,manifest.manifestDigest);
+  assert.equal(existsSync(base),false);
+  const other=createTaskWorkspace({...input,taskId:'other'},[],'opencode');
+  writeFileSync(file(other,'.git'),'gitdir: ../store.git');
+  assert.throws(()=>inspectTaskWorkspace(other),{code:'UNSAFE_WORKSPACE'});
+  assert.throws(()=>cleanupTaskWorkspace(other));
+  assert.equal(existsSync(file(other,'.git')),true);
+});
