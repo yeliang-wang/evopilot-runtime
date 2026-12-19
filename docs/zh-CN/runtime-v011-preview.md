@@ -34,6 +34,8 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 在只读的 `/overview` 和 `/monitor` 查看进度。按实例编号读取 `orchestration.run.inspect` 和 `orchestration.retrospective.inspect`，以空对象读取 `orchestration.budget.inspect`。干预时向 `orchestration.run.control` 提交 `instanceId`、`reasonDigest` 和 `action`（`PAUSE`、`TAKE_OVER`、`RETURN`、`RESUME` 或 `CANCEL`）。取消后仍要检查未完成的外部操作。
 
+复盘按服务记录的 `task-prepared`、首次有效的 `RUNNING` 观测和 `task-reconciled` 计算时间。等待时长从任务就绪算到首次运行观测，处理时长从该观测算到核对完成，包含独立验证和对账。仅领取任务时，开始时间、等待时长和处理时长均保留为空。缺少对应入队或结束事件时，沿用已记录的预算预留或结算时间。仅供审计的观测不改变这些时长。
+
 超时或重连后，先用原 `requestId` 调用 `runtime.receipt.read`，再用 `operationId` 调用 `orchestration.operation.inspect`。冻结冲突写入。租约到期或结果未知时禁止重发。独立读回终态，并取得具备 `decision.record` 权限的独立核验人提供的受保护 `task-proof` 后，才可用同一操作编号调用 `orchestration.task.reconcile`。仅凭 Host 报告或进程退出无法结案。
 
 ## 受保护的连接与重试

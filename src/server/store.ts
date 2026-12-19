@@ -117,6 +117,33 @@ export class RuntimeStore {
     const row = this.db.prepare('SELECT data FROM objects WHERE project_id=? AND kind=? AND id=?').get(projectId,kind,id);
     return row ? JSON.parse(String(row.data)) as unknown : null;
   }
+  /** Service times from the same committed events as the exported receipts.
+   * A lease alone does not establish that a child ran. Never use audit-only
+   * observations or a later progress update to move an attempt's start. */
+  taskTimings(principal:Principal,projectId:string,instanceId:string){
+    this.guard();authorize(principal,projectId,'read');slug(instanceId);
+    const times=new Map<string,{attemptId:string;route:string;queuedMs:number;startMs:number|null;endMs:number|null}>();
+    const events=this.db.prepare(`SELECT type,at,data FROM events WHERE project_id=?
+      AND type IN ('task-prepared','host-observed','worker-observed','task-reconciled')
+      AND json_extract(data,'$.instanceId')=? ORDER BY seq`);
+    for(const row of events.iterate(projectId,instanceId)){
+      const event=record(JSON.parse(String(row.data)) as unknown);
+      const id=slug(event.operationId),at=Date.parse(String(row.at));
+      if(!Number.isSafeInteger(at))reject('CORRUPT_STATE','Invalid task event time',503);
+      if(row.type==='task-prepared'){
+        if(times.has(id))reject('CORRUPT_STATE','Duplicate task preparation',503);
+        times.set(id,{attemptId:slug(event.attemptId),route:string(event.route),queuedMs:at,startMs:null,endMs:null});
+        continue;
+      }
+      const timing=times.get(id);
+      if(!timing||timing.endMs!==null)continue;
+      if(row.type==='task-reconciled'){timing.endMs=at;continue;}
+      if(timing.startMs!==null||event.state!=='RUNNING')continue;
+      if((row.type==='host-observed'&&timing.route==='host-subagent'&&event.auditOnly===undefined)||
+         (row.type==='worker-observed'&&timing.route==='opencode'&&event.auditOnly===false))timing.startMs=at;
+    }
+    return times;
+  }
   /** Internal bounded object traversal. Public callers must authorize their
    * project before using a feature-specific projection; kinds never come from
    * an HTTP input. This also keeps usage data inside existing backup/receipts. */

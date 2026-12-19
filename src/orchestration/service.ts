@@ -113,13 +113,16 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     }
     if(op==='orchestration.retrospective.inspect'){
       exact(input,['instanceId']);const r=loadRun(store,p,slug(input.instanceId)),w=workflow(p,r.workflowDigest);
+      const timings=store.taskTimings(actor,p,r.instanceId);
       const attempts=(ledger(p)?.reservations??[]).flatMap(row=>{
         const {taskId,roleId,instanceId,attemptId,operationId}=row.request;
         if(instanceId!==r.instanceId||!row.settlement)return [];
         const {outcome,tokens,costMicros,failureDigest}=row.settlement;
+        const timing=timings.get(operationId);
+        if(timing&&timing.attemptId!==attemptId)reject('CORRUPT_STATE','Attempt timing does not match the budget ledger',503);
         return [{taskId,roleId,attemptId,operationId,outcome,tokens,costMicros,failureDigest,
           evidenceDigest:valueDigest(store.object(p,'orchestration-proof',operationId)),
-          queuedMs:row.startedAt,startMs:null,endMs:row.settledAt}];
+          queuedMs:timing?.queuedMs??row.startedAt,startMs:timing?.startMs??null,endMs:timing?.endMs??row.settledAt}];
       });
       return buildRetrospective({workspaceId:ws,projectId:p,instanceId:r.instanceId,baseDigest:w.effective.base.digest,
         policyDigest:valueDigest(w.effective.budget),attempts});

@@ -34,6 +34,8 @@ For a host task, retain the preparation receipt. With a current protected `host-
 
 Use the read-only `/overview` and `/monitor` pages. Read `orchestration.run.inspect` and `orchestration.retrospective.inspect` by instance ID and `orchestration.budget.inspect` with empty input. For intervention, `orchestration.run.control` takes `instanceId`, `reasonDigest` and `action` (`PAUSE`, `TAKE_OVER`, `RETURN`, `RESUME` or `CANCEL`). Check outstanding effects even after cancellation.
 
+The retrospective uses the service timestamps on `task-prepared`, the first accepted `RUNNING` observation and `task-reconciled`. Wait time ends at that first observation. Work time extends through independent verification and reconciliation, so it includes more than child process time. A claim alone leaves start, wait and work times unknown. Attempts without corresponding queue or finish events retain their recorded reservation or settlement time. Audit-only observations do not change these intervals.
+
 After a timeout or reconnect, use `runtime.receipt.read` with the original `requestId`, then `orchestration.operation.inspect` with `operationId`. Keep conflicting writes on hold. Never redispatch on lease expiry or an uncertain outcome. Reconcile via `orchestration.task.reconcile` with the same operation ID only after independent terminal readback and a protected `task-proof` from a separate verifier with `decision.record`. A host report or process exit alone cannot settle the task.
 
 ## Protected connections and retries

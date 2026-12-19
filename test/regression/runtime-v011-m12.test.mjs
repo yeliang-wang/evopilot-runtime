@@ -143,7 +143,8 @@ async function handBackAndRestore(f,expected,tamper=false){
 test('synthetic host-only service rejects spoofing and replays, requires independent readback after restart',async t=>{
   const f=await setup(t);
   await f.activate();
-  const offered=await f.write('orchestration.task.prepare',{instanceId,taskId:'task'});
+  const queued=await f.post(await f.envelope('orchestration.task.prepare',{instanceId,taskId:'task'}));
+  const offered=queued.result;
   const {operationId,offerDigest,attemptId}=offered;
   const {delegation}=await f.read('orchestration.host.offer',{operationId});
   const binding={hostId:'local',sessionId:'s',agentId:'child',contextId:'one',scopeDigest:delegation.intent.scopeDigest,supportsDelegation:true};
@@ -158,7 +159,8 @@ test('synthetic host-only service rejects spoofing and replays, requires indepen
   assert.deepEqual(await f.post(claim),saved);
   await f.post(await f.envelope(claim.operation,claim.input),'operator',409);
   const event={generation:1,sequence:1,previousDigest:saved.result.claimDigest,childId:'child',state:'RUNNING',resultDigest:null};
-  const running=await f.write('orchestration.host.report',{operationId,event});
+  const started=await f.post(await f.envelope('orchestration.host.report',{operationId,event}));
+  const running=started.result;
   const resultDigest=hash('design');
   const submitted=await f.write('orchestration.host.report',{operationId,event:{...event,state:'SUBMITTED',
     resultDigest,previousDigest:running.digest,sequence:2}});
@@ -181,6 +183,10 @@ test('synthetic host-only service rejects spoofing and replays, requires indepen
   await handBackAndRestore(f,'VERIFIED');
   const report=await f.read('orchestration.retrospective.inspect',{instanceId});
   assert.equal(report.attempts.length,1);assert.equal(report.roles[0].costMicros,null);
+  const [attempt]=report.attempts;
+  assert.deepEqual([attempt.queuedMs,attempt.startMs,attempt.endMs],[queued,started,verified].map(r=>Date.parse(r.at)));
+  assert.equal(attempt.waitMs,Date.parse(started.at)-Date.parse(queued.at));
+  assert.equal(attempt.workMs,Date.parse(verified.at)-Date.parse(started.at));
   await handBackAndRestore(f,'VERIFIED',true);
 });
 
@@ -242,6 +248,8 @@ test('cancelling a never-claimed offer settles only the proven unused hold',asyn
   const budget=await f.read('orchestration.budget.inspect');
   assert.equal(budget.openHolds,0);assert.equal(budget.settlements,1);
   assert.equal((await f.read('orchestration.operation.inspect',{operationId})).operation.state,'CANCELLED');
+  const [cancelled]=(await f.read('orchestration.retrospective.inspect',{instanceId})).attempts;
+  assert.deepEqual([cancelled.startMs,cancelled.waitMs,cancelled.workMs],[null,null,null]);
 });
 
 test('a reconciled failure needs an independent exact retry grant and a new attempt after restart',async t=>{
@@ -261,6 +269,8 @@ test('a reconciled failure needs an independent exact retry grant and a new atte
     evidenceDigest:hash('review')});
   await f.write('orchestration.task.reconcile',{operationId});
   await f.restart();
+  const [unobserved]=(await f.read('orchestration.retrospective.inspect',{instanceId})).attempts;
+  assert.deepEqual([unobserved.startMs,unobserved.waitMs,unobserved.workMs],[null,null,null]);
   const retry={instanceId,taskId:'task',previousAttemptId:attemptId,attemptId:'retry-2'};
   const first=await f.envelope('orchestration.task.retry',retry);
   assert.equal((await f.post(first,'operator',409)).code,'RETRY_LIMIT');
@@ -699,4 +709,32 @@ for version in ('16.4','26.1.1'):
     for binary in [p/'bin/other',p/'lib/python3',p.parent/'3.10/bin/python3',Path('/usr/bin/python3')]:
         assert xcode_python_framework(p,binary) is None
 `,controller]);
+});
+
+test('RET-01 selects only the first accepted start in the original project, instance and attempt',t=>{
+  const root=realpathSync(mkdtempSync(join(tmpdir(),'runtime-timing-')));
+  const store=new RuntimeStore(root,workspaceId);
+  t.after(()=>{store.close();rmSync(root,{recursive:true,force:true});});
+  const operationId='work',attemptId='attempt',who={...actor,projects:[projectId,'other']};
+  function append(type,extra={},project=projectId){
+    const data={operationId,instanceId,...extra};
+    const revision=store.revision(project);
+    return store.mutate(who,{projectId:project,operation:type,input:data,requestId:'audit-'+revision,
+      permission:'execution.request',expectedRevision:revision},()=>({objects:[],value:data,event:{type,data}}));
+  }
+  const queue=append('task-prepared',{attemptId,route:'opencode'});
+  append('worker-claimed',{attemptId});
+  append('worker-observed',{state:'RUNNING',auditOnly:true});
+  append('worker-observed',{state:'RUNNING',auditOnly:false,instanceId:'other'});
+  append('worker-observed',{state:'RUNNING',auditOnly:false},'other');
+  append('host-observed',{state:'RUNNING'});
+  const inspect=()=>store.taskTimings(actor,projectId,instanceId).get(operationId);
+  assert.equal(inspect().startMs,null);
+  assert.throws(()=>store.taskTimings(actor,'other',instanceId),e=>e.code==='FORBIDDEN');
+  const started=append('worker-observed',{state:'RUNNING',auditOnly:false});
+  assert.equal(inspect().startMs,Date.parse(started.at));
+  append('worker-observed',{state:'RUNNING',auditOnly:false});
+  const finished=append('task-reconciled',{state:'VERIFIED'});
+  assert.deepEqual(inspect(),{attemptId,route:'opencode',queuedMs:Date.parse(queue.at),
+    startMs:Date.parse(started.at),endMs:Date.parse(finished.at)});
 });
