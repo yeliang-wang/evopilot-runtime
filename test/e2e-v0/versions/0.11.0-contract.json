@@ -232,9 +232,9 @@
     "PIPE-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "5af02de040558561160b5f3ab0b33116c020b0d158336ba4d9b341ace4715650",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "38343683a7ce5540eeb3ff37f02a1e65e55988c070d663018a10124d44763f1e",
-    "test/e2e-v0/profiles/acceptance-v011.json": "50282b5f738681f742bbbc3ac3a180351105b0c787cadb8a19253aafbf76f455",
+    "governance/acceptance-v011.json": "6203f11df89fdd81231f4963b7202aa3808a7b6b15c68ac197e3b5a2727edb44",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "38ca0c704950ddb2ee48177bae3fbc5a85207fe0c405e07ff5e116fd19f930d4",
+    "test/e2e-v0/profiles/acceptance-v011.json": "eb71d21f74c8d860d44046d042430944adc640eb79adff1d3e44cc0d5bb48b73",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -288,10 +288,10 @@
     "EQ-18"
   ],
   "projectMatrix": [
-    "datarig",
-    "evopilot-runtime",
-    "evopilot-ontology",
-    "evopilot-harness"
+    "relay",
+    "parcel",
+    "catalog",
+    "rules"
   ],
   "crossProjectIsolation": true,
   "integrationPolicy": {
@@ -301,5 +301,20 @@
     "executor": "explicit-orchestration-or-codex-handoff",
     "links": "available-before-exact-after",
     "maintenance": "project-plan-and-reproducible-manifest"
+  },
+  "adapterOnlyPolicy": {
+    "origin": "runtime-generated-only",
+    "compatible": [
+      "relay",
+      "parcel"
+    ],
+    "new": [
+      "catalog",
+      "rules"
+    ],
+    "externalInputs": false,
+    "production": false,
+    "projectAcceptance": "separate-after-release",
+    "historicalReceipts": "audit-only"
   }
 }

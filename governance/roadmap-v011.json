@@ -143,10 +143,10 @@
     "EQ-18"
   ],
   "projectMatrix": [
-    "datarig",
-    "evopilot-runtime",
-    "evopilot-ontology",
-    "evopilot-harness"
+    "relay",
+    "parcel",
+    "catalog",
+    "rules"
   ],
   "matrixScope": {
     "priorTarget": "c011c686c7fabc6e69fa33649346a3671a0b3711d77ff0397dc9ff4c613581bf",
@@ -298,5 +298,59 @@
       "dashboard/src/styles.css"
     ],
     "decisionSha256": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da"
+  },
+  "adapterOnlyPolicy": {
+    "origin": "runtime-generated-only",
+    "compatible": [
+      "relay",
+      "parcel"
+    ],
+    "new": [
+      "catalog",
+      "rules"
+    ],
+    "externalInputs": false,
+    "production": false,
+    "projectAcceptance": "separate-after-release",
+    "historicalReceipts": "audit-only"
+  },
+  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c",
+  "adapterOnlyScope": {
+    "source": "1080421bb63d7f09b44bbe4552a037b69488eff6",
+    "priorTarget": "80623c9d8b87848ea471e668c3078fa87194b797108f30992965d34f5190163d",
+    "paths": [
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "governance/acceptance-v011.json",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "scripts/roadmap-v011.mjs",
+      "test/ci/roadmap-v011.test.mjs",
+      "docs/architecture/runtime-v011-project-pipeline.md",
+      "docs/zh-CN/runtime-v011-project-pipeline.md",
+      "docs/architecture/runtime-v011-host-independence.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-migration.md",
+      "docs/zh-CN/runtime-v011-migration.md",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/README.md",
+      "test/e2e-v0/versions/0.11.0-contract.json",
+      "test/e2e-v0/profiles/acceptance-v011.json",
+      "test/e2e-v0/cases/product/lifecycle-v011.json",
+      "test/e2e-v0/product_v011.py",
+      "test/test-common/e2e/runner/acceptance_v011.py",
+      "test/acceptance/v011/project-matrix.py",
+      "test/acceptance/v011/project-pipeline.py",
+      "test/ci/project-controller-v011.test.py",
+      "test/ci/project-pipeline-v011.test.py",
+      "test/ci/release-acceptance-v011.test.py",
+      "test/ci/release-sandbox-v011.test.py",
+      "tools/release/controller/v011.py",
+      "test/acceptance/v011/neutral-projects.py",
+      "test/ci/neutral-projects-v011.test.py"
+    ],
+    "reviewSha256": "361bc3ba46ab1f3c57da2ccacb7060c3c7f157548c448e456dcf6f01bd4741bd",
+    "scopeSha256": "6e1953ebaddf8b38814459c954b813428c0f123a611e2087185376bff246c078",
+    "decisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
   }
 }

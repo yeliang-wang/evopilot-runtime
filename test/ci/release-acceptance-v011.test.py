@@ -102,8 +102,14 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(len(set(status['pre'] + status['post'])), 89)
         self.assertEqual(status['deferred'], [])
         self.assertEqual(status['revision'], 'R3')
-        self.assertEqual(status['projectMatrix'], ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness'])
+        self.assertEqual(status['projectMatrix'], ['relay', 'parcel', 'catalog', 'rules'])
         self.assertIs(status['crossProjectIsolation'], True)
+        self.assertIs(status['adapterOnlyPolicy']['production'], False)
+        self.assertIs(status['adapterOnlyPolicy']['externalInputs'], False)
+        self.assertEqual(status['adapterOnlyPolicy']['projectAcceptance'], 'separate-after-release')
+        with patch.object(PRODUCT.NEUTRAL, 'PROJECTS', ('relay', 'parcel', 'catalog', 'external')):
+            with self.assertRaisesRegex(ValueError, 'External project'):
+                suite.registry()
         self.assertEqual(status['executionRoutes'], ['host-subagent', 'opencode'])
         self.assertEqual(status['requiredSubscenarios'],
                          ['HOST-08', 'HOST-03', 'ORCH-01', 'ORCH-04', 'REC-01', 'AUTH-07', 'BUD-01', 'DASH-02'])

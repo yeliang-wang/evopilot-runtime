@@ -444,7 +444,7 @@
     {
       "id": "PIPE-01",
       "phase": "pre",
-      "observe": "按项目计划验证发布闭环等价性与增量验收，逐项核对 EQ-01 至 EQ-18"
+      "observe": "仅使用 Runtime 从零生成的四个独立项目验证两种适配、并发隔离及 EQ-01 至 EQ-18，不作为真实项目接入或业务验收"
     }
   ],
   "revision": "R3",
@@ -541,10 +541,10 @@
     "EQ-18"
   ],
   "projectMatrix": [
-    "datarig",
-    "evopilot-runtime",
-    "evopilot-ontology",
-    "evopilot-harness"
+    "relay",
+    "parcel",
+    "catalog",
+    "rules"
   ],
   "crossProjectIsolation": true,
   "integrationPolicy": {
@@ -555,5 +555,21 @@
     "links": "available-before-exact-after",
     "maintenance": "project-plan-and-reproducible-manifest"
   },
-  "integrationDecisionSha256": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da"
+  "integrationDecisionSha256": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da",
+  "adapterOnlyPolicy": {
+    "origin": "runtime-generated-only",
+    "compatible": [
+      "relay",
+      "parcel"
+    ],
+    "new": [
+      "catalog",
+      "rules"
+    ],
+    "externalInputs": false,
+    "production": false,
+    "projectAcceptance": "separate-after-release",
+    "historicalReceipts": "audit-only"
+  },
+  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
 }

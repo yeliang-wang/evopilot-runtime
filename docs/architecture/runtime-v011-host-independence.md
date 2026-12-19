@@ -86,7 +86,7 @@ eight subscenarios, private R12 and post-release DEL-04 remain unchanged.
 
 The [PIPE-01 decision](runtime-v011-project-pipeline.md) supersedes the earlier
 fixed inventory count. Keep all original cases and require 18 distinct observations
-under one new pre-publication case. This change grants no execution or publication rights.
+under one new pre-publication case. The [adapter-only revision](runtime-v011-project-pipeline.md#four-project-replacement-decision) confines PIPE-01 to four Runtime-generated projects with independent local targets and journals. It preserves the public Python interface, project selection authority and host requirements. External onboarding requires separate authorization and project E2E after publication. Rollback never restores external access. This change grants no execution or publication rights.
 
 ## R3 replacement decision for executor registration and monitoring
 

@@ -47,8 +47,9 @@ revision. The previous Target binding cannot authorize the amended scope.
 
 Preserve prior records under their original inventory. The [PIPE-01 amendment](architecture/runtime-v011-project-pipeline.md)
 requires a newly bound Target, tool qualification and candidate evidence.
-Stop new work and reconcile pending operations before rollback. Historical
-records cannot satisfy the expanded inventory. No project data is migrated.
+Retain candidate `1080421` and previous records for audit only. Never re-sign, rename or rescore them. Migrate no external project data. Bind the revised Roadmap, Target, guards and acceptance contract, then pass Python sandbox self-tests and negative cases before other implementation. Pin a fresh candidate and repeat regression and acceptance using only suite-generated projects for PIPE-01. A changed tool digest requires fresh live private R12 qualification under separate authority.
+
+On rollback stop dispatch, retain original journals and requests and reconcile unknown effects without resending. Rollback restores no external access. Formal project onboarding requires separate authorization and project E2E after publication.
 
 ## R3 integration cutover and rollback
 

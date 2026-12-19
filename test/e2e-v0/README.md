@@ -5,11 +5,16 @@
 | 版本 | 登记 | 范围 |
 | --- | --- | --- |
 | 0.9.0 | [历史契约](versions/0.9.0-contract.json) | 限定 Preview 的 LP01–LP08，仅追溯，不能运行或继承通过记录 |
-| 0.10.0 | [当前契约](versions/0.10.0-contract.json) | 与[验收定义](../../governance/acceptance-v010.json)和[制品契约](../../governance/release/versions/0.10.0.json)逐项核对 |
+| 0.10.0 | [已发布契约](versions/0.10.0-contract.json) | 与[验收定义](../../governance/acceptance-v010.json)和[制品契约](../../governance/release/versions/0.10.0.json)逐项核对 |
+| 0.11.0 | [候选契约](versions/0.11.0-contract.json) | [独立验收说明](README-v011.md)规定发布前 88 项、8 个配对子场景及发布后 DEL-04。PIPE-01 仅使用 Runtime 自建的四个项目 |
 
 跨版本映射描述测试目的的沿用与变化。LP05 的限定版禁用矩阵在这里退役，其他版本的权限和安全检查仍按各自契约执行。LP04 的只读监控在 v0.10 增加事件恢复场景，不沿用旧版禁止启动实例的条件。
 
-## 执行
+## v0.11.0 适配验收
+
+用 `python3 -B tools/release/controller/index.py e2e version-status --version 0.11.0` 检查验收范围。四个项目由[生成器](../acceptance/v011/neutral-projects.py)创建，验证兼容接入、新建接入及隔离。工程自检不产生产品验收回执。真实项目的业务、环境及数据库检查留到发布后由接入项目按授权安排。
+
+## v0.10.0 执行
 
 在 Runtime 源码根目录使用 Node 24.14.0、Python 3.9+、锁定依赖与 Playwright Chromium。先运行 `npm ci --ignore-scripts`、`npm run build`。使用仓库外的绝对路径。DESIGN 指向持有两张批准原图 DASH-01-approved.png 和 DASH-02-approved.png 的目录。DIST 指向原候选或已验证下载的六份原件所在目录。完整验收还需要 darwin-arm64、PATH 上的 Codex CLI 及 gh 的 GitHub 读取能力。
 

@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '80623c9d8b87848ea471e668c3078fa87194b797108f30992965d34f5190163d';
+const pin = '85efb73c5b962f18ae9404b95fbd323ccad87419a6342d1af112f598db6fe3be';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -60,6 +60,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/ADAPTER[\W_]*ONLY/i.test(intent.normalize('NFKC')))
+    return key==='M12' && /^runtime-v0\.11\/M12: ADAPTER-ONLY \S/.test(intent) ? roadmap.adapterOnlyScope.paths : [];
   if (/INTEGRATION-AE/i.test(intent.normalize('NFKC')))
     return key==='M12' && /^runtime-v0\.11\/M12: INTEGRATION-AE /.test(intent) ? roadmap.integrationScope.paths : [];
   if (/^runtime-v0\.11\/M12: MATRIX-01 /.test(intent))
@@ -71,7 +73,21 @@ export function implementationPaths(target,roadmap,key,intent) {
 
 export function checkPipelineScope(target,roadmap,engineering,acceptance) {
   const scenarios=Array.from({length:18},(_,i)=>'EQ-'+String(i+1).padStart(2,'0'));
-  const projects=['datarig','evopilot-runtime','evopilot-ontology','evopilot-harness'];
+  const projects=['relay','parcel','catalog','rules'];
+  const replacement=roadmap.adapterOnlyScope;
+  assert.equal(replacement.priorTarget,'80623c9d8b87848ea471e668c3078fa87194b797108f30992965d34f5190163d');
+  assert.equal(replacement.scopeSha256,'6e1953ebaddf8b38814459c954b813428c0f123a611e2087185376bff246c078');
+  assert.equal(replacement.reviewSha256,'361bc3ba46ab1f3c57da2ccacb7060c3c7f157548c448e456dcf6f01bd4741bd');
+  assert.equal(replacement.decisionSha256,target.adapterOnlyDecisionDigest);
+  assert.equal(new Set(replacement.paths).size,29);
+  assert.equal(replacement.paths.length,29);
+  assert(replacement.paths.every(path=>target.governance.includes(path)||target.engineering.includes(path)));
+  for(const contract of [roadmap,engineering,acceptance]){
+    assert.equal(contract.adapterOnlyDecisionSha256,replacement.decisionSha256);
+    assert.deepEqual(contract.adapterOnlyPolicy,{origin:'runtime-generated-only',compatible:projects.slice(0,2),
+      new:projects.slice(2),externalInputs:false,production:false,projectAcceptance:'separate-after-release',
+      historicalReceipts:'audit-only'});
+  }
   for(const contract of [roadmap,engineering,acceptance])assert.deepEqual(contract.projectMatrix,projects);
   assert.equal(acceptance.crossProjectIsolation,true);
   assert.equal(engineering.matrixReviewSha256,target.matrixReviewDigest);
@@ -189,6 +205,30 @@ export function evaluateV011(root,request) {
     assert.equal(hash(readFileSync(a.versionPatchRef)),roadmap.versionScope.patchSha256);
     assert.equal(a.releaseAuthorized,false);
     assert.equal(a.extraSpendAuthorized,false);
+    const current=roadmap.adapterOnlyScope;
+    const authorization=readFileSync(a.adapterOnlyDecisionRef);
+    assert.equal(hash(authorization),current.decisionSha256);
+    const change=JSON.parse(authorization);
+    assert.equal(change.answer,'Y');
+    assert.equal(change.subject,'runtime-v0.11/M12: ADAPTER-ONLY');
+    assert.equal(change.production,false);
+    assert.equal(change.priorTarget,current.priorTarget);
+    assert.equal(a.adapterOnlyPriorTarget,current.priorTarget);
+    assert.equal(change.reviewSha256,current.reviewSha256);
+    assert.equal(hash(readFileSync(a.adapterOnlyReviewRef)),current.reviewSha256);
+    const scopeBytes=readFileSync(a.adapterOnlyScopeRef);
+    assert.equal(hash(scopeBytes),current.scopeSha256);
+    assert.equal(change.scopeSha256,current.scopeSha256);
+    const approved=JSON.parse(scopeBytes);
+    assert.equal(approved.commit,current.source);
+    assert.equal(approved.priorTarget,current.priorTarget);
+    assert.equal(approved.productChanges,false);
+    for(const record of [approved,change]){
+      assert.equal(record.releaseAuthorized,false);
+      assert.equal(record.otherRepositoryAccess,false);
+    }
+    assert.deepEqual([...Object.keys(approved.existing),...approved.new],current.paths);
+    git('merge-base','--is-ancestor',current.source,'HEAD');
     const scope=roadmap.pipelineScope;
     assert.equal(a.pipelineDecision,'Y');
     assert.equal(hash(readFileSync(a.pipelineDecisionRef)),scope.decisionSha256);
@@ -203,10 +243,10 @@ export function evaluateV011(root,request) {
     assert.equal(hash(readFileSync(a.matrixDecisionRef)),matrix.decisionSha256);
     assert.equal(hash(readFileSync(a.matrixReviewRef)),matrix.reviewSha256);
     assert.equal(hash(readFileSync(a.matrixScopeRef)),matrix.scopeSha256);
-    assert.equal(hash(readFileSync(a.matrixBaselineRef)),matrix.baselineSha256);
+    // The superseded private project baseline is never opened by this gate.
     const coverage=JSON.parse(readFileSync(a.matrixScopeRef));
     assert.deepEqual(coverage.runtime,matrix.paths);
-    assert.deepEqual(coverage.isolatedOnly,roadmap.projectMatrix);
+    assert.equal(matrix.baselineSha256,'285016c7ea876da72efabad190de3c0ac5c6ae2465090c34a896bd9f50397996');
     assert.equal(coverage.otherRepositoryWrites,false);
     const integration=roadmap.integrationScope;
     assert.equal(a.integrationPriorTarget,integration.priorTarget);
@@ -225,7 +265,7 @@ export function evaluateV011(root,request) {
     if (!coversMilestone(a.milestones,key,target.workPackets))
       return result('BLOCKED','Missing or invalid milestone grant.');
     const files=implementationPaths(target,roadmap,key,request.intent);
-    if(request.files.some(file=>!files.includes(file))) return result('BOUNDARY_CHANGE','File outside '+key);
+    if(!files.length || request.files.some(file=>!files.includes(file))) return result('BOUNDARY_CHANGE','File outside '+key);
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
 }

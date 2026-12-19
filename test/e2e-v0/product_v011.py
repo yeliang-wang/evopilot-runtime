@@ -21,16 +21,17 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION = '0.11.0'
 
 
-def _pipeline_verifier():
-    path = ROOT / 'test/acceptance/v011/project-pipeline.py'
+def _pipeline_module(name):
+    path = ROOT / 'test/acceptance/v011' / (name + '.py')
     require(path.is_file() and path.resolve() == path, 'Missing project verifier')
-    spec = importlib.util.spec_from_file_location('project_pipeline_v011', path)
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_') + '_v011', path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-PIPE = _pipeline_verifier()
+NEUTRAL = _pipeline_module('neutral-projects')
+PIPE = _pipeline_module('project-pipeline')
 
 MAX_CAPTURE = 32 * 1024 * 1024
 MAX_SCANLINES = 128 * 1024 * 1024

@@ -16,7 +16,7 @@ class ReleaseContract(unittest.TestCase):
         self.assertEqual(protocol['unknown'], 'reconcile-only')
 
     def test_pilot_matrix(self):
-        matrix = ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness']
+        matrix = ['relay', 'parcel', 'catalog', 'rules']
         for name in ('roadmap-v011', 'acceptance-v011', 'release/roadmap-v011'):
             row = json.loads((ROOT / 'governance' / (name + '.json')).read_bytes())
             self.assertEqual(row['projectMatrix'], matrix)

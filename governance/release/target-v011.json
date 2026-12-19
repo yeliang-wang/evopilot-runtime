@@ -3,12 +3,12 @@
   "id": "runtime-sandbox-RS1-v011",
   "targetVersion": "0.11.0",
   "engineeringBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "62f82c88c13bd382bcdcf9da0bbe26fb3a896dbfe694415df1f62f7f35e1e662",
+  "roadmapDigest": "92b50c12860224f83ec4f4b2abe64bd0161f55ad9d5c9e9ec1be1f389d503df0",
   "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
-  "contractDigest": "9288b6eec0f5bb293d33d0def4d1a8e08a5fde1b5c167dca9fa87c47d5ff64ef",
+  "contractDigest": "06ac3041e988a29fa7a7f87c5923725ba864ea5f77b7979167f174aee782685b",
   "sharedSourceDigest": "f86e7f13ef6dea8a1b9a531bcec38f503f3a72dfef30ae8dcd71effe54fa3095",
   "versionRegistry": {
-    "0.11.0": "ee26da8f6e0f48f4c80af049a5e5b05e11b6433388829496f16c38020b632f31"
+    "0.11.0": "19eb6beb80a35cde3331c01c87e8ed26c3ee11ac88e6b68dd615d2492cb3d038"
   },
   "workPackets": {
     "RS1": {
@@ -30,7 +30,10 @@
         "test/ci/project-pipeline-v011.test.py",
         "governance/release/project-pipeline-v1.json",
         "test/ci/project-controller-v011.test.py",
-        "test/acceptance/v011/project-matrix.py"
+        "test/acceptance/v011/project-matrix.py",
+        "test/acceptance/v011/neutral-projects.py",
+        "test/ci/neutral-projects-v011.test.py",
+        "test/e2e-v0/README.md"
       ],
       "acceptance": [
         "R01",
@@ -49,5 +52,6 @@
     }
   },
   "releaseAuthorized": false,
-  "integrationDecisionDigest": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da"
+  "integrationDecisionDigest": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da",
+  "adapterOnlyDecisionDigest": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
 }

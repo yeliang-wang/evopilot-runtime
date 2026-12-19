@@ -96,6 +96,21 @@ class VersionTest(PrivateTest):
                 with self.assertRaisesRegex(ValueError, 'R3 execution policy'):
                     current.gate(rs)
 
+    def test_generated_only_policy_is_mandatory(self):
+        self.assertIn('neutral-projects-v011', [check.id for check in current.CHECKS])
+        self.assertIn('test/acceptance/v011/neutral-projects.py', current.PACKET)
+        read = current.read
+        for key, value in [('production', True), ('externalInputs', 0),
+                           ('historicalReceipts', 'accepted'), ('new', ['parcel', 'rules'])]:
+            def changed(path):
+                data = read(path)
+                if path == current.ROOT / 'governance/roadmap-v011.json':
+                    data['adapterOnlyPolicy'][key] = value
+                return data
+            with self.subTest(key=key), patch.object(current, 'read', side_effect=changed):
+                with self.assertRaisesRegex(ValueError, 'Adapter-only qualification drift'):
+                    current.gate(rs)
+
     def test_project_receipts_are_mandatory_and_new_tools_cannot_reuse_old_checks(self):
         self.assertIn('test/acceptance/v011/project-pipeline.py', current.PACKET)
         self.assertIn('project-pipeline-v011', [c.id for c in current.CHECKS])

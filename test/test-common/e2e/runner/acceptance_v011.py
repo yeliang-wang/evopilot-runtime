@@ -67,7 +67,13 @@ def registry():
             and all(source.get('pipelineScenarios') == pipeline for source in (c, profiles, official)),
             'Require all 18 independent PIPE-01 checks')
     product.PIPE.validate_case(parent[0])
-    matrix = ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness']
+    matrix = ['relay', 'parcel', 'catalog', 'rules']
+    policy = dict(origin='runtime-generated-only', compatible=matrix[:2], new=matrix[2:],
+                  externalInputs=False, production=False, projectAcceptance='separate-after-release',
+                  historicalReceipts='audit-only')
+    require(tuple(matrix) == product.NEUTRAL.PROJECTS == product.PIPE.matrix.PROJECTS
+            and all(canonical_sha(source['adapterOnlyPolicy']) == canonical_sha(policy)
+                    for source in (official, profiles, c)), 'External project input forbidden')
     require(all(source.get('projectMatrix') == matrix and source.get('crossProjectIsolation') is True
                 for source in (official, profiles, c)), 'Project matrix drift')
     extra = catalog['subscenarios']
@@ -409,7 +415,7 @@ def cli(argv, tool_digest):
                     deferred=[], revision=contract['revision'], executionRoutes=contract['executionRoutes'],
                     requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
                     pipelineScenarios=contract['pipelineScenarios'], projectMatrix=contract['projectMatrix'],
-                    crossProjectIsolation=contract['crossProjectIsolation'],
+                    crossProjectIsolation=contract['crossProjectIsolation'], adapterOnlyPolicy=contract['adapterOnlyPolicy'],
                     releaseAuthorized=False,
                     productAcceptance='NOT_EVALUATED')
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')

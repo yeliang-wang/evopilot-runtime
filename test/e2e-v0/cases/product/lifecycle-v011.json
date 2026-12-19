@@ -2554,15 +2554,15 @@
       "phase": "pre",
       "kind": "live",
       "origin": "project-adapter",
-      "setup": "Bind the exact installed candidate controller and a project-owned adapter in isolation. Keep original records and independent external ledgers.",
+      "setup": "Generate relay, parcel, catalog and rules independently with the Runtime suite. Bind only the installed candidate controller to their local adapters and private ledgers.",
       "steps": "Compare the reference and integrated plans, execute EQ-01 through EQ-18 and replay independent observations against the frozen candidate.",
-      "expected": "按项目计划验证发布闭环等价性与增量验收，逐项核对 EQ-01 至 EQ-18",
+      "expected": "仅使用 Runtime 从零生成的四个独立项目验证两种适配、并发隔离及 EQ-01 至 EQ-18，不作为真实项目接入或业务验收",
       "evidence": [
         "native.json",
         "audit.json"
       ],
       "native": {
-        "project": "DataRig",
+        "project": "relay",
         "controller": "public-python",
         "adapter": "executable",
         "controllerEntry": ":id",
@@ -2590,15 +2590,15 @@
         {
           "id": "EQ-02",
           "name": "业务判据保持",
-          "setup": "同一项目合同的合格样本与降级失败样本",
+          "setup": "relay 自有双向路由合同、精确命中及降级样本",
           "steps": "先由项目验证器直接判定，再通过控制器执行同一验证器",
-          "expected": "两路径逐项结果一致，降级成功不能充当智能路由成功",
+          "expected": "两条路径逐项结果相同，降级投递不能充当精确路由成功",
           "evidence": "合同摘要、两路原始结果与差异报告"
         },
         {
           "id": "EQ-03",
           "name": "文档改动",
-          "setup": "仅仓库维护且未入包的 README 修订",
+          "setup": "自建仓库内未入包的 README 修改，分别带和不带可复现的派生清单",
           "steps": "项目提交仅含文档检查和仓库回读的计划，另以相同改动请求正式发版",
           "expected": "维护流程不触发产品 E2E、候选构建或数据库操作，不能冒充发版。发版遵守项目另行给出的计划",
           "evidence": "交付意图、检查记录及外部操作计数"
@@ -2606,7 +2606,7 @@
         {
           "id": "EQ-04",
           "name": "单组件变更",
-          "setup": "项目认可的单端路由补丁及隔离对照",
+          "setup": "relay 单端路由变更、另一端故障对照及项目声明的保守策略",
           "steps": "分别运行原完整参考计划和项目选测计划，另以不同项目策略提交同一变更",
           "expected": "下发作业与各自计划精确一致。有效选测减少实际作业且不漏已知故障，不能硬编码执行数量",
           "evidence": "变更与影响映射、两组计划、派发和结果"
@@ -2614,9 +2614,9 @@
         {
           "id": "EQ-05",
           "name": "公共组件变更",
-          "setup": "共享分派的一行修复和依赖缺失两个样本",
+          "setup": "两端共用的分派逻辑变更和缺失依赖图",
           "steps": "由项目计算传递影响及不确定时的处理，观察控制器调度",
-          "expected": "跨目标影响按项目规则扩大，无法确定时按声明回退或阻断。控制器不自主缩减或扩充范围",
+          "expected": "公共变更覆盖两端，缺失依赖图时阻断。控制器按项目计划执行，不能自行改变范围",
           "evidence": "依赖关系、项目决策和实际调度差异"
         },
         {
@@ -2662,7 +2662,7 @@
         {
           "id": "EQ-11",
           "name": "作业失败恢复",
-          "setup": "项目允许一次重试的镜像拉取暂态故障",
+          "setup": "本地测试目标上的可恢复作业失败，项目仅允许原作业重试一次",
           "steps": "核对原流水线和恢复选项，执行项目允许的恢复，再尝试过期或重复选择",
           "expected": "只恢复允许的原作业，不新建流水线。失效选择拒绝，首次失败保留",
           "evidence": "失败、选项摘要、授权、重试及同一流水线回读"
@@ -2709,11 +2709,11 @@
         },
         {
           "id": "EQ-17",
-          "name": "历史故障回放",
-          "setup": "已知失败样本、修复及无命中反例",
+          "name": "自建仓库故障独立回放",
+          "setup": "先在 relay 单独执行并封存真实失败及修复回执，再以独立批次回放",
           "steps": "冻结预期失败集，以同一输入对照完整及选测计划，并移除一条关键映射",
           "expected": "已知故障漏选数为零，错误零命中拒绝，真实历史与注入样本分开留证。没有历史证据不能以提交差异替代",
-          "evidence": "脱敏失败回执、真值清单、选测差异、负例结果"
+          "evidence": "两批运行身份、封存的失败与修复回执、真值清单、选测差异及注入反例"
         },
         {
           "id": "EQ-18",

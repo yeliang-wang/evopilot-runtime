@@ -267,7 +267,7 @@ Keep the original 87 cases and all eight R3 scenarios. Verify 18 separate
 project pipeline observations on the same candidate. The project selects
 work and determines business results. Runtime enforces protocol, authority,
 evidence and recovery. Missing controller or adapter evidence blocks delivery.
-Synthetic tests only qualify the verifier. DEL-04 remains the sole public check.
+Mock receipts only qualify the verifier. DEL-04 remains the sole public check.
 
 ### R3 required subscenarios
 
@@ -287,16 +287,18 @@ for reconciliation. Release qualification still requires real Desktop and model 
 | BUD-01 / BUD-02 | Shared limits hold across roles, settlement occurs once and unverifiable cost remains unknown |
 | DASH-02 / DASH-04 | Actual routes, waits, recovery and evidence are visible. Direct writes are denied |
 
-Use a dedicated test project. No production DataRig work, sibling upgrades,
+Use a dedicated test project. No external project access, sibling upgrades,
 shared personal credentials, implicit paid fallback, third execution route,
 new LLM gateway, distributed scheduling or WorkBuddy qualification.
 
 ### M12 isolated project controller
 
-Use the [four-project decision](architecture/runtime-v011-project-pipeline.md#four-project-replacement-decision) for the common Python release protocol. Require the four separate runs and cross-project isolation under PIPE-01 before publication. Keep the 88 plus one inventory. Changes to sibling repositories remain excluded.
+Use the [four-project decision](architecture/runtime-v011-project-pipeline.md#four-project-replacement-decision) for the common Python release protocol. Before publication, test adaptation only. Run the candidate with real Python processes on four projects generated from scratch by Runtime. Exercise existing sandboxes in `relay` and `parcel` and new ones in `catalog` and `rules`. Require independent runs and concurrent isolation negatives under PIPE-01. No external project inputs or historical credit. Formal onboarding requires separate project authorization and E2E after publication.
+
+Runtime still requires its own build, source CI, S3, live private R12 qualification, retrospective, independent release decision and public download verification. Project tests cannot replace these gates. This revision authorizes no additional paid work, private rehearsal or release.
 
 ### R3 integration qualification
 
-M9 and M12 retain 88 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration on hosts without Codex and phase-specific release links. Keep the original Desktop, model, four-project and private rehearsal requirements.
+M9 and M12 retain 88 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration on hosts without Codex and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
 
-M9 与 M12 保留发布前 88 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。无 Codex 环境显式登记编排执行器，分阶段核对发布链接。真实桌面、模型、四项目与私有演练要求保持不变。
+M9 与 M12 保留发布前 88 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。无 Codex 环境显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。发布前仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。正式接入须在发布后由各项目另行授权并完成自身 E2E。

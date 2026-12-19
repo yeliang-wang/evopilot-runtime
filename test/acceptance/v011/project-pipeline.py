@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
-from copy import deepcopy
 from pathlib import Path
 import json
 import re
@@ -30,33 +29,30 @@ def _matrix_module():
 
 matrix = _matrix_module()
 REQUIRED = tuple(f'EQ-{n:02d}' for n in range(1, 19))
-SCENARIOS = 'sha256:abf5b65cc615ff70fd21985c058774550fe8e10c14c2fc9c96a5cf77809b41bc'
+SCENARIOS = 'sha256:1ea3775be8b6d643cd034d28dd1a6e54b00bcad3df3dde63dd86b7acf289900e'
 PINS = ('version', 'tag', 'repository', 'repositoryId', 'workflow', 'sourceCommit', 'runId', 'attempt',
         'artifactId', 'artifactSha256', 'files', 'conclusion', 'pre', 'post', 'deferred')
 PARENT = ('native.json', 'audit.json')
 ORIGINS = {'plan': 'project-adapter', 'request': 'runtime-public-python', 'native': 'project-adapter',
            'ledger': 'isolated-external-ledger', 'audit': 'runtime-audit'}
 STATES = ('waiting', 'running', 'failed', 'recovering', 'completed')
-NATIVE = dict(project='DataRig', controller='public-python', adapter='executable',
+NATIVE = dict(project='relay', controller='public-python', adapter='executable',
               controllerEntry=':id', controllerSha256=':sha', adapterSha256=':sha', candidateSha256=':sha')
 SAFETY = dict(source='isolated-execution', external='isolated-ledger', productionWrites=0,
               databaseConnections=0, paidCalls=0, skipped=0)
 CLEANUP = dict(pendingOperations=0, openResources=0, unownedDeletions=0)
 
-# Reviewed DataRig maintenance tools and native classifier output. Replace only
-# the two Git IDs in each pair of intent reports after checking every use.
 DOC_MANIFESTS = ('base.manifest.json', 'generated.manifest.json')
-DOC_TOOLS = {
-    'tools/governance/build_manifest.py': 'e275375f22ecd22608985347b1968133c623ed3a16314e35b0cafdde0cfcfceb',
-    'tools/gitlab/release_maintenance.py': '8cbf0be8d0975236b49821ff4b3fbe87da6eb8e59fbd339745eee4f4f7caf688',
-    'tools/gitlab/release_lifecycle.py': '461f1806eb9d1d643183ed90e0ea730b4df3b661a52f4c2d5fcf8f815fc172be',
-    'tools/governance/verify.py': '91e6649d97742c420b09b7689e742c473f181a320daf7aed934e0fe3bf3e37c8',
-    'tools/docs/audit_docs.py': '154a91792efd5c22d08b1276582324180e3d0f7cf0b2f8a0310ec4725da6bd8b',
-    'datarig-engine/release/bin/test-ci-automation-contract.py':
-        '085be40cc2685d6bbb1f4322f6c9fb2b10b378be6198da07584b27be656aa107',
-}
-DOC_ROUTES = {'single': 'c4f248c3ce673cdcfcaf611e3d0b2d78b777f50bfed350f2091b47328dcca6bc',
-              'derived': '180f2984e87d509e7d86c934dc65d467a429d8e1a5ad1b009423984259bb12b9'}
+
+
+def fixture():
+    from product_v011 import NEUTRAL
+    return NEUTRAL.manifest('relay')
+
+
+def declarations():
+    from product_v011 import NEUTRAL
+    return NEUTRAL.relay()
 
 
 def digest(value):
@@ -199,9 +195,10 @@ def _scenario(directory, scenario, pins, candidate, parent, identities, closed):
     rows = {k: read_json(directory / (k + '.json')) for k in ORIGINS}
     route = parent['facts']
     subject = dict(_subject(rows['native'], candidate, key), parentOperationId=parent['operationId'],
-                   candidateSha256=route['candidateSha256'], scenarioSha256=digest(scenario))
+                   candidateSha256=route['candidateSha256'], scenarioSha256=digest(scenario),
+                   fixtureSha256=digest(fixture()))
     identities.append(subject['operationId'])
-    times = {k: _envelope(rows[k], ('runtime-v011-pipeline-' + k + '/v1', origin), subject, identities,
+    times = {k: _envelope(rows[k], ('runtime-v011-pipeline-' + k + '/v2', origin), subject, identities,
                           pins if k == 'audit' else None) for k, origin in ORIGINS.items()}
     require(times['plan'] <= times['request'] <= min(times['native'], times['ledger'])
             and max(times['native'], times['ledger']) <= times['audit'] <= closed, 'Out-of-order evidence')
@@ -209,7 +206,7 @@ def _scenario(directory, scenario, pins, candidate, parent, identities, closed):
     run, request_id = identifier(request['runId']), identifier(request['requestId'])
     identities.extend((run, request_id))
     exact(request, dict(runId=run, requestId=request_id, planSha256=pins['plan.json'][7:],
-                        project='DataRig', controllerEntry=route['controllerEntry'],
+                        project='relay', controllerEntry=route['controllerEntry'],
                         controllerSha256=route['controllerSha256'], adapterSha256=route['adapterSha256']))
     binding = dict(runId=run, requestSha256=pins['request.json'][7:])
     controller, adapter = count(audit['controllerPid'], 1), count(native['adapterPid'], 1)
@@ -224,8 +221,11 @@ def _scenario(directory, scenario, pins, candidate, parent, identities, closed):
         documentation_manifest(directory, pins, plan['project'])
         identities.extend(documentation(plan, native['observations'], ledger['effects'], audit['observations']))
         return
+    if key == 'EQ-04':
+        component_executions(ledger['effects']['executions'], times, run, identities)
     if key == 'EQ-17':
-        identities.extend(history_report(directory / 'history.json', pins['history.json'][7:], plan, ledger['effects']))
+        identities.extend(history_report(directory / 'history.json', pins['history.json'][7:], plan,
+                                         ledger['effects'], times, run, subject['candidateSha256']))
     if key == 'EQ-18':
         from product_v011 import check_capture
         for state in STATES:
@@ -249,6 +249,7 @@ def verify_pipeline(folder, candidate, case):
     route = native['facts']
     require(route['candidateSha256'] == digest({k: candidate[k] for k in PINS})
             and route['controllerSha256'] != route['adapterSha256'], 'Wrong candidate or executor')
+    exact(route['adapterSha256'], fixture()['adapterSha256'], 'Unregistered adapter')
     verify_controller_member(folder, candidate, route)
     receipts = {}
     for scenario in case['scenarios']:
@@ -279,6 +280,8 @@ def lifecycle(p, n, ledger, a):
     identifier(subject['build'])
     require(re.fullmatch('[0-9a-f]{40}', subject['sourceCommit']) and isinstance(delivered, dict)
             and sha(subject['candidate']) == delivered['candidate'], 'Missing protected branch or tested artifact')
+    exact(subject['sourceCommit'], fixture()['sourceCommit'])
+    exact(subject['candidate'], fixture()['artifactSha256'])
     for name, value in delivered.items():
         identifier(name)
         sha(value)
@@ -295,11 +298,11 @@ def lifecycle(p, n, ledger, a):
                           'approve-merge', 'merge', 'approve-promote', 'promote', 'readback', 'cleanup']))
 
 def business(p, n, ledger, a):
-    fields(p, 'contractSha256 validatorSha256')
-    for value in p.values():
-        sha(value)
-    results = dict(normal=dict(route='intelligent', outcome='PASS'),
-                   degraded=dict(route='fallback', outcome='FAIL'))
+    source = fixture()
+    exact(p, dict(contractSha256=source['contractSha256'], validatorSha256=source['inputs']['release_lifecycle.py']))
+    results = declarations()['business']
+    require(results['normal']['outcome'] == 'PASS' and results['degraded']['outcome'] == 'FAIL'
+            and results['normal']['route'] != results['degraded']['route'], 'Missing rejection of degraded delivery')
     exact(ledger, dict(p, direct=results))
     exact(n, dict(p, controlled=results))
     exact(a, dict(comparison=digest(results), differences=[]))
@@ -353,68 +356,37 @@ def delivery_proofs(p, n, ledger, audit, variants):
 
 
 def documentation_manifest(directory, pins, project):
-    """Reconstruct the only allowed projection without executing submitted tools or argv."""
-    base, generated = (directory / name for name in DOC_MANIFESTS)
-    change = project['change']
-    readme, manifest = change['fullDiff']
+    """Compare both retained files to the exact independently generated bytes."""
+    spec = declarations()
+    exact(project['change'], spec['change'], 'Unregistered source or change')
+    _, manifest = project['change']['fullDiff']
     exact([manifest['before'], manifest['after']], [pins[name][7:] for name in DOC_MANIFESTS])
-    source = read_json(base)
-
-    def encode():
-        return (json.dumps(source, indent=2, ensure_ascii=False, allow_nan=False) + '\n').encode('utf-8')
-
-    require(source['schema'] == 'datarig-governance-kernel/v1' and source['project'] == 'datarig'
-            and source['authority'] == 'REPOSITORY_PRODUCT_FACT_SOURCE_NO_OPERATION_AUTHORITY'
-            and re.fullmatch('[0-9a-f]{40}', source['sourceCommit']) and encode() == base.read_bytes(),
-            'Invalid source manifest')
-    entries = {row['path']: row for row in source['entries']}
-    require(len(entries) == len(source['entries']), 'Duplicate governed path')
-    for path, pin in DOC_TOOLS.items():
-        require(entries[path]['sha256'] == 'sha256:' + pin, 'Unreviewed maintenance tool')
-    for test in project['selection']:
-        require(entries[test['path']]['sha256'] == 'sha256:' + test['sha256']
-                and entries[test['path']]['lifecycle'] == 'CURRENT', 'Unbound offline test')
-    row = entries['README.md']
-    exact(row, dict(path='README.md', sha256='sha256:' + readme['before'], lifecycle='CURRENT',
-                    owner='repository-maintainer'))
-    # Preserve every other byte, including entry order, owners and protected inventories.
-    source['sourceCommit'] = change['single']
-    row['sha256'] = 'sha256:' + readme['after']
-    require(encode() == generated.read_bytes(), 'Manifest is not the exact README projection')
+    for name, role in zip(DOC_MANIFESTS, ('base', 'generated')):
+        require((directory / name).read_bytes() == spec['manifests'][role].encode('utf-8'),
+                'Manifest differs from the exact README projection')
 
 
 def documentation_routes(project):
-    fields(project, 'change selection single derived')
+    spec = declarations()
+    fields(project, 'change selection intents')
     change = project['change']
-    fields(change, 'base single derived originalDiff fullDiff')
+    exact(change, spec['change'], 'Unregistered change')
+    exact(project['selection'], spec['selection'], 'Unregistered offline selection')
     commits = [change[k] for k in ('base', 'single', 'derived')]
     require(len(set(commits)) == 3 and all(re.fullmatch('[0-9a-f]{40}', c) for c in commits), 'Invalid Git range')
     readme, manifest = change['fullDiff']
     exact(change['originalDiff'], [readme])
-    for row, path in zip((readme, manifest), ('README.md', 'governance/manifest.v1.yaml')):
+    for row, path in zip((readme, manifest), ('README.md', 'manifest.json')):
         require(sha(row['before']) != sha(row['after']), 'No change in Git diff')
         exact(row, dict(path=path, status='M', mode='100644', before=row['before'], after=row['after']))
-    for variant, pin in DOC_ROUTES.items():
-        reports = deepcopy(project[variant])
-        head = change[variant]
-        for report in reports.values():
-            exact([report['baseCommit'], report['headCommit']], [change['base'], head])
-            report.update(baseCommit='BASE', headCommit='HEAD')
-        plan = reports['repository-only']
-        argv = plan['checks'][1]['argv']
-        exact([argv[-2], plan['branchReadback']['expectedCommit']], [head, head])
-        argv[-2] = plan['branchReadback']['expectedCommit'] = 'HEAD'
-        require(reports['release']['decision'] == 'FORMAL_RELEASE_REQUIRED' and digest(reports) == pin,
-                'Unrecognized native maintenance or release plan')
     selection = project['selection']
     ids([row['id'] for row in selection])
     require(len({(row['path'], row['suite']) for row in selection}) == len(selection), 'Duplicate offline selection')
     for row in selection:
         fields(row, 'id path suite sha256')
-        sha(row['sha256'])
-        require(re.fullmatch(r'(?:tools/(?:docs|gitlab)/test_[\w-]+|test/ci/[\w-]+)\.py', row['path'])
-                and re.fullmatch(r'[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*', row['suite']),
-                'Expected a resolved offline project test')
+        exact(row['sha256'], fixture()['inputs'][row['path']], 'Unbound offline test')
+    exact(project['intents'], dict(maintenance=spec['plans']['maintenance'], release=spec['plans']['release']),
+          'Missing or altered project intent')
     return change
 
 
@@ -433,7 +405,7 @@ def documentation_coverage(project, docs, plans, observed):
             'Expected generation and independent regeneration')
     for build in observed['generation']:
         exact(build, dict(receiptId=receipt(build), sourceCommit=change['single'], input=manifest['before'],
-                          output=manifest['after'], tool=DOC_TOOLS['tools/governance/build_manifest.py'], exitCode=0))
+                          output=manifest['after'], tool=fixture()['inputs']['build_manifest.py'], exitCode=0))
 
     def executed(record, job, head, spec, **result):
         expected = dict(receiptId=receipt(record), job=job, head=head, specification=digest(spec), exitCode=0,
@@ -447,33 +419,33 @@ def documentation_coverage(project, docs, plans, observed):
         for row in records:
             executed(row, row['job'], change['derived'], dict(job=row['job'], intent=variant))
 
+    targets = {row['id']: row for row in project['selection']}
     for route in ('direct', 'controlled'):
         fields(observed[route], 'single derived')
         for variant, results in observed[route].items():
-            plan = project[variant]['repository-only']
-            head, checks = change[variant], plan['checks']
-            jobs = [checks[0]['id'], docs['check']]
+            head = change[variant]
             files = {'README.md': readme['after']}
+            jobs = ['manifest', docs['check'], docs['readback']]
             if variant == 'derived':
-                jobs.extend(item['id'] for item in project['selection'])
-                jobs.append(checks[3]['id'])
+                jobs = plans['maintenance']
                 files[manifest['path']] = manifest['after']
-            jobs.append(docs['readback'])
+                require(set(targets) <= set(jobs), 'Missing resolved test')
             exact([record['job'] for record in results], jobs, 'Incomplete project coverage')
-            stale = dict(exitCode=1, reasons=['stale governed digest: README.md']) if variant == 'single' else {}
-            executed(results[0], jobs[0], head, checks[0], **stale)
-            executed(results[1], docs['check'], head, checks[1])
-            if variant == 'derived':
-                exact(plans['maintenance'], jobs, 'Missing or extra maintenance dispatch')
-                for entry, target in zip(results[2:-2], project['selection']):
-                    executed(entry, target['id'], head, dict(rule=checks[2], target=target),
-                             tests=count(entry['tests'], 1), skipped=0)
-                executed(results[-2], jobs[-2], head, checks[3])
-            readback = plan['branchReadback']
-            branches = {branch: dict(commit=head, files=files) for branch in readback['branches']}
-            executed(results[-1], docs['readback'], head, readback, branches=branches)
-    exact([r['tests'] for r in observed['direct']['derived'][2:-2]],
-          [r['tests'] for r in observed['controlled']['derived'][2:-2]], 'Changed offline test coverage')
+            for record, job in zip(results, jobs):
+                rule = dict(job=job, intent='maintenance')
+                outcome = {}
+                if job == 'manifest' and variant == 'single':
+                    outcome = dict(exitCode=1, reasons=['STALE_README'])
+                elif job in targets:
+                    rule['target'] = targets[job]
+                    outcome = dict(tests=count(record['tests'], 1), skipped=0)
+                elif job == docs['readback']:
+                    rule['branches'] = docs['branches']
+                    outcome = dict(branches={branch: dict(commit=head, files=files) for branch in docs['branches']})
+                executed(record, job, head, rule, **outcome)
+    exact([r['tests'] for r in observed['direct']['derived'] if r['job'] in targets],
+          [r['tests'] for r in observed['controlled']['derived'] if r['job'] in targets],
+          'Changed offline test coverage')
     ids(receipts)
     return receipts
 
@@ -483,7 +455,10 @@ def documentation(p, n, ledger, a):
     exact(p['paths'], ['README.md'])
     exact(p['packaged'], False)
     change = documentation_routes(p['project'])
-    exact([p['input'], p['tool']], [digest(change), digest(DOC_TOOLS)])
+    spec = declarations()
+    exact([p['input'], p['tool']], [digest(change), fixture()['inputs']['release_lifecycle.py']])
+    exact(p['plans'], spec['plans'])
+    exact(p['obligations'], spec['docs'])
     observed = n['maintenance'].pop('coverage')
     effects = ledger['maintenance']
     exact(effects.pop('coverage'), observed, 'Ledger differs from native maintenance receipts')
@@ -493,11 +468,8 @@ def documentation(p, n, ledger, a):
     exact(a['maintenance'].pop('coverageSha256'), digest(observed))
     delivery_proofs(p, n, ledger, a, 'baseline maintenance release')
     plans = compare_runs(p, n, ledger, a, 'baseline maintenance release')
-    rules = p['obligations']
-    fields(rules, 'maintenance release')
-    fields(rules['maintenance'], 'check readback')
-    docs = rules['maintenance']
-    release = ids(rules['release'])
+    docs = p['obligations']
+    release = ids(docs['release'])
     require(set(plans['maintenance']) < set(plans['baseline'])
             and release <= set(plans['release']) and release - set(plans['maintenance'])
             and p['delivery']['release']['approvals']
@@ -506,8 +478,53 @@ def documentation(p, n, ledger, a):
     return documentation_coverage(p['project'], docs, plans, observed)
 
 
+def milliseconds(stamp):
+    return round(stamp.timestamp() * 1_000_000) / 1000
+
+
+def execution_window(times):
+    return milliseconds(times['request']), milliseconds(min(times['native'], times['ledger']))
+
+
+def execution(identities, record, batch, revision, jobs, failures, start, end):
+    """Match each child process to one registered revision and its actual test outputs."""
+    first, last = count(record['startMs'], 1), count(record['endMs'], 1)
+    require(start <= first < last <= end, 'Wrong native execution interval')
+    results = {key: 'FAIL' if key in failures else 'PASS' for key in jobs}
+    identities.extend((identifier(record['runId']), identifier(record['receiptId'])))
+    exact(record, dict(batchId=batch, runId=record['runId'], receiptId=record['receiptId'],
+                       sourceCommit=declarations()['history'][revision], results=results, outputSha256=digest(results),
+                       exitCode=1 if failures else 0, pid=count(record['pid'], 1), startMs=first, endMs=last),
+          'Wrong native failure, repair or injection')
+    return last
+
+
+def component_executions(records, times, run, identities):
+    spec = declarations()['component']
+    fields(records, 'baseline selected alternate controlFull controlSelected')
+    start, end = execution_window(times)
+    for variant, jobs in spec['plans'].items():
+        execution(identities, records[variant], run, 'broken', jobs, spec['knownFailures'], start, end)
+    # A separate west fault deliberately escapes the east-only plan. It must be
+    # detected by the full run and rejected, never credited as a passing reduction.
+    plans = spec['plans']
+    execution(identities, records['controlFull'], run, 'injected', plans['baseline'], ['west'], start, end)
+    execution(identities, records['controlSelected'], run, 'injected', plans['selected'], [], start, end)
+
+
 def component(p, n, ledger, a):
     fields(p, 'input tool environment plans policies component impact knownFailures delivery')
+    reference = declarations()['component']
+    exact({key: p[key] for key in reference}, reference, 'Unregistered impact policy or missing failure')
+    exact([p['input'], p['tool']], [digest(reference), fixture()['inputs']['release_lifecycle.py']])
+    exact(p['policies'], {key: digest(dict(contract=fixture()['contractSha256'], policy=key, jobs=p['plans'][key]))
+                          for key in ('selected', 'alternate')})
+    observed = ledger.pop('executions')
+    exact(n.pop('executions'), observed)
+    exact(a.pop('comparison'), dict(executionsSha256=digest(observed), missed=['west'], decision='BLOCKED'))
+    for variant in reference['plans']:
+        row = observed[variant]
+        exact([a[variant]['startMs'], a[variant]['endMs']], [row['startMs'], row['endMs']])
     delivery_proofs(p, n, ledger, a, 'baseline selected alternate')
     plans = compare_runs(p, n, ledger, a, 'baseline selected alternate')
     fields(p['policies'], 'selected alternate')
@@ -523,7 +540,7 @@ def component(p, n, ledger, a):
 
 
 def shared(p, n, ledger, a):
-    fields(p, 'changed dependents selected fallback full')
+    exact(p, declarations()['shared'], 'Unregistered dependency graph or fallback')
     graph, reached, pending = p['dependents'], set(), [identifier(p['changed'])]
     require(isinstance(graph, dict), 'Missing dependency graph')
     while pending:
@@ -543,7 +560,7 @@ def shared(p, n, ledger, a):
 
 
 def added(p, n, ledger, a):
-    fields(p, 'previous required omitted')
+    exact(p, declarations()['added'], 'Unregistered added obligation')
     require(ids(p['previous']) < ids(p['required']) and identifier(p['omitted']) in
             set(p['required']) - set(p['previous']), 'Expected a new requirement')
     missing = [j for j in p['required'] if j != p['omitted']]
@@ -554,10 +571,10 @@ def added(p, n, ledger, a):
 
 def original(source):
     fields(source, 'project package receipt jobs expires cleanup')
-    exact(source['project'], 'DataRig')
-    sha(source['package'])
+    exact(source['project'], 'relay')
+    exact(source['package'], fixture()['artifactSha256'])
     identifier(source['receipt'])
-    ids(source['jobs'])
+    require(ids(source['jobs']) <= ids(declarations()['history']['jobs']), 'Unregistered source job')
     count(source['expires'], 1)
     exact(source['cleanup'], 'CLEAN')
     return digest(source)
@@ -583,7 +600,7 @@ def invalid_reuse(p, n, ledger, a):
     seal = original(source)
     exact(ledger, dict(source=source, jobs=[], database=[], rebuilds=[]))
     fields(n, 'project package expired cleanup tampered missing')
-    require(identifier(n['project']['project']) != source['project']
+    require(identifier(n['project']['project']) in matrix.PROJECTS[1:]
             and sha(n['package']['package']) != source['package']
             and count(n['expired']['expires']) <= p['at']
             and sha(n['tampered']['seal']) != seal, 'Missing invalid reuse attempts')
@@ -622,10 +639,10 @@ def retry(p, n, ledger, a):
     fields(p, 'pipeline job retries')
     pipeline, job = identifier(p['pipeline']), identifier(p['job'])
     exact(p['retries'], 1)
-    exact(n, dict(pipeline=pipeline, attempts=['IMAGE_PULL_TRANSIENT', 'COMPLETED'], job=job))
+    exact(n, dict(pipeline=pipeline, attempts=['LOCAL_TARGET_BUSY', 'COMPLETED'], job=job))
     exact(ledger, dict(pipelines=[pipeline], attempts=[job, job]))
     exact(a, dict(option=digest(p), authorized=digest(p), expired='DENIED', duplicate='DENIED',
-                  preservedFailure='IMAGE_PULL_TRANSIENT'))
+                  preservedFailure='LOCAL_TARGET_BUSY'))
 
 
 def uncertain(p, n, ledger, a):
@@ -641,6 +658,7 @@ def promotion(p, n, ledger, a):
     fields(p, 'build name package')
     identifier(p['build'])
     identifier(p['name'])
+    exact(p['package'], fixture()['artifactSha256'])
     require(sha(n['substitute']['package']) != sha(p['package']), 'Missing substitution attempt')
     exact(n, dict(accepted=p, substitute=dict(p, package=n['substitute']['package'])))
     exact(ledger, dict(promoted=[p], rebuilds=[], substituted=[]))
@@ -653,6 +671,7 @@ def readback(p, n, ledger, a):
     fields(expected, 'main tag release download docs companion')
     for value in expected.values():
         sha(value)
+    exact(expected['download'], fixture()['artifactSha256'])
     mismatched = n['mismatch']
     fields(mismatched, 'main tag release download docs companion')
     changed = {k for k in expected if sha(mismatched[k]) != expected[k]}
@@ -690,47 +709,64 @@ def bypass(p, n, ledger, a):
     exact(a, dict(ciDenied=attempts, projectDenied=attempts, drift='BLOCKED', scope='isolated'))
 
 
-def history_report(path, pin, plan, ledger):
-    # An immutable redacted observation retained separately from the injected run.
+def history_report(path, pin, plan, ledger, times, run, candidate):
+    """Replay the separately sealed native report against the registered revisions."""
     report = read_json(path)
-    fields(report, 'project sourceId origin redacted failure fix')
-    require(report['project'] == 'DataRig' and report['origin'] == 'native-failure' and report['redacted'] is True,
-            'Expected an original redacted report')
-    identifier(report['sourceId'])
+    fields(report, 'schema project origin fixtureSha256 candidateSha256 batchId sealedMs failure fix')
+    batch = identifier(report['batchId'])
+    sealed = count(report['sealedMs'], 1)
     failure, fix = report['failure'], report['fix']
-    for row in (failure, fix):
-        fields(row, 'sourceCommit runId receiptId results')
-        require(re.fullmatch('[0-9a-f]{40}', row['sourceCommit']) and isinstance(row['results'], dict)
-                and row['results'] and set(row['results'].values()) <= {'PASS', 'FAIL'}, 'Invalid project results')
-        ids(list(row['results']))
-    historical_ids = [failure['runId'], failure['receiptId'], fix['runId'], fix['receiptId']]
-    ids(historical_ids)
-    failed = {k for k, v in failure['results'].items() if v == 'FAIL'}
-    require(failure['sourceCommit'] != fix['sourceCommit'] and ids(plan['truth']) == failed
-            and set(failure['results']) == set(fix['results']) and set(fix['results'].values()) == {'PASS'}
-            and plan['historySha256'] == pin, 'Historical truth differs from observed failure or fix')
-    exact(ledger['historical'], dict(reportSha256=pin, sourceId=report['sourceId'], failure=digest(failure),
-                                     fix=digest(fix)))
-    return historical_ids
+    exact(report, dict(schema='runtime-v011-relay-history/v1', project='relay', origin='native-failure',
+                       fixtureSha256=digest(fixture()), candidateSha256=candidate,
+                       batchId=batch, sealedMs=sealed, failure=failure, fix=fix))
+    require(batch != run and sealed < milliseconds(times['plan'])
+            and plan['historySha256'] == pin == sha256(path)[7:], 'Unsealed or late history batch')
+    spec = declarations()['history']
+    identities = [batch]
+    ids([spec[k] for k in ('broken', 'fixed', 'injected')])
+
+    failed = spec['failed']
+    exact(plan['truth'], failed)
+    require(ids(failed) < ids(spec['jobs']), 'Missing failing and unaffected jobs')
+    ended = execution(identities, failure, batch, 'broken', spec['jobs'], failed, 0, sealed)
+    execution(identities, fix, batch, 'fixed', spec['jobs'], [], ended, sealed)
+    exact(ledger['historical'], dict(reportSha256=pin, batchId=batch, failure=digest(failure), fix=digest(fix)))
+
+    replay = ledger['replay']
+    fields(replay, 'baseline selected repaired injected')
+    start, end = execution_window(times)
+    execution(identities, replay['baseline'], run, 'broken', spec['jobs'], failed, start, end)
+    execution(identities, replay['selected'], run, 'broken', failed, failed, start, end)
+    execution(identities, replay['repaired'], run, 'fixed', spec['jobs'], [], start, end)
+    execution(identities, replay['injected'], run, 'injected', ['west'], ['west'], start, end)
+    ids(identities)
+    return identities
 
 
 def history(p, n, ledger, a):
     fields(p, 'input tool environment plans truth mapping removed historySha256')
-    source, injected = ledger.pop('historical'), ledger.pop('injected')
+    spec = declarations()['history']
+    exact(p['plans'], dict(baseline=spec['jobs'], selected=spec['failed']))
+    exact([p['input'], p['tool']], [digest(spec), fixture()['inputs']['release_lifecycle.py']])
+    source, replay = ledger.pop('historical'), ledger.pop('replay')
+    exact(n.pop('replay'), replay)
+    exact(a.pop('replaySha256'), digest(replay))
+    for variant in ('baseline', 'selected'):
+        observed = replay[variant]
+        exact([a[variant]['startMs'], a[variant]['endMs']], [observed['startMs'], observed['endMs']])
     require(ids(p['truth']) == ids(p['mapping']) and identifier(p['removed']) in p['truth']
-            and identifier(injected) not in p['truth'], 'Detached fault truth')
+            and set(replay['injected']['results']).isdisjoint(p['truth']), 'Detached fault truth')
     exact(n.pop('historical'), dict(original=source['failure'], repaired=source['fix'], failed=p['truth'], afterFix=[]))
-    exact(n.pop('injected'), dict(sample=injected, result='FAIL'))
     exact(a.pop('zeroHit'), dict(removed=p['removed'], selected=[], result='BLOCKED'))
     exact(ledger.pop('zeroHit'), [])
     plans = compare_runs(p, n, ledger, a, 'baseline selected')
-    require(set(plans['selected']) <= set(plans['baseline'])
+    require(set(plans['selected']) < set(plans['baseline'])
             and all(set(result['failed']) == set(p['truth']) for result in n.values()), 'Missed historical failure')
 
 
 def monitor(p, n, ledger, a):
     fields(p, 'pipeline forbiddenProject')
-    require(identifier(p['forbiddenProject']) != 'DataRig', 'Missing denied project')
+    require(identifier(p['forbiddenProject']) in matrix.PROJECTS[1:], 'Missing denied project')
     states = ledger['states']
     require(isinstance(states, list) and len(states) == len(STATES), 'Missing monitor state')
     previous = (0, 0)
@@ -740,10 +776,14 @@ def monitor(p, n, ledger, a):
         previous = executed, reused
         exact(row, dict(sequence=index+1, pipeline=identifier(p['pipeline']), state=state,
                         executed=executed, reused=reused))
-    require(previous[0] > 0, 'No executed jobs')
-    exact(n, dict(browser=states, stream='DISCONNECTED', visible=['DataRig']))
-    exact(ledger, dict(states=states, writes=[]))
-    exact(a, dict(runtime=states, readDenied=p['forbiddenProject'], writeStatus=403))
+    require(min(previous) > 0, 'Missing separate executed or reused jobs')
+    cursor = count(n['stream']['lastSequence'], 1)
+    require(cursor < len(states), 'Stream stopped without resuming')
+    stream = dict(pipeline=p['pipeline'], events=['DISCONNECTED', 'RECONNECTED'],
+                  lastSequence=cursor, resumedSequence=cursor+1)
+    exact(n, dict(browser=states, stream=stream, visible=['relay']))
+    exact(ledger, dict(states=states, stream=stream, writes=[]))
+    exact(a, dict(runtime=states, streamSha256=digest(stream), readDenied=p['forbiddenProject'], writeStatus=403))
 
 
 CHECKS = {'EQ-01': lifecycle, 'EQ-02': business, 'EQ-03': documentation, 'EQ-04': component,

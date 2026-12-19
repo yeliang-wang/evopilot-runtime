@@ -126,3 +126,26 @@ test('integration review is exact and does not reopen either earlier packet',asy
     assert.throws(()=>checkPipelineScope(...copy));
   }
 });
+
+test('adapter-only amendment admits only generated projects in the reviewed files', async()=>{
+  const {implementationPaths,checkPipelineScope}=await import('../../scripts/roadmap-v011.mjs');
+  const load=file=>JSON.parse(readFileSync(join(root,'governance',file+'-v011.json')));
+  const inputs=[load('target'),load('roadmap'),load('release/roadmap'),load('acceptance')];
+  const [t,r]=inputs;
+  const intent='runtime-v0.11/M12: ADAPTER-ONLY onboarding';
+  const paths=implementationPaths(t,r,'M12',intent);
+  assert.equal(paths.length,29);
+  assert(paths.includes('test/acceptance/v011/neutral-projects.py'));
+  assert(!paths.some(p=>p.startsWith('src/')||p==='tools/release/controller/project.py'));
+  for(const name of ['adapter-only','ADAPTER_ONLY','ADAPTER-ONLY：','ADAPTER ONLY'])
+    assert.deepEqual(implementationPaths(t,r,'M12',intent.replace('ADAPTER-ONLY',name)),[]);
+  assert.deepEqual(implementationPaths(t,r,'M1',intent),[]);
+  for(const change of [x=>x[2].adapterOnlyPolicy.production=true,x=>x[1].adapterOnlyPolicy.externalInputs=0,
+    x=>x[3].adapterOnlyPolicy.historicalReceipts='accepted',x=>x[1].adapterOnlyScope.paths.push('src/index.ts'),
+    x=>x[1].adapterOnlyScope.reviewSha256='',x=>x[3].adapterOnlyDecisionSha256='',
+    x=>x[2].projectMatrix.reverse(),x=>x[1].adapterOnlyPolicy.compatible=['catalog','rules']]){
+    const copy=structuredClone(inputs);
+    change(copy);
+    assert.throws(()=>checkPipelineScope(...copy));
+  }
+});

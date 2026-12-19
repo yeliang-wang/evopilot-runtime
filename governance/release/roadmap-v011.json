@@ -108,10 +108,10 @@
   ],
   "pipelineReviewSha256": "b7bc092e56d7144daf8632940ca08b6e1eaf1713046a01c554b2cec084eb26e2",
   "projectMatrix": [
-    "datarig",
-    "evopilot-runtime",
-    "evopilot-ontology",
-    "evopilot-harness"
+    "relay",
+    "parcel",
+    "catalog",
+    "rules"
   ],
   "matrixReviewSha256": "2f7311b988d1f270cd4d49343ca8b32dc4948222367630302a92f91e16765e70",
   "integrationPolicy": {
@@ -122,5 +122,21 @@
     "links": "available-before-exact-after",
     "maintenance": "project-plan-and-reproducible-manifest"
   },
-  "integrationDecisionSha256": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da"
+  "integrationDecisionSha256": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da",
+  "adapterOnlyPolicy": {
+    "origin": "runtime-generated-only",
+    "compatible": [
+      "relay",
+      "parcel"
+    ],
+    "new": [
+      "catalog",
+      "rules"
+    ],
+    "externalInputs": false,
+    "production": false,
+    "projectAcceptance": "separate-after-release",
+    "historicalReceipts": "audit-only"
+  },
+  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
 }

@@ -49,11 +49,14 @@ PACKET = {
     'test/ci/release-sandbox-v011.test.py', 'test/ci/release-acceptance-v011.test.py',
     'test/ci/project-pipeline-v011.test.py', 'test/acceptance/v011/project-pipeline.py',
     'test/ci/project-controller-v011.test.py', 'test/acceptance/v011/project-matrix.py',
-    'governance/release/project-pipeline-v1.json',
+    'governance/release/project-pipeline-v1.json', 'test/e2e-v0/README.md',
+    'test/acceptance/v011/neutral-projects.py', 'test/ci/neutral-projects-v011.test.py',
 }
 CHECKS = tuple(ci.Check(name, 'test/ci/release-' + name + '.test.py',
                         r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z')
                for name in ('sandbox-v011', 'acceptance-v011')) + (
+    ci.Check('neutral-projects-v011', 'test/ci/neutral-projects-v011.test.py',
+             r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z'),
     ci.Check('project-controller-v011', 'test/ci/project-controller-v011.test.py',
              r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z'),
     ci.Check('project-pipeline-v011', 'test/ci/project-pipeline-v011.test.py',
@@ -84,8 +87,12 @@ def _scope(paths):
     # Include every shared and historical engineering dependency in the current
     # digest. A new tool cannot inherit the rehearsal or readiness of a prior one.
     original = _git(ROOT, 'ls-tree', '-rz', '--name-only', BASELINE, '--', *ROOTS)
+    # README moved into the approved packet. Still validate its original
+    # baseline bytes in the historical inventory, and hash current bytes below.
     inventory = set(filter(None, original.decode().split('\0'))) - PACKET
     frozen = {name: _pin(ROOT / name) for name in inventory}
+    guide = 'test/e2e-v0/README.md'
+    frozen[guide] = sha256(_git(ROOT, 'show', BASELINE + ':' + guide)).hexdigest()
     require(canonical_sha(frozen) == HISTORICAL_INPUTS, 'Historical RS1 input drift')
     return canonical_sha({**frozen, **{name: _pin(ROOT / name) for name in PACKET}})
 
@@ -146,7 +153,15 @@ def gate(rs):
             and protocol['clientRequest']['unknown'] == 'reconcile-only'
             and protocol['monitor']['readOnly'] is True and protocol['monitor']['requiresExpiry'] is True,
             'Integration policy or decision drift')
-    matrix = ['datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness']
+    matrix = ['relay', 'parcel', 'catalog', 'rules']
+    adapter_policy = dict(origin='runtime-generated-only', compatible=matrix[:2], new=matrix[2:],
+                          externalInputs=False, production=False, projectAcceptance='separate-after-release',
+                          historicalReceipts='audit-only')
+    require(canonical_sha(policy.get('adapterOnlyPolicy')) == canonical_sha(adapter_policy)
+            == canonical_sha(roadmap.get('adapterOnlyPolicy'))
+            and policy['adapterOnlyScope']['decisionSha256'] == policy['adapterOnlyDecisionSha256']
+            == roadmap['adapterOnlyDecisionSha256'] == target['adapterOnlyDecisionDigest'],
+            'Adapter-only qualification drift')
     require(roadmap.get('projectMatrix') == policy.get('projectMatrix') == matrix
             and policy['matrixScope']['reviewSha256'] == roadmap['matrixReviewSha256'],
             'Project matrix mismatch')
@@ -164,6 +179,7 @@ def gate(rs):
     import acceptance_v011
     c = acceptance_v011.registry()
     require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 88
+            and canonical_sha(c['adapterOnlyPolicy']) == canonical_sha(adapter_policy)
             and c.get('projectMatrix') == matrix and c.get('crossProjectIsolation') is True
             and 'PIPE-01' in c['pre'] and c.get('pipelineScenarios') == pipeline
             and 'DEL-04' not in c['pre'] and c['post'] == ['DEL-04'] and c['deferred'] == [],

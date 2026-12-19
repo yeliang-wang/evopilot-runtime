@@ -21,11 +21,17 @@ LLM-01、LLM-03 和 LLM-07 分别核对真实连接、同一实例中的研发�
 
 全版本共 89 个主项。按[替代 ADR 与逐项判据](../../docs/zh-CN/runtime-v011-project-pipeline.md)在隔离环境核验 EQ-01 至 EQ-18，18 项全过才计一个发布前主项。下表所列 R3 子场景继续独立核验。旧版 87 项发布前记录保留原身份，不能转记新清单。项目内的发布回读与 Runtime 的 DEL-04 分开验收。
 
-首个样例 DataRig 需要真实候选、公共 Python 控制接口、可运行的项目适配器、受控仓库和带独立账本的隔离替身。每项分别核对候选摘要、计划、执行身份、请求、原生回执、独立审计和清理。记录同等条件下完整与增量作业数、耗时及单位、外部调用和人工介入。核验历史故障须有可追溯的脱敏失败回执。原型、自检、提交差异及模拟结果不能代替实测。缺项、重复、跳过、错配、越权、篡改、未核实或清理残留均阻断。此项不授权修改项目、连接真实数据库、付费调用或生产操作。
+发布前只验适配。用[生成器](../acceptance/v011/neutral-projects.py)从零生成四个独立测试仓库。已有沙箱的 `relay` 和 `parcel` 验证兼容接入与回退，`catalog` 与 `rules` 验证无沙箱时创建、缺合同拒绝和补齐后运行。每个项目自行声明计划和判据。不得读取或复制真实接入项目，即使只做离线验证。真实接入及项目自己的业务或生产验收要等 Runtime 发布后，由项目另行准备环境、确定范围并授权。发布不自动触发接入。
+
+用候选原包的公共 Python 接口在本地隔离环境运行项目适配器。每项分别核对候选摘要、计划、执行身份、请求、原生回执、独立审计和清理。记录同等条件下完整与增量作业数、耗时及单位、外部调用和人工介入。故障回放必须能追溯到本套件先前独立运行的失败与修复。原型、自检、提交差异及模拟结果不能代替实测。缺项、重复、跳过、错配、越权、篡改、未核实或清理残留均阻断。此项不授权修改项目、连接真实数据库、付费调用或生产操作。
 
 ### 证据布局与回放
 
-在本轮私有证据目录的 `acceptance-v011/pre/PIPE-01/` 中保存主项的 `native.json` 和 `audit.json`。每个 `EQ-01` 至 `EQ-18` 目录必须各有 `plan.json`、`request.json`、`native.json`、`ledger.json` 及 `audit.json`。EQ-17 另存经脱敏的原生历史失败与修复回执 `history.json`，与注入故障分开验证。EQ-18 另存五个状态的真实截图，文件名为 `waiting.png`、`running.png`、`failed.png`、`recovering.png` 和 `completed.png`。所有目录权限为 0700，文件为 0600。禁止明文密钥、链接、重复回执或无关文件。
+`matrix/` 必须恰好包含四个按项目标识命名的 JSON 文件及 `isolation.json`。核对生成清单、提交、输入树、合同、适配器、制品及计划，逐一确认采集来源。旧格式回执仅保留作审计，不得改名、补签或重复计分。四项目并发和隔离须独立通过。真实业务结果不计入本项。
+
+每份 `runtime-v011-matrix/v2` 项目回执的 `registration.fixture` 必须与生成器的 `manifest(project_id)` 一致。`registration.onboarding` 按顺序记录每一步的 `action` 和原始 `response`。兼容项目执行 `scan → migrate → rollback → migrate → register`，新项目执行 `scan → init → register（拒绝）→ bind → register`。读取与写入相邻项目的拒绝必须与同一轮作业、独立账本及审计记录对应。每个 EQ 的五类 v2 回执须携带 `relay` 生成清单的 `fixtureSha256`。验收器只核对已采集材料，不将提交的路径或脚本用于执行。
+
+在本轮私有证据目录的 `acceptance-v011/pre/PIPE-01/` 中保存主项的 `native.json` 和 `audit.json`。每个 `EQ-01` 至 `EQ-18` 目录必须各有 `plan.json`、`request.json`、`native.json`、`ledger.json` 及 `audit.json`。EQ-17 另存自建仓库单独封存的失败与修复回执 `history.json`，与注入故障分开验证。EQ-18 另存五个状态的真实截图，文件名为 `waiting.png`、`running.png`、`failed.png`、`recovering.png` 和 `completed.png`。所有目录权限为 0700，文件为 0600。禁止明文密钥、链接、重复回执或无关文件。
 
 [验证器](../acceptance/v011/project-pipeline.py)核对原始候选包中的控制器入口和摘要、适配器标识、逐项计划及原生记录、隔离账本、独立审计和清理。计划冻结时绑定全部文件。恢复、报告和发布前复查时重读。报告中的 `pipelineScenarios` 列出要求，`pipelineReceipts` 保存逐项证据摘要。缺少真实接口或适配器时保持未通过。自检夹具不属于交付证据。
 

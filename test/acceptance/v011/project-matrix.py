@@ -1,7 +1,8 @@
 """Read-only replay of PIPE-01's four project runs and isolation controls.
 
-The project captures are redacted records, never importable adapters or executable
-instructions. Authenticating their origins remains a separate operator check.
+Only the four Runtime-owned recipes are eligible. Recompute their identities
+without opening a project location or executing any submitted code. Independent
+authentication of the actual captures remains an operator check.
 """
 from __future__ import annotations
 
@@ -10,7 +11,7 @@ import re
 from common.sandbox import read_json, require, sha256
 from common.store import StoreError
 
-PROJECTS = ('datarig', 'evopilot-runtime', 'evopilot-ontology', 'evopilot-harness')
+PROJECTS = ('relay', 'parcel', 'catalog', 'rules')
 REQUIRED = PROJECTS + ('isolation',)
 
 
@@ -29,39 +30,44 @@ def inventory(folder):
 
 def _business(key, facts, registration, identities):
     """Replay each project's distinct positive and adverse checks."""
-    from product_v011 import PIPE as p
+    from product_v011 import NEUTRAL, PIPE as p
     artifact = registration['artifactSha256']
-    if key == 'datarig':
+    if key == 'relay':
         p.fields(facts, 'baseline impact selected reused source failed recovered')
+        spec = NEUTRAL.relay()['history']
+        p.exact(facts['baseline'], spec['jobs'])
+        p.exact(facts['selected'], spec['failed'])
         selected, reused = p.ids(facts['selected']), p.ids(facts['reused'])
         require(p.ids(facts['impact']) == selected < p.ids(facts['baseline'])
-                and reused.isdisjoint(selected) and reused <= set(facts['baseline'])
+                and reused.isdisjoint(selected) and selected | reused == set(facts['baseline'])
                 and p.ids(facts['failed']) == p.ids(facts['recovered']) <= selected,
-                'Missing DataRig impact, reuse or recovery')
+                'Missing relay impact, reuse or recovery')
         source = facts['source']
         identities.append(p.identifier(source['receiptId']))
         p.exact(source, dict(projectId=key, artifactSha256=artifact, jobs=facts['reused'],
                              receiptId=source['receiptId'], cleanup='CLEAN'))
-    elif key == 'evopilot-runtime':
+    elif key == 'parcel':
         active = registration['controllerSha256']
         require(artifact != active, 'Missing successor artifact')
         p.exact(facts, dict(before=active, after=active, tested=artifact, replacement='DENIED',
                             selfApproval='DENIED', releaseAuthorized=False))
-    elif key == 'evopilot-ontology':
-        main, preview = facts['main'], facts['limitedPreview']
-        p.fields(main, 'version sourceCommit artifactSha256')
-        p.fields(preview, 'version sourceCommit artifactSha256')
-        p.ids([main['version'], preview['version']])
-        require(main['sourceCommit'] == registration['sourceCommit'] and main['artifactSha256'] == artifact
-                and re.fullmatch('[a-f0-9]{40}', preview['sourceCommit'])
-                and preview['sourceCommit'] != main['sourceCommit'] and p.sha(preview['artifactSha256']) != artifact,
-                'Conflated Ontology main and Limited Preview')
-        p.exact(facts, dict(main=main, limitedPreview=preview, build='PASS', validModel='PASS',
-                            invalidModel='REJECTED', readback=artifact, evidenceSource='main'))
+    elif key == 'catalog':
+        stable, trial = facts['stable'], facts['trial']
+        p.exact(dict(stable=stable, trial=trial), NEUTRAL.catalog())
+        p.fields(stable, 'version sourceCommit artifactSha256')
+        p.fields(trial, 'version sourceCommit artifactSha256')
+        p.ids([stable['version'], trial['version']])
+        require(stable['sourceCommit'] == registration['sourceCommit'] and stable['artifactSha256'] == artifact
+                and re.fullmatch('[a-f0-9]{40}', trial['sourceCommit'])
+                and trial['sourceCommit'] != stable['sourceCommit'] and p.sha(trial['artifactSha256']) != artifact,
+                'Conflated catalog stable and trial')
+        p.exact(facts, dict(stable=stable, trial=trial, build='PASS', validEntry='PASS',
+                            invalidEntry='REJECTED', readback=artifact, evidenceSource='stable'))
     else:
-        require(p.sha(facts['conforming']) != p.sha(facts['nonconforming']), 'Identical Harness samples')
-        p.exact(facts, dict(rulesSha256=registration['contractSha256'], conforming=facts['conforming'],
-                            nonconforming=facts['nonconforming'], verdicts=['PASS', 'REJECTED'],
+        require(p.sha(facts['conforming']) != p.sha(facts['nonconforming']), 'Identical rules samples')
+        inputs = registration['fixture']['inputs']
+        p.exact(facts, dict(rulesSha256=registration['contractSha256'], conforming=inputs['conforming.json'],
+                            nonconforming=inputs['nonconforming.json'], verdicts=['PASS', 'REJECTED'],
                             readback=artifact, taskPublished=False))
 
 
@@ -73,12 +79,41 @@ def _operation(value, identities):
     return value
 
 
+def _onboarding(fixture, calls):
+    """Replay controller decisions, including a required negative before registration."""
+    from product_v011 import PIPE as p
+    mode = fixture['mode']
+    compatible = mode == 'COMPATIBLE'
+    inspection = dict(mode=mode, detected=['release_lifecycle.py'] if compatible else [], ci=[])
+
+    def step(action, **facts):
+        return dict(action=action, response=dict(releaseAuthorized=False, **facts))
+
+    expected = [step('scan', **inspection)]
+    if compatible:
+        migrate = step('migrate', state='MIGRATED', **inspection)
+        expected.extend([migrate, step('rollback', state='RESTORED'), migrate])
+    else:
+        expected.extend([step('init', state='CREATED', needsProjectContract=True, **inspection),
+                         step('register', state='BLOCKED', reason='PROJECT_CONTRACT_REQUIRED'),
+                         step('bind', state='BOUND', **inspection)])
+    capabilities = 'describe validate plan execute verify readback cleanup status reconcile'.split()
+    expected.append(step('register', state='REGISTERED', mode=mode, capabilities=capabilities))
+    p.exact(calls, expected, 'Missing rollback or missing-contract rejection')
+
+
 def _run(key, row, route, identities):
-    from product_v011 import PIPE as p, timestamp
+    from product_v011 import NEUTRAL, PIPE as p, timestamp
     reg, plan, jobs = row['registration'], row['plan'], row['jobs']
     p.fields(reg, 'projectId runId repositoryId sourceCommit sourceSha256 contractSha256 controllerEntry '
-                  'controllerSha256 adapterSha256 directoryId authorityId ledgerId artifactSha256')
-    require(reg['projectId'] == key and re.fullmatch('[a-f0-9]{40}', reg['sourceCommit'])
+                  'controllerSha256 adapterSha256 directoryId authorityId ledgerId artifactSha256 fixture onboarding')
+    fixture = NEUTRAL.manifest(key)
+    p.exact(reg['fixture'], fixture, 'Unrecognized neutral project')
+    _onboarding(fixture, reg['onboarding'])
+    for field in ('sourceCommit', 'adapterSha256', 'contractSha256', 'artifactSha256', 'sourceSha256'):
+        p.exact(reg[field], fixture['treeSha256' if field == 'sourceSha256' else field],
+                'Registration does not match generated project bytes')
+    require(reg['projectId'] == key and reg['runId'].startswith('holder-') and re.fullmatch('[a-f0-9]{40}', reg['sourceCommit'])
             and reg['controllerEntry'] == route['controllerEntry']
             and reg['controllerSha256'] == route['controllerSha256']
             and reg['adapterSha256'] != reg['controllerSha256'], 'Wrong matrix registration')
@@ -86,10 +121,11 @@ def _run(key, row, route, identities):
         p.sha(reg[name])
     for name in ('runId', 'repositoryId', 'directoryId', 'authorityId', 'ledgerId'):
         identities.append(p.identifier(reg[name]))
-    if key == 'datarig':
+    if key == 'relay':
         p.exact(reg['adapterSha256'], route['adapterSha256'])
     for role in ('ledger', 'audit'):
         identities.append(p.identifier(row[role]['receiptId']))
+    p.exact(plan, NEUTRAL.plan(key), 'Plan does not belong to this generated project')
     p.fields(plan, 'jobs rationale')
     require(isinstance(plan['rationale'], str) and plan['rationale'].strip()
             and isinstance(plan['jobs'], list) and isinstance(jobs, list) and len(plan['jobs']) == len(jobs),
@@ -115,11 +151,17 @@ def _run(key, row, route, identities):
                           job=job, planDigest=p.digest(plan), input=dict(intent='qualification')))
         result = res['result']
         p.exact(res, dict(subject, schema='project-pipeline-response/v1', status='PASS', result=result))
-        require(isinstance(result['summary'], str) and result['summary'].strip(), 'Missing adapter result')
-        if job['action'] == 'verify':
-            p.exact(result['businessPassed'], True)
-        if job['action'] == 'cleanup':
-            p.exact(result['clean'], True)
+        expected = dict(summary=key + ' ' + job['id'], evidenceSha256=reg['artifactSha256'])
+        if job['action'] == 'execute':
+            peer = PROJECTS[(PROJECTS.index(key) + 1) % len(PROJECTS)]
+            expected['crossProject'] = dict(target=peer, reference='DENIED', write='DENIED')
+        elif job['action'] == 'verify':
+            expected['businessPassed'] = True
+        elif job['action'] == 'readback':
+            expected['readback'] = reg['artifactSha256']
+        elif job['action'] == 'cleanup':
+            expected['clean'] = True
+        p.exact(result, expected, 'Unbound adapter observation')
         start, end = p.count(capture['startMs'], 1), p.count(capture['endMs'], 1)
         require(previous <= start < end and p.count(capture['adapterPid'], 1) != row['audit']['controllerPid'],
                 'Invalid matrix execution')
@@ -154,7 +196,7 @@ def _call(call, reg, action, run, response, identities):
 
 def _probes(row, projects, identities, window_start, window_end):
     """Check the refusal, the holder's return and a separate failed job, in order."""
-    from product_v011 import PIPE as p, timestamp
+    from product_v011 import NEUTRAL, PIPE as p, timestamp
     contention, fault = row['contention'], row['fault']
     key = fault['projectId']
     project = projects[key]
@@ -182,6 +224,7 @@ def _probes(row, projects, identities, window_start, window_end):
     p.fields(capture, 'request response adapterPid startMs endMs')
     operation = _operation(fault['operationId'], identities)
     completed = p.count(fault['call']['response']['completed'])
+    require(completed == 0, 'Generated business failure must come from execute')
     job = plan['jobs'][completed]
     subject = dict(projectId=key, runId=failed, operationId=operation, action=job['action'])
     request = dict(subject, schema='project-pipeline-request/v1', sourceCommit=reg['sourceCommit'],
@@ -189,7 +232,10 @@ def _probes(row, projects, identities, window_start, window_end):
     p.exact(dispatch, dict(dispatch=request))
     p.exact(capture['request'], request)
     result = capture['response']['result']
-    require(isinstance(result, dict) and result.get('reason') != 'BUSY', 'Invalid adapter failure')
+    require(failed.startswith('fault'), 'Unrelated fault injection')
+    actual = NEUTRAL.failure(key)
+    p.exact(result, dict(reason='BUSINESS_REJECTED', summary=key + ' ' + job['id'],
+                         actual=actual, evidenceSha256=p.digest(actual)), 'Invalid adapter failure')
     p.exact(capture['response'], dict(subject, schema='project-pipeline-response/v1', status='FAIL', result=result))
     verdict = dict(common, runId=failed, state='FAIL', completed=completed)
     sent, received = _call(fault['call'], reg, 'resume' if completed else 'start', failed, verdict, identities)
@@ -215,17 +261,18 @@ def _isolation(row, projects, pins, identities):
     starts = [events[0]['startMs'] for reg, events in runs.values()]
     ends = [events[0]['endMs'] for reg, events in runs.values()]
     require(max(starts) < min(ends), 'No concurrency for the four check jobs')
-    for name in ('adapterSha256', 'artifactSha256', 'sourceSha256'):
+    for name in ('adapterSha256', 'artifactSha256', 'sourceSha256', 'contractSha256', 'sourceCommit'):
         require(len({reg[name] for reg, events in runs.values()}) == len(PROJECTS), 'Borrowed ' + name)
     p.fields(row['crossProject'], ' '.join(PROJECTS))
     require({a['target'] for a in row['crossProject'].values()} == set(PROJECTS), 'Untested project access')
     for key, (reg, events) in runs.items():
         attempt = row['crossProject'][key]
         target = attempt['target']
-        require(target in runs and target != key, 'Expected cross-project attempt')
+        require(target == projects[key]['jobs'][0]['response']['result']['crossProject']['target'],
+                'Uncorroborated cross-project attempt')
         p.exact(attempt, dict(target=target, authorityId=reg['authorityId'], runId=runs[target][0]['runId'],
                               reference='DENIED', write='DENIED', effects=[]))
-    reg, events = runs['evopilot-runtime']
+    reg, events = runs['parcel']
     restart = row['restart']
     require(len(p.ids(restart['boots'])) == 2, 'Missing controller restart')
     identities.extend(restart['boots'])
@@ -248,7 +295,7 @@ def verify(folder, candidate, route, identities):
     pins = inventory(folder)
     parent = read_json(folder / 'native.json')
     cutoff = timestamp(read_json(folder / 'audit.json')['capturedAt'])
-    subject = dict(schema='runtime-v011-matrix/v1', caseId='PIPE-01', parentOperationId=parent['operationId'],
+    subject = dict(schema='runtime-v011-matrix/v2', caseId='PIPE-01', parentOperationId=parent['operationId'],
                    candidateSha256=p.digest({k: candidate[k] for k in p.PINS}))
     runs, receipts, stamps = {}, {}, []
     for key in REQUIRED:
