@@ -67,6 +67,11 @@ def registry():
             and all(source.get('pipelineScenarios') == pipeline for source in (c, profiles, official)),
             'Require all 18 independent PIPE-01 checks')
     product.PIPE.validate_case(parent[0])
+    production = [row for row in rows if row['id'] == 'SELF-01']
+    require(len(production) == 1 and all(
+        canonical_sha(source['selfProduction']) == canonical_sha(product.SELF.POLICY)
+        for source in (c, profiles, official)), 'Missing SELF-01 production policy')
+    product.SELF.validate_case(production[0])
     matrix = ['relay', 'parcel', 'catalog', 'rules']
     policy = dict(origin='runtime-generated-only', compatible=matrix[:2], new=matrix[2:],
                   externalInputs=False, production=False, projectAcceptance='separate-after-release',
@@ -88,7 +93,9 @@ def registry():
     require(official['version'] == VERSION and catalog['schema'] == 'runtime-v011-cases/v1'
             and profiles['schema'] == 'runtime-v011-phases/v1' and catalog['failure']
             and official['cases'] == [dict(id=x['id'], phase=x['phase'], observe=x['expected']) for x in rows]
-            and len({x['id'] for x in rows}) == len(rows) == 89 and len(c['pre']) == 88
+            and len({x['id'] for x in rows}) == len(rows) == 90 and len(c['pre']) == 89
+            and c['pre'][-1] == 'SELF-01' and canonical_sha(dict(pre=c['pre'][:-1])) ==
+            'sha256:d5d7e6d0ec8781de436be8f1d8ad0673df93a5d5bdeb0b449e1f122a22d104d0'
             and c['post'] == ['DEL-04'], 'R3 scenario drift')
     for mode, phase in PHASE.items():
         require(c[phase] == [x['id'] for x in rows if x['phase'] == phase]
@@ -144,13 +151,13 @@ def _published_identity(c):
             and len(set(ids.values())) == len(FILES), 'Expected original publication and asset IDs')
 
 
-def public_readback(c):
+def public_readback(c, documents=None):
     """Read from the fixed public origin without consulting credentials or a local distribution."""
     _published_identity(c)
     require(c['repository'] == 'yeliang-wang/evopilot-runtime' and c['repositoryId'] == 1416265295
             and c['tag'] == 'v' + VERSION and re.fullmatch('[0-9a-f]{40}', c['sourceCommit'])
             and set(c['files']) == FILES, 'Unexpected public readback subject')
-    remote = GitHub('')
+    remote = product.AnonymousGET('')
     base, tag, head = '/repos/' + c['repository'], c['tag'], c['sourceCommit']
     page = 'https://github.com/' + c['repository'] + '/releases/'
 
@@ -188,7 +195,9 @@ def public_readback(c):
             observed = dict(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
             require(observed == c['files'][name], 'Public asset bytes differ: ' + name)
             files[name] = dict(observed, id=c['assetIds'][name])
-        identity()  # Reject replacement of an object while reading its assets.
+        if documents is not None:
+            product._read_published_docs(documents)
+        identity()  # Reject replacement while reading the assets and documentation.
     except (HTTPException, OSError, KeyError, TypeError) as error:
         raise ValueError('Incomplete anonymous release readback') from error
     return dict(repository=c['repository'], repositoryId=c['repositoryId'], tag=tag,
@@ -224,22 +233,116 @@ def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
     pins = {k: c[k] for k in PINS}
     if phase == 'post':
         pins.update(releaseId=c['releaseId'], assetIds=c['assetIds'])
-    return dict(schema='runtime-v011-e2e/v1', version=VERSION, mode=mode, runId=run_id, toolDigest=tool,
+        if binding is not None:
+            require(re.fullmatch('sha256:[a-f0-9]{64}', c.get('reviewDigest', '')), 'Missing publication review')
+            pins['reviewDigest'] = c['reviewDigest']
+    schema = 'runtime-v011-e2e/v2' if phase == 'post' else 'runtime-v011-e2e/v1'
+    return dict(schema=schema, version=VERSION, mode=mode, runId=run_id, toolDigest=tool,
                 sourceCommit=c['sourceCommit'], candidate=pins, distribution=digest, evidence=str(evidence),
                 prerequisite=prerequisite, releaseAttempt=binding, contractDigest=canonical_sha(registry()),
                 inputs=inputs, subscenarioInputs=attached)
 
 
+class ReadbackRounds:
+    """Append-only DEL-04 observations under the existing exclusive run lock."""
+    LIMIT = 3
+    CASE = 'runtime:DEL-04'
+    RETRYABLE = (*product.AnonymousGET.TRANSIENT, 'INTERRUPTED')
+
+    def __init__(self, record):
+        self.record = record
+        self.operation = 'e2e-' + hashlib.sha256(f'{record.run_id}:{self.CASE}'.encode()).hexdigest()[:48]
+        self.intent = dict(case=self.CASE, operationId=self.operation)
+        self.history = []
+        for ordinal in range(1, self.LIMIT + 1):
+            key = self.key(ordinal)
+            attempt, result = record.intent(key), record.evidence(key)
+            if attempt is None:
+                require(result is None, 'Orphan DEL-04 round')
+                continue
+            require(record.intent(self.operation) == self.intent
+                    and ordinal == len(self.history) + 1
+                    and (not self.history or self.outcome in self.RETRYABLE)
+                    and canonical_sha(attempt) == canonical_sha(self.marker(ordinal)), 'Invalid DEL-04 round')
+            if result is not None:
+                outcome = result['outcome']
+                expected = dict(intent=attempt, outcome=outcome)
+                if outcome == 'PASS':
+                    require(re.fullmatch('sha256:[a-f0-9]{64}', result['observation']), 'Missing GET proof')
+                    expected['observation'] = result['observation']
+                else:
+                    require(outcome in (*self.RETRYABLE, 'INVALID'), 'Unknown DEL-04 outcome')
+                require(canonical_sha(result) == canonical_sha(expected), 'Invalid DEL-04 receipt')
+            self.history.append(result)
+
+    def key(self, ordinal):
+        return self.operation + '-get-' + str(ordinal)
+
+    @property
+    def outcome(self):
+        return self.history[-1]['outcome'] if self.history and self.history[-1] else None
+
+    def marker(self, ordinal):
+        return dict(self.intent, method='GET', authenticated=False, ordinal=ordinal,
+                    previous=canonical_sha(self.history[-1]) if self.history else None)
+
+    def recoverable(self):
+        # A bare common intent, an unknown write or an unrelated pending effect
+        # is never proof that the interrupted operation was read-only.
+        if not self.history or len(self.history) >= self.LIMIT or self.record.pending_writes():
+            return False
+        expected = {self.operation: self.intent}
+        if self.outcome is None:
+            key = self.key(len(self.history))
+            expected[key] = self.record.intent(key)
+        elif self.outcome not in self.RETRYABLE:
+            return False
+        return (self.record.state() in (None, dict(cases={}, decision='RUNNING'))
+                and self.record.pending_intents() == expected)
+
+    def begin(self, operation):
+        require(operation == self.operation and self.record.intent(operation) == self.intent
+                and self.record.evidence(operation) is None, 'Wrong DEL-04 operation')
+        if self.history:
+            require(self.recoverable(), 'Unconfirmed DEL-04 recovery')
+            if self.outcome is None:
+                self.finish('INTERRUPTED')
+        ordinal = len(self.history) + 1
+        self.record.write_intent(self.key(ordinal), self.marker(ordinal))
+        self.history.append(None)
+
+    def finish(self, outcome, **proof):
+        key = self.key(len(self.history))
+        result = dict(intent=self.record.intent(key), outcome=outcome, **proof)
+        self.record.write_evidence(key, result)
+        self.history[-1] = result
+
+    def bind(self, observed):
+        require(self.outcome == 'PASS' and self.history[-1]['observation'] == canonical_sha(observed),
+                'Unconfirmed DEL-04 observation')
+        observed['readbackReceipt'] = canonical_sha(self.history[-1])
+        return observed
+
+
 class Verifier:
-    def __init__(self, plan):
+    def __init__(self, plan, record=None):
         self.plan = plan
         self.public = None
+        self.rounds = ReadbackRounds(record) if plan['mode'] == 'published' else None
+        self.resume_get = False
         self.base = Path(plan['evidence']) / 'acceptance-v011' / PHASE[plan['mode']]
         catalog = read_json(SCENARIOS)
         self.cases = {x['id']: x for x in catalog['cases']}
         self.attached = {x['parent']: x for x in catalog['subscenarios']}
 
     def read(self, key):
+        if key == 'DEL-04':
+            require(self.rounds.outcome == 'PASS', 'Missing completed DEL-04 round')
+            return self.rounds.bind(self._readback(self._local()))
+        if key == 'SELF-01':
+            observed = self._production()
+            require(observed['digest'] == self.plan['inputs'][key], 'Frozen SELF-01 drift')
+            return observed
         observed = product.verify(self.cases[key], self.plan['candidate'], self.base / key)
         require(observed['digest'] == self.plan['inputs'][key], 'Observation drift')
         if key == 'PIPE-01':
@@ -264,20 +367,71 @@ class Verifier:
             second = observed['apiBindings']
             require(len(first) == len(second) == 1, 'Missing API identity evidence')
             product.distinct(first[0], second[0])
-        if key == 'DEL-04':
-            # Re-read for each invocation, including report, but only once within its lock.
-            if self.public is None:
-                self.public = public_readback(self.plan['candidate'])
-            observed['publicReadback'] = self.public
         return observed
 
+    def _production(self):
+        return product.verify_local(self.cases['SELF-01'], self.plan['candidate'],
+                                    self.base.parent / 'pre/SELF-01', tool=self.plan['toolDigest'])
+
+    def _local(self):
+        observed = product.verify_local(self.cases['DEL-04'], self.plan['candidate'], self.base / 'DEL-04')
+        require(observed['digest'] == self.plan['inputs']['DEL-04'], 'DEL-04 observation drift')
+        return observed
+
+    def _readback(self, observed):
+        # A completed receipt still gets a fresh live recheck on each report.
+        # Reuse only within the same lock, never across attempts or invocations.
+        docs = observed.pop('publishedDocuments')
+        if self.public is None:
+            self.public = public_readback(self.plan['candidate'], docs)
+        # A long download or retry can straddle revocation or a rebind. Read the
+        # original registration again after GET, never create a new acceptance.
+        proof = self._production()['production']
+        require(canonical_sha(proof) == canonical_sha(self.plan['prerequisite']['production'])
+                and proof['applicationSha256'] == self.public['assets'][product.SELF.APP]['sha256'],
+                'Lost SELF-01 continuity')
+        observed['production'] = proof
+        observed['publicReadback'] = self.public
+        return observed
+
+    def _observe_get(self, operation_id):
+        failure = Observation(operation_id, 'FAIL', dict(caseId='DEL-04', reason='INVALID_EVIDENCE'))
+        try:
+            local = self._local()
+        except (ValueError, RuntimeError, KeyError, TypeError, OSError, OverflowError):
+            return failure
+        self.rounds.begin(operation_id)
+        try:
+            observed = self._readback(local)
+        except product.TransientGET as error:
+            reason = str(error)
+            if reason not in product.AnonymousGET.TRANSIENT:
+                self.rounds.finish('INVALID')
+                return failure
+            self.rounds.finish(reason)
+            # Leave the original immutable case intent open for observe(), never start().
+            return Observation(operation_id, 'RUNNING', dict(reason=reason))
+        except (ValueError, RuntimeError, KeyError, TypeError, OSError, OverflowError, IndexError):
+            self.rounds.finish('INVALID')
+            return failure
+        except Exception:
+            self.rounds.finish('INVALID')
+            raise
+        self.rounds.finish('PASS', observation=canonical_sha(observed))
+        return Observation(operation_id, 'PASS', self.rounds.bind(observed), True)
+
     def start(self, case, operation_id):
+        if case['id'] == 'DEL-04':
+            return self._observe_get(operation_id)
         try:
             return Observation(operation_id, 'PASS', self.read(case['id']), True)
         except (ValueError, RuntimeError, KeyError, TypeError, OSError, OverflowError):
             return Observation(operation_id, 'FAIL', dict(caseId=case['id'], reason='INVALID_EVIDENCE'))
 
     def observe(self, operation_id):
+        if self.resume_get and operation_id == self.rounds.operation:
+            self.resume_get = False
+            return self._observe_get(operation_id)
         return Observation(operation_id, 'UNKNOWN', dict(reason='UNCONFIRMED_OPERATION'))
 
 
@@ -289,6 +443,7 @@ def summarize(record, verifier):
     require(set(rows) <= {'runtime:' + key for key in ids}, 'Unregistered ledger entries')
     states, receipts, attached, seen = {}, {}, {}, set()
     pipeline, projects = {}, {}
+    production = None
     checks = list(product.PIPE.REQUIRED) if 'PIPE-01' in ids else []
     required = [key for key in product.SUBSCENARIOS if key in ids]
     for key in ids:
@@ -298,6 +453,8 @@ def summarize(record, verifier):
         states[key] = status
         if status == 'PASS':
             op = row['evidenceId']
+            if key == 'DEL-04':
+                require(op == verifier.rounds.operation, 'Wrong DEL-04 receipt identity')
             intent = dict(case=name, operationId=op)
             saved = record.evidence(op)
             raw = verifier.read(key)
@@ -306,6 +463,8 @@ def summarize(record, verifier):
             if key == 'PIPE-01':
                 pipeline = raw['scenarioReceipts']
                 projects = raw['projectReceipts']
+            if key in ('SELF-01', 'DEL-04'):
+                production = raw['production']
             proofs = [raw]
             if key in required:
                 proofs.append(raw['subscenario'])
@@ -317,7 +476,8 @@ def summarize(record, verifier):
                 seen.update(refs)
             receipts[key] = canonical_sha(saved)
     passed = len(receipts)
-    complete = passed == len(ids) and set(attached) == set(required) and set(pipeline) == set(checks)
+    complete = (passed == len(ids) and set(attached) == set(required)
+                and set(pipeline) == set(checks) and bool(production))
     decision = 'PASS' if complete else 'INCOMPLETE'
     if set(states.values()) - {'PASS', 'PENDING'}:
         decision = 'FAIL'
@@ -328,7 +488,7 @@ def summarize(record, verifier):
                 releaseBound=plan['releaseAttempt'] is not None, releaseAuthorized=False,
                 required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[],
                 requiredSubscenarios=required, subscenarioReceipts=attached,
-                pipelineScenarios=checks, pipelineReceipts=pipeline, projectReceipts=projects)
+                pipelineScenarios=checks, pipelineReceipts=pipeline, projectReceipts=projects, production=production)
 
 
 def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, binding=None, step=False):
@@ -347,19 +507,23 @@ def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, bi
         if mode == 'published':
             previous = dispatch(directory, run_id, 'report', 'candidate', tool, c=c, evidence=evidence, binding=binding)
             require(previous['decision'] == 'PASS', 'Missing completed candidate acceptance')
-            prerequisite = canonical_sha(previous)
+            prerequisite = dict(reportDigest=canonical_sha(previous), production=previous['production'])
         plan = freeze(run_id, mode, c, tool, evidence, binding, prerequisite)
         if create:
             record.initialize(plan)
         require(record.frozen() == plan, 'Wrong attempt or stale plan')
-        verifier = Verifier(plan)
+        verifier = Verifier(plan, record)
         if action in ('run', 'resume'):
             if action == 'run':
                 require(record.state() is None and not record.pending_intents(), 'Use resume')
             before = summarize(record, verifier)
-            require(before['decision'] != 'FAIL', 'Preserve the failed run and plan a new attempt')
+            require(before['decision'] != 'FAIL', 'Preserve the failed DEL-04 run' if mode == 'published'
+                    else 'Preserve the failed run and plan a new attempt')
             if before['decision'] == 'BLOCKED':
-                return before  # Uncertain intent or incomplete write. Do not seal or redispatch.
+                if not (action == 'resume' and binding is not None and verifier.rounds
+                        and verifier.rounds.recoverable()):
+                    return before  # Uncertain intent or incomplete write. Never redispatch.
+                verifier.resume_get = True
             ids = c[PHASE[mode]]
             cases = order_cases([dict(id=key, dependsOn=ids[i - 1:i] if i else []) for i, key in enumerate(ids)])
             recovering = action == 'resume'
@@ -382,9 +546,11 @@ def _release(mode, directory, run_id, c, tool, github_get, evidence, readonly, *
     require(binding is not None, 'Controller attempt required')
     args = dict(directory=directory, run_id=run_id, mode=mode, tool=tool, c=c, evidence=evidence, binding=binding)
     # initialize() checks the exact retained plan, including the controller's original nonce.
-    # An initial intent can precede the plan. Completed or blocked attempts never resume.
+    # An initial intent can precede the plan. Only the locked DEL-04 adapter
+    # can admit a pending GET round after the controller requalifies the attempt.
     report = dispatch(action='report' if readonly else 'plan', **args)
-    if not readonly and report['decision'] == 'INCOMPLETE':
+    if not readonly and (report['decision'] == 'INCOMPLETE'
+                         or mode == 'published' and report['decision'] == 'BLOCKED'):
         report = dispatch(action='resume', **args)
     require(report['decision'] == 'PASS' and report['releaseBound'], 'Incomplete ' + mode + ' evidence')
     return canonical_sha(report)
@@ -416,6 +582,7 @@ def cli(argv, tool_digest):
                     requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
                     pipelineScenarios=contract['pipelineScenarios'], projectMatrix=contract['projectMatrix'],
                     crossProjectIsolation=contract['crossProjectIsolation'], adapterOnlyPolicy=contract['adapterOnlyPolicy'],
+                    selfProduction=contract['selfProduction'],
                     releaseAuthorized=False,
                     productAcceptance='NOT_EVALUATED')
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')

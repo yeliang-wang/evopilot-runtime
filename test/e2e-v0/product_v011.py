@@ -8,6 +8,7 @@ import importlib.util
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import struct
 from urllib.parse import unquote
@@ -32,6 +33,7 @@ def _pipeline_module(name):
 
 NEUTRAL = _pipeline_module('neutral-projects')
 PIPE = _pipeline_module('project-pipeline')
+SELF = _pipeline_module('self-production')
 
 MAX_CAPTURE = 32 * 1024 * 1024
 MAX_SCANLINES = 128 * 1024 * 1024
@@ -326,14 +328,48 @@ def documentation_links(c, key):
     return identity, probes
 
 
+class TransientGET(ValueError):
+    """A sanitized transport outcome, raised only at the anonymous HTTPS boundary."""
+
+
+class AnonymousGET(GitHub):
+    TRANSIENT = ('TIMEOUT', 'DISCONNECTED', 'HTTP_502', 'HTTP_503', 'HTTP_504')
+
+    @staticmethod
+    def _fetch(host, path, method='GET', data=None, headers=None, **options):
+        # Keep GitHub's HTTPSConnection, redirect allowlist and size limits. No
+        # ambient credentials, custom headers or proxy configuration are used.
+        require(method == 'GET' and data is None and host in (
+            'api.github.com', 'github.com', 'raw.githubusercontent.com',
+            'release-assets.githubusercontent.com', 'objects.githubusercontent.com')
+            and (headers is None or headers == {'Accept': 'application/vnd.github+json',
+                                                'Content-Type': 'application/json'}),
+            'Expected anonymous GitHub GET')
+        if headers is not None:
+            options['headers'] = headers
+        try:
+            response = GitHub._fetch(host, path, **options)
+        except (TimeoutError, socket.timeout) as error:  # Distinct on Python 3.9.
+            raise TransientGET('TIMEOUT') from error
+        except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError) as error:
+            raise TransientGET('DISCONNECTED') from error
+        status = response[0]
+        require(type(status) is int, 'Invalid HTTP status')
+        if status in (502, 503, 504):
+            raise TransientGET('HTTP_%d' % status)
+        if host == 'api.github.com':
+            require(status == 200, 'GitHub HTTP %d' % status)
+        return response
+
+
 def _read_published_docs(docs):
     # The candidate source, public tag and exact downloaded package are bound by
     # separate checks. Reject redirects, including a redirect to a different tag.
     try:
-        status, _, page = GitHub._fetch('github.com', '/' + DOC_REPO + '/releases/tag/v' + VERSION)
+        status, _, page = AnonymousGET._fetch('github.com', '/' + DOC_REPO + '/releases/tag/v' + VERSION)
         require(status == 200 and page, 'Exact public release page unavailable')
         for name, item in docs.items():
-            status, _, body = GitHub._fetch('raw.githubusercontent.com', '/' + DOC_REPO + '/v' + VERSION + '/' + name)
+            status, _, body = AnonymousGET._fetch('raw.githubusercontent.com', '/' + DOC_REPO + '/v' + VERSION + '/' + name)
             require(status == 200 and hashlib.sha256(body).hexdigest() == item['sha256'],
                     'Published documentation mismatch: ' + name)
     except (HTTPException, OSError) as error:
@@ -359,10 +395,11 @@ def _verify_links(c, folder, native):
         for language, field in enumerate(('englishLinks', 'chineseLinks')):
             require(native['facts'][field] == sum(len(docs[pair[language]]['links']) for pair in DOC_PAIRS),
                     'Wrong documentation coverage')
-        _read_published_docs(docs)
+        return docs
 
 
-def verify(case, c, folder):
+def verify_local(case, c, folder, *, tool=None):
+    """Check all frozen inputs and cleanup before entering DEL-04's GET-only phase."""
     if case['id'] == 'PIPE-01':
         return PIPE.verify_pipeline(folder, c, case)
     pins = inventory(folder, case)
@@ -383,8 +420,7 @@ def verify(case, c, folder):
     check_facts(case, c, native['instanceId'], native['facts'], audit['facts'])
     if 'capture.png' in pins:
         check_capture(folder / 'capture.png')
-    if case['id'] in ('DEL-02', 'DEL-04'):
-        _verify_links(c, folder, native)
+    docs = _verify_links(c, folder, native) if case['id'] in ('DEL-02', 'DEL-04') else None
     receipts = [native['receiptId'], audit['receiptId']]
     roles = PROVIDER_ROLES.get(case['id'], [])
     require(case.get('providers', []) == roles, 'Unexpected model verification profile')
@@ -404,4 +440,25 @@ def verify(case, c, folder):
                   receipts=[canonical_sha(dict(id=key)) for key in receipts])
     if 'parent' in case:
         result['parentDigest'] = 'sha256:' + native['facts']['parentDigest']
+    if docs is not None:
+        result['publishedDocuments'] = docs
+    if case['id'] == 'SELF-01':
+        SELF.validate_case(case)
+        # The two protected observations are indexes. Only the original production
+        # domain, actual work and independently recorded readback establish credit.
+        original = SELF.collect(c, tool, folder.parents[2])
+        require(set(original) == set(pins) and all(
+            'sha256:' + hashlib.sha256(data).hexdigest() == pins[name]
+            for name, data in original.items()) and inventory(folder, case) == pins,
+            'SELF-01 production evidence changed')
+        result['production'] = dict(indexDigest=result['digest'],
+                                    applicationSha256=native['facts']['applicationSha256'],
+                                    **audit['facts'])
+    return result
+
+
+def verify(case, c, folder):
+    result = verify_local(case, c, folder)
+    if case['id'] == 'DEL-04':
+        _read_published_docs(result.pop('publishedDocuments'))
     return result

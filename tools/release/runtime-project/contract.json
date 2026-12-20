@@ -1,0 +1,15 @@
+{
+  "schema": "runtime-self-preparation/v1",
+  "protocol": "project-pipeline/v1",
+  "projectId": "evopilot-runtime",
+  "mode": "COMPATIBLE",
+  "version": "0.11.0",
+  "engine": "tools/release/controller/index.py",
+  "workflow": ".github/workflows/ci.yml",
+  "repository": "yeliang-wang/evopilot-runtime",
+  "repositoryId": 1416265295,
+  "authority": "prepare-only",
+  "retain": ["result.json", "receipts"],
+  "unknownOutcome": "reconcile-only",
+  "report": "runtime-self-check/v1"
+}

@@ -4,6 +4,7 @@
 
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
+- Require SELF-01 before publication for independent verification of Runtime’s first production registration and real candidate preparation. Keep PIPE-01 isolated across four generated projects. Require 89 pre-release cases and DEL-04 for 90 total.
 - Add per-role host delegation and local OpenCode execution with scoped permissions, task worktrees, budget reservations and operation readback.
 - Manage workflow drafts, validation, activation and intervention through authenticated MCP. Move Dashboard users to read-only project overview and instance monitoring.
 - See the [operator guide](docs/runtime-v011-preview.md) and [migration procedure](docs/runtime-v011-migration.md). Real model, Desktop and post-publication evidence remain outstanding.

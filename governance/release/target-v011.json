@@ -3,12 +3,12 @@
   "id": "runtime-sandbox-RS1-v011",
   "targetVersion": "0.11.0",
   "engineeringBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "92b50c12860224f83ec4f4b2abe64bd0161f55ad9d5c9e9ec1be1f389d503df0",
+  "roadmapDigest": "50b208c1180ac298efcacef8d92ab7e855d2da3c470e2e609889bf7d6819f4eb",
   "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
-  "contractDigest": "06ac3041e988a29fa7a7f87c5923725ba864ea5f77b7979167f174aee782685b",
+  "contractDigest": "247b5cdd38a5ed6fbc9022b67ec430b5571692ccad5a1342cc42c5f5d5a6f538",
   "sharedSourceDigest": "f86e7f13ef6dea8a1b9a531bcec38f503f3a72dfef30ae8dcd71effe54fa3095",
   "versionRegistry": {
-    "0.11.0": "19eb6beb80a35cde3331c01c87e8ed26c3ee11ac88e6b68dd615d2492cb3d038"
+    "0.11.0": "aea8ff60e7a235366343c5895deee9b03b9b9321b98f1b31fb147886ad4c5c11"
   },
   "workPackets": {
     "RS1": {
@@ -33,7 +33,10 @@
         "test/acceptance/v011/project-matrix.py",
         "test/acceptance/v011/neutral-projects.py",
         "test/ci/neutral-projects-v011.test.py",
-        "test/e2e-v0/README.md"
+        "test/e2e-v0/README.md",
+        "tools/release/runtime-project/adapter.py",
+        "tools/release/runtime-project/contract.json",
+        "test/acceptance/v011/self-production.py"
       ],
       "acceptance": [
         "R01",
@@ -53,5 +56,7 @@
   },
   "releaseAuthorized": false,
   "integrationDecisionDigest": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da",
-  "adapterOnlyDecisionDigest": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
+  "adapterOnlyDecisionDigest": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c",
+  "deliveryDecisionDigest": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac",
+  "selfDecisionDigest": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0"
 }

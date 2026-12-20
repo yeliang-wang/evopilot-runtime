@@ -445,6 +445,11 @@
       "id": "PIPE-01",
       "phase": "pre",
       "observe": "仅使用 Runtime 从零生成的四个独立项目验证两种适配、并发隔离及 EQ-01 至 EQ-18，不作为真实项目接入或业务验收"
+    },
+    {
+      "id": "SELF-01",
+      "phase": "pre",
+      "observe": "以源码 CI 原包将 Runtime 自身作为首个生产项目接入，独立核对正式域、真实发布准备、重启对账与清理，发布后沿用原登记"
     }
   ],
   "revision": "R3",
@@ -571,5 +576,19 @@
     "projectAcceptance": "separate-after-release",
     "historicalReceipts": "audit-only"
   },
-  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
+  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c",
+  "selfProduction": {
+    "caseId": "SELF-01",
+    "phase": "pre",
+    "projectId": "evopilot-runtime",
+    "mode": "COMPATIBLE",
+    "distribution": "immutable-source-ci",
+    "domain": "persistent-owner",
+    "successSequence": 1,
+    "independentReadback": true,
+    "postContinuity": "DEL-04",
+    "otherProjects": false,
+    "releaseAuthorized": false
+  },
+  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0"
 }

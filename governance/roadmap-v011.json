@@ -17,11 +17,11 @@
     "M9": "Read-only project overview and live per-task route monitoring",
     "M10": "Pinned Ontology and Harness consumption",
     "M11": "Expert configuration, host delegation, interactive cards and text parity",
-    "M12": "Independent service, common MCP and delivery including project pipeline acceptance and isolated multi-project Python release control"
+    "M12": "Independent service, isolated PIPE-01 and first production admission of Runtime itself before public release"
   },
   "hostIndependent": true,
   "monitorWrites": false,
-  "pre": 88,
+  "pre": 89,
   "post": [
     "DEL-04"
   ],
@@ -352,5 +352,132 @@
     "reviewSha256": "361bc3ba46ab1f3c57da2ccacb7060c3c7f157548c448e456dcf6f01bd4741bd",
     "scopeSha256": "6e1953ebaddf8b38814459c954b813428c0f123a611e2087185376bff246c078",
     "decisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
+  },
+  "deliveryRepair": {
+    "phase": "DEL-04",
+    "method": "GET",
+    "attempts": 3,
+    "transientHttp": [
+      502,
+      503,
+      504
+    ],
+    "reuseWrites": false,
+    "prePublishProbe": true,
+    "expertGuides": [
+      "configuration",
+      "correction",
+      "execution",
+      "recovery",
+      "usage"
+    ]
+  },
+  "deliveryDecisionSha256": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac",
+  "deliveryScope": {
+    "source": "159f648b6fdb236c5f397784dd0d3e7ca138a901",
+    "priorTarget": "85efb73c5b962f18ae9404b95fbd323ccad87419a6342d1af112f598db6fe3be",
+    "paths": [
+      "docs/architecture/runtime-release-sandbox.md",
+      "docs/architecture/runtime-v011-host-independence.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-migration.md",
+      "docs/zh-CN/runtime-release-sandbox.md",
+      "docs/zh-CN/runtime-v011-migration.md",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "scripts/roadmap-v011.mjs",
+      "src/host/plugin.ts",
+      "test/acceptance/v011/real-journey.mjs",
+      "test/ci/release-acceptance-v011.test.py",
+      "test/ci/release-sandbox-v011.test.py",
+      "test/ci/roadmap-v011.test.mjs",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/product_v011.py",
+      "test/regression/runtime-v011-m11.test.mjs",
+      "test/test-common/e2e/runner/acceptance_v011.py",
+      "tools/release/controller/v011.py"
+    ],
+    "reviews": {
+      "readback": {
+        "review": "b52c63c604ea30cdf6d4e2b76d79538c46c9521daea0a2e415866bb3eeb59946",
+        "scope": "785237d11abaa4709f367cbde475b2e6b0c75eb61853940704ba54251db9c164"
+      },
+      "expert": {
+        "review": "251110155ca5f013516b28a816eff4a848a6a1c6a851471d9a4d4e9f56027c45",
+        "scope": "b856916997f5eafc1057bbf2d73420c9775145372b0a84e84ced301faf29a660"
+      }
+    },
+    "decisionSha256": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac"
+  },
+  "selfProduction": {
+    "caseId": "SELF-01",
+    "phase": "pre",
+    "projectId": "evopilot-runtime",
+    "mode": "COMPATIBLE",
+    "distribution": "immutable-source-ci",
+    "domain": "persistent-owner",
+    "successSequence": 1,
+    "independentReadback": true,
+    "postContinuity": "DEL-04",
+    "otherProjects": false,
+    "releaseAuthorized": false
+  },
+  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0",
+  "selfScope": {
+    "source": "159f648b6fdb236c5f397784dd0d3e7ca138a901",
+    "priorTarget": "5aab6dec9f9fd2ca77962cf9d4d3d263a834b77de9b730040ba6a04759c2fb13",
+    "decisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0",
+    "references": {
+      "goal": "6144fc131ebe5fd94e0c6df908860d409ef9afc265a474d9f06d65dfd79056f2",
+      "review": "e88852073fcb2f9088652077e8317ef660d03ff09dd349f985c1077a234d9e73",
+      "scope": "a595e4875a59b74652a4a5432c947dc880f8bf1bbcd66b2d3a0f181adb064453",
+      "acceptance": "2f9716e152079ae48bbcb8e5c8dd6d51987addf50ce741ad704b0e257721a374",
+      "delta": "ee3e51e7b39590d7cf33bd831a92c6b89e41dd91f03ed612be1cfd3b9d5de207",
+      "priorGate": "8f2ecb1303f1d68ac169e3c15dd9fcbbb506e2724c01a35ff9cc6b4d3792004f"
+    },
+    "paths": [
+      "CHANGELOG.md",
+      "README.md",
+      "README_CN.md",
+      "docs/architecture/runtime-release-sandbox.md",
+      "docs/architecture/runtime-v011-host-independence.md",
+      "docs/architecture/runtime-v011-project-pipeline.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-migration.md",
+      "docs/zh-CN/runtime-release-sandbox.md",
+      "docs/zh-CN/runtime-v011-migration.md",
+      "docs/zh-CN/runtime-v011-project-pipeline.md",
+      "governance/acceptance-v011.json",
+      "governance/release/project-pipeline-v1.json",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "scripts/roadmap-v011.mjs",
+      "src/host/plugin.ts",
+      "test/acceptance/v011/real-journey.mjs",
+      "test/acceptance/v011/self-production.py",
+      "test/ci/project-controller-v011.test.py",
+      "test/ci/project-pipeline-v011.test.py",
+      "test/ci/release-acceptance-v011.test.py",
+      "test/ci/release-sandbox-v011.test.py",
+      "test/ci/roadmap-v011.test.mjs",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/cases/product/lifecycle-v011.json",
+      "test/e2e-v0/product_v011.py",
+      "test/e2e-v0/profiles/acceptance-v011.json",
+      "test/e2e-v0/versions/0.11.0-contract.json",
+      "test/e2e-v0/versions/0.11.0.json",
+      "test/regression/runtime-v011-m11.test.mjs",
+      "test/test-common/e2e/runner/acceptance_v011.py",
+      "tools/release/controller/project.py",
+      "tools/release/controller/project_protocol.py",
+      "tools/release/controller/project_store.py",
+      "tools/release/controller/v011.py",
+      "tools/release/runtime-project/adapter.py",
+      "tools/release/runtime-project/contract.json"
+    ]
   }
 }

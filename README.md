@@ -14,6 +14,8 @@ Choose `host-subagent` or `opencode` per role. The authorized host starts its ow
 
 The [Python onboarding guide](docs/architecture/runtime-v011-project-pipeline.md#deterministic-onboarding) covers new and existing project sandboxes. The isolated controller works without a model. Each project supplies its tests, selection policy and adapter.
 
+Before publication, SELF-01 requires evopilot-runtime to be the first production project in the current Mac’s persistent Runtime v0.11 registry and to complete real release preparation with the original CI package. Independent verification and separate authorization are required. The four generated PIPE-01 projects remain isolated. The plan requires 89 cases before publication and 90 in total, including DEL-04 after publication.
+
 **Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
 
 **For maintainers.** Start each plan by updating the sandbox and its scope. Then update the version contract and cases in the [v0 acceptance suite](test/e2e-v0/README.md). Pass sandbox self-tests before product work. The suite separates offline checks, S3 candidate acceptance and read-only verification of a published release.

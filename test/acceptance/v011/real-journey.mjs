@@ -27,7 +27,73 @@ function read(path, limit = 1 << 20, mode = 0o600) {
   } finally { closeSync(fd); }
 }
 
-function installedPackage(root, c, plan) {
+const expert = 'skills/evopilot-runtime-expert';
+const guides = ['configuration', 'execution', 'recovery', 'correction', 'usage'].map(n => 'references/' + n + '.md');
+
+// The reviewed v0.11 documents use inline links and ASCII ATX headings.
+// Check their complete local link graph without using the generator's list,
+// opening paths supplied by Markdown or fetching the external MCP reference.
+function verifyLinks(docs) {
+  const links = [];
+  for (const [from, text] of docs) {
+    for (const [, href] of text.matchAll(/\]\(([^)\n]*)\)/g)) {
+      if (href === 'https://modelcontextprotocol.io/extensions/apps/overview') continue;
+      const [path, anchor] = href.split('#');
+      assert(/^(?:references\/)?[a-z]+\.md(?:#[a-z0-9-]+)?$/.test(href));
+      const target = docs.get(join(dirname(from), path));
+      assert(target);
+      if (anchor) {
+        const headings = [...target.matchAll(/^#{1,6} ([a-zA-Z0-9 -]+)$/gm)];
+        assert.equal(headings.filter(([, title]) => title.toLowerCase().replaceAll(' ', '-') === anchor).length, 1);
+      }
+      links.push([from, href]);
+    }
+  }
+  assert.deepEqual(links, [
+    ['SKILL.md', 'references/configuration.md'],
+    ['SKILL.md', 'references/configuration.md'],
+    ['SKILL.md', 'references/configuration.md#feedback-driven-lifecycle-configuration'],
+    ['SKILL.md', 'references/configuration.md#role-workflows-and-delegated-tasks'],
+    ...guides.slice(1).map(path => ['SKILL.md', path]),
+    ['references/configuration.md', 'execution.md'],
+  ]);
+}
+
+function expertCopy(plugin, manifest) {
+  const docs = new Map(), pins = {};
+  for (const name of ['SKILL.md', 'agents/openai.yaml', ...guides]) {
+    const pin = manifest.files['plugins/codex/' + expert + '/' + name];
+    assert(pin?.type === 'file' && pin.bytes > 0 && pin.bytes <= 65536);
+    const raw = read(join(plugin, expert, name), 65536);
+    pins[name] = sha(raw);
+    assert(raw.length === pin.bytes && pins[name] === pin.sha256);
+    if (name.endsWith('.md')) docs.set(name, new TextDecoder('utf-8', { fatal: true }).decode(raw));
+  }
+  verifyLinks(docs);
+  return pins;
+}
+
+// The observer never starts Codex. The separate isolated Host probe supplies
+// the enabled skill object from skills/list or plugin/read while it is loaded.
+export function verifyInstalledExpert(root, manifest, skill) {
+  const staged = join(root, 'plugin');
+  const stagedExpert = expertCopy(staged, manifest);
+  if (skill === undefined) return { stagedExpert, codexExpert: 'NOT_EVALUATED' };
+  const market = 'evopilot-runtime-' + sha(root).slice(0, 16);
+  const pluginId = 'evopilot-runtime@' + market;
+  assert(skill.enabled === true && skill.name.split(':').at(-1) === 'evopilot-runtime-expert' &&
+    (skill.pluginId === pluginId || skill.pluginId === null));
+  const cache = join(dirname(root), 'home/.codex/plugins/cache', market, 'evopilot-runtime', manifest.version);
+  const loaded = [staged, cache].find(path => skill.path === join(path, expert, 'SKILL.md'));
+  assert(loaded);
+  const plugin = read(join(loaded, '.codex-plugin/plugin.json'), 65536);
+  assert(sha(plugin) === manifest.files['plugins/codex/.codex-plugin/plugin.json'].sha256);
+  const pins = expertCopy(loaded, manifest);
+  assert.deepEqual(pins, stagedExpert);
+  return { stagedExpert, codexExpert: { pluginId, source: loaded === staged ? 'installation' : 'cache', expert: pins } };
+}
+
+function installedPackage(root, c, plan, skill) {
   const raw = read(join(root, 'distribution-manifest.json'), 8 << 20);
   const manifest = parse(raw);
   const standalone = c.files['evopilot-runtime-0.11.0-darwin-arm64.tar.gz'];
@@ -69,10 +135,10 @@ function installedPackage(root, c, plan) {
   assert(sha(plugin) === manifest.files['plugins/codex/.codex-plugin/plugin.json'].sha256);
   const { name, version } = parse(plugin);
   assert(name === 'evopilot-runtime' && version === c.version);
-  return { stagedPluginVersion: version, manifestSha256: sha(raw) };
+  return { stagedPluginVersion: version, manifestSha256: sha(raw), ...verifyInstalledExpert(root, manifest, skill) };
 }
 
-function installedConnection(root, c) {
+function installedConnection(root, c, skillPath) {
   privateDirectory(root);
   const config = name => parse(read(join(root, name + '.json')));
   const plan = config('installation-plan');
@@ -84,7 +150,8 @@ function installedConnection(root, c) {
     connection.schema === 'runtime-host-connection/v1' && connection.origin === 'http://127.0.0.1:' + spec.port &&
     connection.version === c.version && spec.version === c.version && uuid.test(connection.serviceId) &&
     connection.tokenRef === join(root, 'client.json') && spec.tokenRef === connection.tokenRef);
-  const pins = installedPackage(root, c, plan);
+  if (skillPath) privateDirectory(dirname(skillPath));
+  const pins = installedPackage(root, c, plan, skillPath ? parse(read(skillPath, 65536)) : undefined);
   // Check the owned service and startup receipt before sending a bearer to
   // any loopback port. Never take an endpoint or token from CLI arguments.
   const label = 'io.evopilot.runtime.' + spec.workspaceId + '.' + sha(root).slice(0, 16);
@@ -123,7 +190,7 @@ function originalReceipt(path, connection) {
   return { receipt: r, originalSha256: sha(raw) };
 }
 
-async function inspect({ connection, token }, original) {
+async function inspect({ connection, token }, original, production) {
   assert(process.env.NODE_USE_ENV_PROXY !== '1' && !process.execArgv.includes('--use-env-proxy') &&
     !process.env.NODE_OPTIONS?.includes('--use-env-proxy'));
   const { projectId, serviceId, workspaceId, version, origin } = connection;
@@ -184,6 +251,14 @@ async function inspect({ connection, token }, original) {
   });
   const revision = check(await readTool('runtime.status'));
   assert(revision >= before);
+  if (production) {
+    assert(projectId === 'evopilot-runtime' &&
+      readers[0].inputSchema.properties.operation.enum.includes('lifecycle.instance.list'));
+    const snapshot = await readTool('lifecycle.instance.list');
+    assert(snapshot.projectId === projectId && snapshot.projectPipeline?.stale === false &&
+      snapshot.revision === revision && check(await dispatch()) === revision);
+    return { serviceId, projectPipeline: snapshot.projectPipeline };
+  }
   const list = await readTool('runtime.projects.list');
   const project = list.projects.find(p => p.projectId === projectId);
   assert(project && project.revision >= revision);
@@ -202,17 +277,19 @@ async function inspect({ connection, token }, original) {
   return { serviceId, version, protocol, requestIds, before, after, workflowRevision: workflow.revision, readback };
 }
 
-async function journey(evidence, root, path) {
+async function journey(evidence, root, path, skillPath, production = false) {
   const c = candidate(evidence);
   assert(root !== evidence && !root.startsWith(evidence + sep) && !evidence.startsWith(root + sep));
-  const selected = installedConnection(root, c);
+  const selected = installedConnection(root, c, skillPath);
   const original = path ? originalReceipt(path, selected.connection) : null;
-  const observed = await inspect(selected, original);
+  const observed = await inspect(selected, original, production);
   if (path) assert.deepEqual(originalReceipt(path, selected.connection), original);
   assert.deepEqual(candidate(evidence), c);
-  const current = installedConnection(root, c);
+  const current = installedConnection(root, c, skillPath);
   assert.deepEqual(current.connection, selected.connection);
   assert.deepEqual(current.pins, selected.pins);
+  assert(current.token === selected.token);
+  if (production) return observed;
   return {
     schema: 'runtime-v011-client-observation/v1', capturedAt: new Date().toISOString(),
     sourceCommit: c.sourceCommit, artifactSha256: c.artifactSha256, ...selected.pins, ...observed,
@@ -223,15 +300,25 @@ async function journey(evidence, root, path) {
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--help') {
-    console.log(`node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT [ORIGINAL_RESPONSE]
+    console.log(`node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT [ORIGINAL_RESPONSE] [--codex-skill SKILL_METADATA_JSON]
 Use a clean candidate checkout, original CI ZIP and distribution, and an already
 running dedicated macOS installation. Supply separate absolute private paths.
+For SELF-01 supply EVIDENCE INSTALL_ROOT --production-monitor as the only arguments.
 Optional ORIGINAL_RESPONSE is the unchanged private HTTP write response body or
-MCP text envelope for this principal. No writes, launches or acceptance credit.`);
+MCP text envelope for this principal. For Host copy checks, supply the enabled
+skill object from the isolated Host in a private 0600 JSON file before teardown.
+Use INSTALL_ROOT/../home/.codex for its isolated Codex home. Without this input
+Host copy evidence remains NOT_EVALUATED. No writes, launches or acceptance credit.`);
   } else {
     try {
-      assert(args.length === 2 || args.length === 3);
-      console.log(JSON.stringify(await journey(...args)));
+      const production = args.length === 3 && args.at(-1) === '--production-monitor';
+      if (production) args.pop();
+      const hasSkill = args.at(-2) === '--codex-skill';
+      const skillPath = hasSkill ? args.pop() : undefined;
+      if (hasSkill) args.pop();
+      assert((args.length === 2 || args.length === 3) && !args.includes('--codex-skill'));
+      assert(!hasSkill || skillPath);
+      console.log(JSON.stringify(await journey(args[0], args[1], args[2], skillPath, production)));
     } catch {
       console.error('Blocked observation. Check candidate, selected installation, service and retained receipt. See --help.');
       process.exitCode = 1;

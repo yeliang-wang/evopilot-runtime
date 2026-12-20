@@ -3,18 +3,18 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "3e1b22df5314dbc933917173763e02f04d1630462cd369e6629e055884953c11",
+  "roadmapDigest": "cf282386a6d1e11a5d4fc9fb78b058ed9cb86de1fe558556fceeb3d5f6aa5cd0",
   "pins": {
-    "governance/roadmap-v011.json": "3e1b22df5314dbc933917173763e02f04d1630462cd369e6629e055884953c11",
-    "governance/acceptance-v011.json": "6203f11df89fdd81231f4963b7202aa3808a7b6b15c68ac197e3b5a2727edb44",
-    "docs/architecture/runtime-v011-host-independence.md": "65696815303b5bb9575493658355c1ef5882eb8b6101b8dc4192d471e1c25fb5",
-    "docs/runtime-v011-migration.md": "a86242f6f2f5934ab42d19e538fb624bd1b5a195c9d9880078bd11fd23281a5a",
-    "docs/zh-CN/runtime-v011-migration.md": "06846f730d9f663dbfccf7aed4675afb91a34dddc05751e355536594625c48e0",
-    "governance/release/roadmap-v011.json": "92b50c12860224f83ec4f4b2abe64bd0161f55ad9d5c9e9ec1be1f389d503df0",
-    "docs/roadmap.md": "b3bb4da502c538a364e618d951e5db496b7de31c7dbb692f101f74ab62aaacf4",
-    "docs/architecture/runtime-v011-project-pipeline.md": "bdf58d9a45f210a0c8a4c261c06df24fcbeb033bbee6624e67750ec0e50c93cc",
-    "docs/zh-CN/runtime-v011-project-pipeline.md": "436f16d80b4d32d30fa1828ed7ca4681be21c901e618cccb69c7fe10a55db6f6",
-    "governance/release/target-v011.json": "fa6fbbe23a3a893fc673b362d6e6a117e671d5dc760be7d903729f2bb5bbf1d7"
+    "governance/roadmap-v011.json": "cf282386a6d1e11a5d4fc9fb78b058ed9cb86de1fe558556fceeb3d5f6aa5cd0",
+    "governance/acceptance-v011.json": "91c92744c71715a83b9704a255a7ab8cd69f853f8f32f0df3b484d7bf48b397c",
+    "docs/architecture/runtime-v011-host-independence.md": "29ecbb01c041b7759e7ada473af76aa6e2006e4478a67bb137bf0ef32a20936a",
+    "docs/runtime-v011-migration.md": "d6a177ea532e2fd0625323211a39c9844ebf87f20d57479b75f3ae234fcb87d6",
+    "docs/zh-CN/runtime-v011-migration.md": "0f03aae0ee1ac40e93bd8ad8dbebfed5d2a6a52167afafed196e3b0251e65925",
+    "governance/release/roadmap-v011.json": "50b208c1180ac298efcacef8d92ab7e855d2da3c470e2e609889bf7d6819f4eb",
+    "docs/roadmap.md": "3c203b527d33be14b7655dd55aec7c65247f4b7b08f477e55a8d3453558cd3bf",
+    "docs/architecture/runtime-v011-project-pipeline.md": "3e70816b55ff4df62aa600110cfc93babfa5e2c099e4173b16fe5e3033387937",
+    "docs/zh-CN/runtime-v011-project-pipeline.md": "15848456f7df159286aa195f231691a3d9710b018f06abe5c0d4492ce6ea11ef",
+    "governance/release/target-v011.json": "d63eb45383a44770ed3224d2875fce624a412492bd19748072b1e80935084f37"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -37,7 +37,10 @@
     "test/acceptance/v011/project-matrix.py",
     "test/acceptance/v011/neutral-projects.py",
     "test/ci/neutral-projects-v011.test.py",
-    "test/e2e-v0/README.md"
+    "test/e2e-v0/README.md",
+    "tools/release/runtime-project/adapter.py",
+    "tools/release/runtime-project/contract.json",
+    "test/acceptance/v011/self-production.py"
   ],
   "governance": [
     "governance/roadmap-v011.json",
@@ -229,7 +232,8 @@
         "plugins/codex/skills/evopilot-runtime-expert/references/configuration.md",
         "src/server/mcp.ts",
         "src/server/preview.ts",
-        "src/server/http.ts"
+        "src/server/http.ts",
+        "src/host/plugin.ts"
       ],
       "acceptance": [
         "UI-01",
@@ -294,7 +298,8 @@
         "HOST-06",
         "HOST-07",
         "HOST-08",
-        "PIPE-01"
+        "PIPE-01",
+        "SELF-01"
       ]
     }
   },
@@ -314,5 +319,7 @@
   "pipelineReviewDigest": "b7bc092e56d7144daf8632940ca08b6e1eaf1713046a01c554b2cec084eb26e2",
   "matrixReviewDigest": "2f7311b988d1f270cd4d49343ca8b32dc4948222367630302a92f91e16765e70",
   "integrationDecisionDigest": "f429c754c406677389c65d60b7eada9d881031a53a843bb2cf00f7a8b23e89da",
-  "adapterOnlyDecisionDigest": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
+  "adapterOnlyDecisionDigest": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c",
+  "deliveryDecisionDigest": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac",
+  "selfDecisionDigest": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0"
 }

@@ -161,6 +161,91 @@ class VersionTest(PrivateTest):
         self.assertIs(rs.ci.CHECKS, rs.CHECKS)
 
 
+class PreparationTest(unittest.TestCase):
+    def test_early_inventory_separates_external_resources_from_other_cases(self):
+        import acceptance_v011
+        contract = acceptance_v011.registry()
+        groups = current.read(current.GOV / 'roadmap-v011.json')['preparationGroups']
+        result = current.preparation(contract, groups)
+        self.assertEqual({k: len(v) for k, v in result['byResource'].items()},
+                         dict(desktop=14, model=13, hostBindings=1, humanDecision=2, selfProduction=1, other=58))
+        self.assertEqual(result['missing'], len(contract['pre']))
+        self.assertFalse(result['releaseAuthorized'] or result['formalAcceptance'])
+        for key in ['HOST-02', 'DEL-04']:
+            with self.assertRaises(ValueError):
+                current.preparation(contract, dict(groups, duplicate=[key]))
+
+    def test_reconnect_is_diagnostic_only_and_never_carries_between_candidates(self):
+        import acceptance_v011
+        spec = acceptance_v011.registry()
+        groups = dict(host=['HOST-08'])
+        key = dict(sourceCommit='a'*40, runId=1, attempt=1, artifactId=3,
+                   artifactSha256='b'*64, toolDigest='sha256:'+'c'*64)
+        def row(k):
+            return dict(verified=dict(caseId=k, digest=current.canonical_sha(dict(case=k)), kind='live'))
+        audit = dict(sourceCommit=key['sourceCommit'], run=1, totalPre=len(spec['pre']), post=spec['post'],
+                     attached=spec['requiredSubscenarios'], individual={k: row(k) for k in ('EXEC-01','HOST-08')},
+                     paired={}, coverageCeiling=len(spec['pre']))
+        def review(**changes):
+            frozen = dict(key, audit=audit)
+            expected = dict(key, checkpointDigest=current.canonical_sha(frozen))
+            return current.review_checkpoint(spec, groups, expected, frozen | changes)
+        self.assertEqual(review()['pendingPairs'], ['HOST-08'])
+        self.assertEqual(review()['missing'], len(spec['pre']) - 1)
+        for field in key:
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                review(**{field: 'changed'})
+        frozen = dict(key, audit=audit)
+        wrapped = dict(frozen, attempt=2)
+        with self.assertRaises(ValueError):
+            current.review_checkpoint(spec, groups, dict(key, attempt=2,
+                checkpointDigest=current.canonical_sha(frozen)), wrapped)
+        with self.assertRaises(ValueError):
+            review(audit=dict(audit, coverageCeiling=0))
+        child = audit['paired']['R3-HOST-08'] = row('R3-HOST-08')
+        child['verified']['parentDigest'] = 'wrong'
+        with self.assertRaisesRegex(ValueError, 'parent'):
+            review()
+        child['verified']['parentDigest'] = audit['individual']['HOST-08']['verified']['digest']
+        result = review()
+        self.assertEqual(result['missing'], len(spec['pre']) - 2)
+        self.assertFalse(result['releaseAuthorized'] or result['formalAcceptance'])
+        pipe = audit['individual']['PIPE-01'] = row('PIPE-01')
+        for delta in [dict(digest=''), dict(kind='static')]:
+            with patch.dict(pipe['verified'], delta), self.assertRaisesRegex(ValueError, 'Misdirected'):
+                review()
+        for field, keys in [('scenarioReceipts', spec['pipelineScenarios']),
+                            ('projectReceipts', spec['projectMatrix'] + ['isolation'])]:
+            with self.assertRaisesRegex(ValueError, 'Incomplete project'):
+                review()
+            pipe['verified'][field] = {k: current.canonical_sha(dict(case=k)) for k in keys}
+        self.assertEqual(review()['missing'], len(spec['pre']) - 3)
+
+    def test_runtime_plan_checks_wire_contract_without_registration(self):
+        import project_protocol as wire
+        project = current.read(current.GOV / 'roadmap-v011.json')['runtimeProject']
+        protocol = current.read(current.GOV / 'project-pipeline-v1.json')
+        with patch.object(wire, 'invoke', side_effect=AssertionError('Must not run a project')):
+            result = current.runtime_project_review(project, protocol)
+            self.assertEqual(result['scope'], 'offline-plan-only')
+            self.assertEqual(result['registration'], 'NOT_EVALUATED')
+            self.assertEqual(result['onboarding'], 'REQUIRED_BEFORE_S3')
+            self.assertFalse(result['releaseAuthorized'])
+            with patch.dict(project['onboarding'], before='PUBLIC_VERIFIED'), self.assertRaises(ValueError):
+                current.runtime_project_review(project, protocol)
+            for key, invalid in [('releaseAuthorized', True), ('isolatedEvidence', True),
+                                 ('mode', 'NEW'), ('recovery', 'new-request'), ('action', 'register')]:
+                with patch.dict(protocol['productionAdmission'], {key: invalid}), self.assertRaises(ValueError):
+                    current.runtime_project_review(project, protocol)
+            for delta in [dict(network=True), dict(unknown='retry'), dict(modelCalls=True),
+                          dict(automaticFallback=True), dict(productionAdmission=None)]:
+                with self.assertRaises(ValueError):
+                    current.runtime_project_review(project, dict(protocol, **delta))
+            for action in ('publish', 'promote', 'execute'):
+                with patch.dict(project['reviewPlan']['jobs'][-1], action=action), self.assertRaises(ValueError):
+                    current.runtime_project_review(project, protocol)
+
+
 class SourceTest(unittest.TestCase):
     def setUp(self):
         self.c = dict(version=current.VERSION, repository='example/fixture', repositoryId=42,
@@ -194,7 +279,7 @@ class SourceTest(unittest.TestCase):
 
     def test_ci_uncertain_result_only_observes_original(self):
         self.run.update(status='in_progress')
-        with self.assertRaises(rs.Waiting):
+        with self.assertRaisesRegex(rs.Waiting, 'RESUME_PIPELINE_OBSERVATION'):
             self.observe()
         self.run.update(id=99)
         with self.assertRaises(ValueError):
@@ -227,6 +312,11 @@ class CandidateTest(PrivateTest):
             'plugins/codex/mcp.template.json': b'{}',
             'plugins/codex/skills/evopilot-runtime-expert/SKILL.md': b'Test skill',
         }
+        expert = 'plugins/codex/skills/evopilot-runtime-expert/'
+        guides = ('configuration', 'correction', 'execution', 'recovery', 'usage')
+        self.shipped[expert + 'SKILL.md'] = ''.join('[guide](references/' + name + '.md)\n'
+                                                      for name in guides).encode()
+        self.shipped.update({expert + 'references/' + name + '.md': name.encode() for name in guides})
         self.shipped.update({'tools/release/controller/' + n + '.py': b'# fixture'
                              for n in ('project', 'project_protocol', 'project_store')})
         for name, data in self.shipped.items():
@@ -324,6 +414,57 @@ class CandidateTest(PrivateTest):
     def inspect(self):
         return current._candidate(rs, self.root / 'state', self.source, self.evidence)
 
+    def test_runtime_project_adapter_executes_artifact_checks_and_reconciles_only_known_work(self):
+        # Engineering fixture. Do not open a production ledger or a service.
+        import project_protocol as wire
+        import runpy
+        adapter = rs.ROOT / 'tools/release/runtime-project/adapter.py'
+        namespace = runpy.run_path(str(adapter))
+        root = self.root / 'self-project'
+        source = root / 'source'
+        (root / 'work').mkdir(parents=True, mode=0o700)
+        shutil.copyfile(adapter, root / 'adapter.py')
+        candidate = {k:self.c[k] for k in ('version','repository','repositoryId','sourceCommit',
+                                           'runId','attempt','artifactId','artifactSha256','files')}
+        for name in namespace['project_inputs']():
+            path = source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if name == 'candidate.json':
+                path.write_bytes(wire.canonical(candidate))
+            else:
+                shutil.copyfile((self.run if name.startswith('distribution/') else rs.ROOT) / name, path)
+        cfg = dict(projectId='evopilot-runtime', sourceCommit=candidate['sourceCommit'])
+        run = 'self-qualification'
+        def ask(action, job=None, plan=None, data=None):
+            request = wire.request(cfg, run, action, data or {'intent':'qualification'}, plan, job)
+            response = wire.check_response(request, namespace['handle'](request, root))
+            return request, response
+        self.assertEqual(wire.scan(root)['mode'], 'COMPATIBLE')
+        capabilities = ask('describe')[1]['result']['capabilities']
+        self.assertEqual(set(capabilities), wire.REQUIRED)
+        self.assertEqual(ask('validate')[1]['result']['inputs'], wire.source_pins(root, namespace['project_inputs']()))
+        plan = ask('plan')[1]['result']
+        wire.check_plan(plan, capabilities)
+        for job in plan['jobs']:
+            request, response = ask(job['action'], job, wire.digest(plan))
+            self.assertEqual(response['status'], 'PASS')
+            probe = ask('reconcile', plan=wire.digest(plan), data={'operationId': request['operationId']})[1]
+            self.assertEqual(probe['result']['receipt'], response)
+        self.assertEqual(ask('reconcile', data={'operationId':probe['operationId']})[1]['status'], 'UNKNOWN')
+        before = namespace['verify_result'](root, run)
+        self.assertFalse(before['releaseAuthorized'])
+        self.assertEqual(before['inventoryCount'], len(self.tree))
+        with self.assertRaises(FileExistsError):
+            ask('execute', plan['jobs'][0], wire.digest(plan))
+        with self.assertRaises(ValueError):
+            ask('publish')
+        with self.assertRaises(ValueError):
+            ask('cleanup', plan['jobs'][-1], '0' * 64)
+        self.assertEqual(before, namespace['verify_result'](root, run))
+        (source / 'distribution/source-revision.txt').write_bytes(b'wrong')
+        with self.assertRaises(ValueError):
+            namespace['verify_result'](root, run)
+
     def test_both_logs_cannot_shrink_or_replace_the_same_baseline(self):
         for names in (['case-0'], self.names[:-1] + ['case-0'], self.names[:-1] + ['replacement']):
             self.repin(self.assets(), names)
@@ -334,6 +475,13 @@ class CandidateTest(PrivateTest):
         self.assertEqual(self.inspect()['contract'], self.c)
         self.repin(self.assets(), self.names[:-1] + ['new', 'case-0', 'case-0'])
         with self.assertRaisesRegex(ValueError, 'Regression inventory'):
+            self.inspect()
+
+    def test_same_omission_in_both_packages_does_not_hide_missing_guide(self):
+        key = 'plugins/codex/skills/evopilot-runtime-expert/references/correction.md'
+        del self.tree[key], self.npm[key]
+        self.repin(self.assets(), self.names)
+        with self.assertRaisesRegex(ValueError, 'Incomplete Runtime distribution'):
             self.inspect()
 
     def test_rehashed_inconsistent_assets_never_qualify(self):
@@ -375,6 +523,83 @@ class CandidateTest(PrivateTest):
             self.inspect()
 
 
+class ConnectivityTest(PrivateTest):
+    def test_live_monitor_requires_matching_current_service_and_frozen_grant(self):
+        from product_v011 import SELF
+        from common.sandbox import AcceptanceError
+        plan = dict(contract=dict(artifactSha256='a'*64), toolDigest='fixture', evidence=str(self.root))
+        observed = dict(stale=False, runs=[dict(completed=4)])
+        snap = ({}, dict(serviceId='selected'), dict(monitor=observed))
+        response = subprocess.CompletedProcess([], 0)
+        with patch.object(SELF, '_base', return_value=self.root), \
+                patch.object(SELF, '_snapshot', return_value=snap) as snapshot, \
+                patch.object(SELF, 'collect', return_value={'audit.json': b'index'}), \
+                patch.object(subprocess, 'run', return_value=response) as run:
+            reply = dict(serviceId='selected', projectPipeline=observed)
+            response.stdout = json.dumps(reply).encode()
+            self.assertTrue(current._live_self(plan).startswith('sha256:'))
+            self.assertEqual(run.call_args.args[0][-1], '--production-monitor')
+            self.assertEqual(set(run.call_args.kwargs['env']), {'PATH'})
+            for change in [dict(serviceId='other'), dict(projectPipeline=dict(stale=True, runs=[]))]:
+                response.stdout = json.dumps(dict(reply, **change)).encode()
+                with self.assertRaisesRegex(AcceptanceError, 'monitor mismatch'):
+                    current._live_self(plan)
+            response.stdout = json.dumps(reply).encode()
+            snapshot.side_effect = [snap, ({'changed': True}, *snap[1:])]
+            with self.assertRaisesRegex(AcceptanceError, 'changed during live read'):
+                current._live_self(plan)
+            snapshot.side_effect = None
+            run.side_effect = subprocess.TimeoutExpired('node', 120)
+            with self.assertRaisesRegex(ValueError, 'active SELF-01'):
+                current._live_self(plan)
+
+    def test_fixed_endpoints_anonymous_and_exact_source_only(self):
+        from controller.github import GitHub
+        from product_v011 import DOC_REPO, DOC_PAIRS
+        head = 'a' * 40
+        c = dict(sourceCommit=head, repository=DOC_REPO, repositoryId=1416265295)
+        repo = dict(full_name=DOC_REPO, id=c['repositoryId'], private=False)
+        def call(host, path, method='GET', data=None, headers=None, **kwargs):
+            self.assertEqual(method, 'GET')
+            self.assertIsNone(data)
+            self.assertNotIn('Authorization', headers or {})
+            if host == 'api.github.com':
+                self.assertIn(path, ['/repos/' + DOC_REPO, '/repos/' + DOC_REPO + '/commits/' + head])
+                return 200, None, json.dumps(dict(sha=head) if path.endswith(head) else repo).encode()
+            if host == 'github.com':
+                self.assertEqual(path, '/' + DOC_REPO + '/releases')
+                return 200, None, b'page'
+            self.assertEqual(host, 'raw.githubusercontent.com')
+            prefix = '/' + DOC_REPO + '/' + head + '/'
+            self.assertTrue(path.startswith(prefix))
+            return 200, None, (current.ROOT / path[len(prefix):]).read_bytes()
+        with patch.object(GitHub, '_fetch', side_effect=call) as probe:
+            current._anonymous_preflight(c)
+            self.assertEqual(probe.call_count, 11)
+            self.assertEqual({x.args[1].split(head + '/')[-1] for x in probe.call_args_list[3:]},
+                             {n for pair in DOC_PAIRS for n in pair})
+        for fault in [(200, None, b'changed'), (302, 'https://example.com', b''), (503, None, b'')]:
+            def failed(host, path, *args, **kwargs):
+                return fault if host == 'raw.githubusercontent.com' else call(host, path, *args, **kwargs)
+            with patch.object(GitHub, '_fetch', side_effect=failed), self.assertRaises(ValueError):
+                current._anonymous_preflight(c)
+
+    def test_no_probe_on_unknown_write_or_after_publication(self):
+        c = dict(files={'asset': {}})
+        with rs.closing(rs.ReleaseState(self.root)) as ledger, patch.object(current, '_anonymous_preflight') as probe:
+            ledger.begin('probe', dict(repository='example/fixture', version=current.VERSION))
+            def check(count):
+                current._before_public_write(self.root, 'probe', c)
+                self.assertEqual(probe.call_count, count)
+            check(1)
+            for action, count in [('tag', 1), ('upload:asset', 2), ('publish', 2)]:
+                key = ('probe', 'github.' + action, action, dict(action=action))
+                ledger.claim(*key)
+                check(probe.call_count)
+                ledger.reconcile(*key, dict(id=1))
+                check(count)
+
+
 class RecoveryTest(PrivateTest):
     def setUp(self):
         super().setUp()
@@ -390,11 +615,24 @@ class RecoveryTest(PrivateTest):
             method.start()
             self.addCleanup(method.stop)
         probe = patch('acceptance_v011.candidate', return_value='sha256:' + 'd' * 64)
+        live = patch.object(current, '_live_self', return_value='sha256:' + 'f' * 64)
+        self.production = live.start()
+        self.addCleanup(live.stop)
         self.probe = probe.start()
         self.addCleanup(probe.stop)
 
     def action(self, operation='site', host=None):
         return current.release_check(rs, operation, self.root, 'run', None, None, host=host)
+
+    def test_stopped_or_changed_production_blocks_frozen_site(self):
+        self.action()
+        self.production.side_effect = ValueError('stopped')
+        with self.assertRaisesRegex(ValueError, 'stopped'):
+            self.action('preflight')
+        self.production.side_effect = None
+        self.production.return_value = 'sha256:' + '9' * 64
+        with self.assertRaisesRegex(ValueError, 'stale'):
+            self.action('preflight')
 
     def test_standalone_report_cannot_qualify(self):
         with self.assertRaises((ValueError, RuntimeError, OSError)):
@@ -435,9 +673,25 @@ class RecoveryTest(PrivateTest):
                       validUntil=time.time_ns() // 1_000_000 + 60_000)
         host = ReleaseHost(pins, None, native_ticket=lambda *_: ticket, authorize=lambda *_: False,
                            fresh=lambda *_: self.fail('Unexpected installation'))
-        result = self.action('preflight', host)
+        with patch.object(current, '_anonymous_preflight', side_effect=TimeoutError) as probe:
+            with self.assertRaises(TimeoutError):
+                self.action('preflight', host)
+            probe.assert_called_once()
+        with patch.object(current, '_anonymous_preflight') as probe:
+            result = self.action('preflight', host)
+            probe.assert_called_once()
         self.assertEqual((result['state'], result['scope']), ('READY', 'preflight-only'))
         self.assertFalse(result['releaseAuthorized'])
+        with patch.object(current, '_anonymous_preflight'), \
+                patch.object(ReleaseHost, 'authenticate_native_decision', side_effect=[True, False]), \
+                self.assertRaisesRegex(ValueError, 'expired during probe'):
+            self.action('preflight', host)
+        def revoke(_):
+            self.production.return_value = 'sha256:' + '2' * 64
+        with patch.object(current, '_anonymous_preflight', side_effect=revoke), \
+                self.assertRaisesRegex(ValueError, 'SELF-01 changed during probe'):
+            self.action('preflight', host)
+        self.production.return_value = 'sha256:' + 'f' * 64
         for change in [dict(validUntil=0), dict(reviewDigest='wrong'), dict(sourceCommit='0' * 40)]:
             with patch.dict(ticket, change), self.assertRaisesRegex(ValueError, 'decision'):
                 self.action('preflight', host)
@@ -489,9 +743,12 @@ class R2DeliveryTests(PrivateTest):
             return dict(attempt=key['attempt'], reviewDigest=key['reviewDigest'], releaseId=8,
                         sourceCommit=c['sourceCommit'], cleaned=True, realDesktop=True, auditDigest='audit')
         host.fresh_or_reconcile.side_effect = recover
+        effects = []
         def publish(journal, run_id, *args):
             remote = Mock()
+            remote.sync_main.side_effect = lambda: effects.append('sync')
             def commit(files):
+                effects.append('publish')
                 key = run_id, 'github.publish', 'sha256:'+'a'*64, {'name': 'fixture'}
                 self.assertTrue(journal.claim(*key))
                 journal.reconcile(*key, dict(id=8, assets={'x': 9}))
@@ -500,6 +757,7 @@ class R2DeliveryTests(PrivateTest):
             remote.verify_docs.return_value = {'README.md':'verified'}
             return remote
         with check, patch('acceptance_v011.candidate', return_value='sha256:'+'d'*64), \
+                patch.object(current, '_live_self', return_value='sha256:'+'f'*64), \
                 patch.object(current, '_qualify'), patch.object(rs, 'preview'), \
                 patch.object(rs, 'Promotion', side_effect=publish), \
                 patch('acceptance_v011.published', return_value='sha256:'+'e'*64) as post, \
@@ -510,9 +768,20 @@ class R2DeliveryTests(PrivateTest):
                 return rs.deliver_v011(self.root, 'run', None, None, host=host)
             with self.assertRaises(TimeoutError):
                 resume()
+            for entry in ('_candidate', '_qualify'):
+                with patch.object(current, entry, side_effect=ValueError('expired')), \
+                        self.assertRaisesRegex(ValueError, 'expired'):
+                    resume()
+            self.assertEqual(calls, [(calls[0][0], True)])
             post.assert_not_called()
+            post.side_effect = rs.Waiting('anonymous observation pending')
+            with self.assertRaises(rs.Waiting):
+                resume()
+            self.assertEqual(effects, ['publish'])
+            post.side_effect = None
             result = resume()
-            self.assertEqual(calls, [(calls[0][0], True), (calls[0][0], False)])
+            self.assertEqual(effects, ['publish', 'sync'])
+            self.assertEqual(calls, [(calls[0][0], True)] + [(calls[0][0], False)] * 2)
             self.assertEqual(result['dailyInstallation'], 'NOT_EVALUATED')
             self.assertEqual(result['releaseId'], 8)
             self.assertEqual(post.call_args.args[2]['assetIds'], {'x': 9})

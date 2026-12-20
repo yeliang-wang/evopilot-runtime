@@ -78,5 +78,14 @@
       "reused"
     ],
     "requiresExpiry": true
+  },
+  "productionAdmission": {
+    "action": "admit",
+    "mode": "COMPATIBLE",
+    "anchor": "runtime-production-anchor/v1",
+    "approval": "runtime-production-admission/v1",
+    "recovery": "same-request-only",
+    "isolatedEvidence": false,
+    "releaseAuthorized": false
   }
 }

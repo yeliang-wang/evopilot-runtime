@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { Script } from 'node:vm';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { parse } from 'yaml';
 import { lifecycle, yaml } from '../fixtures/lifecycle-v090.mjs';
+import { runtimePluginMaterial } from '../../dist/host/plugin.js';
+import { verifyInstalledExpert } from '../acceptance/v011/real-journey.mjs';
 import { valueDigest } from '../../dist/lifecycle/base.js';
 import { compileLifecycle } from '../../dist/lifecycle/compiler.js';
 import { startRuntimeServer } from '../../dist/server/http.js';
@@ -163,4 +165,105 @@ test('MCP loopback UI-02/09/11 text parity, original receipts and invalidated pe
   assert.equal((await call('runtime.card.submit',pending,{requestId:'pending',expectedRevision:1})).error.code,'CARD_SCOPE');
   assert.deepEqual((await call('runtime.receipt.read',{requestId:original.requestId})).result,first);
   assert.equal((await call('runtime.status')).result.revision,1);
+});
+
+const skillDir = 'skills/evopilot-runtime-expert/';
+const correction = skillDir + 'references/correction.md';
+const staticFiles = ['.codex-plugin/plugin.json', skillDir + 'SKILL.md', skillDir + 'agents/openai.yaml',
+  ...['configuration','execution','recovery','correction','usage'].map(n => skillDir + 'references/' + n + '.md')];
+const sha = raw => createHash('sha256').update(raw).digest('hex');
+function put(path, bytes) {
+  mkdirSync(dirname(path), {recursive:true,mode:0o700});
+  writeFileSync(path, bytes, {mode:0o600});
+}
+
+function expertFixture(t) {
+  const base = mkdtempSync(join(realpathSync(tmpdir()), 'runtime-expert-'));
+  t.after(() => rmSync(base, {recursive:true,force:true}));
+  const root = join(base, 'runtime'), pkg = join(root, 'package');
+  const repo = resolve(import.meta.dirname, '../..');
+  const source = join(pkg, 'plugins/codex');
+  const manifest = {version:'0.11.0',files:{}};
+  for (const name of [...staticFiles, 'mcp.template.json']) {
+    const raw = readFileSync(join(repo, 'plugins/codex', name));
+    put(join(source, name), raw);
+    manifest.files['plugins/codex/' + name] = {type:'file',bytes:raw.length,sha256:sha(raw)};
+  }
+  put(join(pkg, 'package.json'), JSON.stringify({version:manifest.version}));
+  put(join(pkg, 'dist/host/header-helper.js'), '// never run');
+  const tokenRef = join(root, 'client.json'), connection = join(root, 'connection.json');
+  put(tokenRef, 'unusable fixture');
+  put(connection, JSON.stringify({schema:'runtime-host-connection/v1',workspaceId:'fixture',projectId:'alpha',
+    principalId:'host',serviceId:'fixture',origin:'http://127.0.0.1:19000',version:manifest.version,tokenRef}));
+  return {base,root,source,manifest,generate:() => runtimePluginMaterial(pkg,connection,realpathSync(process.execPath))};
+}
+
+test('Runtime Expert material includes all five guides and enforces the static file boundary', t => {
+  const {base,source,generate} = expertFixture(t);
+  put(join(source, skillDir, 'references/unlisted.md'), 'not a plugin resource');
+  const {files} = generate();
+  assert.deepEqual([...files.keys()].sort(), [...staticFiles,'.mcp.json'].sort());
+  for (const name of staticFiles) assert.deepEqual(files.get(name), readFileSync(join(source, name)));
+  const path = join(source, correction);
+  const retained = join(base, 'retained.md');
+  put(retained, readFileSync(path));
+  rmSync(path);
+  assert.throws(generate, {code:'ENOENT'});
+  symlinkSync(retained, path);
+  assert.throws(generate, {code:'PLUGIN_CONTENT'});
+  rmSync(path);
+  put(path, Buffer.alloc(65537));
+  assert.throws(generate, {code:'PLUGIN_CONTENT'});
+});
+
+test('Runtime Expert observation rejects incomplete, changed or misdirected installed guides', t => {
+  const {base,root,manifest,generate} = expertFixture(t);
+  const market = 'evopilot-runtime-' + sha(root).slice(0, 16);
+  const staged = join(root, 'plugin');
+  const cache = join(base, 'home/.codex/plugins/cache', market, 'evopilot-runtime', manifest.version);
+  const skill = {enabled:true,name:'evopilot-runtime:evopilot-runtime-expert',pluginId:'evopilot-runtime@' + market,
+    path:join(cache, skillDir, 'SKILL.md')};
+  const check = () => verifyInstalledExpert(root, manifest, skill);
+  const {files} = generate();
+  for (const dir of [staged,cache]) {
+    for (const [name,raw] of files) put(join(dir, name), raw);
+  }
+  assert.equal(verifyInstalledExpert(root, manifest).codexExpert, 'NOT_EVALUATED');
+  assert.equal(verifyInstalledExpert(root, manifest, {...skill,path:join(staged, skillDir, 'SKILL.md'),
+    pluginId:null}).codexExpert.source, 'installation');
+  const {codexExpert} = check();
+  assert.equal(codexExpert.source, 'cache');
+  assert.equal(codexExpert.expert['references/correction.md'], sha(files.get(correction)));
+  for (const change of [{enabled:false},{pluginId:'foreign'},{path:join(root,'package/plugins/codex',skillDir,'SKILL.md')}])
+    assert.throws(() => verifyInstalledExpert(root, manifest, {...skill,...change}));
+  for (const dir of [staged,cache]) {
+    const path = join(dir, correction);
+    rmSync(path); // Reproduce the old generator's exact omission.
+    assert.throws(check, {code:'ENOENT'});
+    symlinkSync(join(root, 'package/plugins/codex', correction), path);
+    assert.throws(check);
+    rmSync(path);
+    put(path, Buffer.alloc(files.get(correction).length));
+    assert.throws(check);
+    put(path, files.get(correction));
+  }
+  // Even a matching manifest and two byte-identical copies cannot legitimize
+  // broken links, removed instructions, path escapes or missing headings.
+  for (const [name,find,replacement] of [
+    ['SKILL.md','[correction](references/correction.md)',''],
+    ['SKILL.md','references/correction.md','references/execution.md'],
+    ['SKILL.md','references/correction.md','../references/correction.md'],
+    ['SKILL.md','references/correction.md','references/%2e%2e/correction.md'],
+    ['references/configuration.md','(execution.md)','(recovery.md)'],
+    ['references/configuration.md','## Role workflows and delegated tasks','## Removed'],
+  ]) {
+    const key = skillDir + name, pin = manifest.files['plugins/codex/' + key];
+    const raw = Buffer.from(files.get(key).toString().replace(find,replacement));
+    for (const dir of [staged,cache]) put(join(dir,key),raw);
+    manifest.files['plugins/codex/' + key] = {...pin,bytes:raw.length,sha256:sha(raw)};
+    assert.throws(check);
+    manifest.files['plugins/codex/' + key] = pin;
+    for (const dir of [staged,cache]) put(join(dir,key),files.get(key));
+  }
+  assert.deepEqual(check().codexExpert, codexExpert);
 });

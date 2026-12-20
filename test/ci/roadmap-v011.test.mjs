@@ -7,7 +7,7 @@ import {evaluateV011,coversMilestone,validateModelAccess,validateVersionScope} f
 
 const root = resolve(import.meta.dirname,'../..');
 const scope = {mode:'gate',intent:'runtime-v0.11/M2: bounded runner',files:['src/orchestration/executor.ts']};
-test('R3 requires the original 88 conditions',()=>assert.equal(evaluateV011(root,{mode:'check'}).status,'VALID'));
+test('R3 preserves 88 original main cases and requires SELF-01 before DEL-04',()=>assert.equal(evaluateV011(root,{mode:'check'}).status,'VALID'));
 test('a plan does not authorize an implementation file',()=>assert.equal(evaluateV011(root,scope).status,'BLOCKED'));
 test('old grants cannot select an unrecognized work packet',()=>assert.equal(evaluateV011(root,{...scope,intent:'runtime-v0.11/M13: new executor'}).status,'UNKNOWN'));
 test('roadmap check cannot authorize promotion',()=>{
@@ -147,5 +147,42 @@ test('adapter-only amendment admits only generated projects in the reviewed file
     const copy=structuredClone(inputs);
     change(copy);
     assert.throws(()=>checkPipelineScope(...copy));
+  }
+});
+
+test('delivery repair preserves the original write boundary and both reviewed subjects',async()=>{
+  const {checkDeliveryScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const inputs=['target','roadmap','release/roadmap'].map(name=>
+    JSON.parse(readFileSync(join(root,'governance',name+'-v011.json'))));
+  checkDeliveryScope(...inputs);
+  const [target,roadmap]=inputs;
+  const intent='runtime-v0.11/M12: DELIVERY-REPAIR Expert guides and public reads';
+  const paths=implementationPaths(target,roadmap,'M12',intent);
+  assert(paths.includes('src/host/plugin.ts')&&!paths.includes('tools/release/controller/github.py'));
+  assert.deepEqual(implementationPaths(target,roadmap,'M11',intent),[]);
+  for(const mutate of [r=>r[1].deliveryRepair.method='POST',r=>r[2].deliveryRepair.attempts++,
+    r=>r[2].deliveryRepair.transientHttp.push(403),r=>r[1].deliveryRepair.expertGuides.splice(1,1),
+    r=>r[1].deliveryScope.paths.push('src/index.ts'),r=>r[0].deliveryDecisionDigest='']){
+    const changed=structuredClone(inputs);mutate(changed);assert.throws(()=>checkDeliveryScope(...changed));
+  }
+});
+
+test('SELF-01 keeps production admission separate from generated PIPE-01 projects',async()=>{
+  const {checkSelfScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const inputs=['target','roadmap','release/roadmap','acceptance'].map(n=>
+    JSON.parse(readFileSync(join(root,'governance',n+'-v011.json'))));
+  checkSelfScope(...inputs);
+  const [t,r]=inputs;
+  const paths=(key,name)=>implementationPaths(t,r,key,'runtime-v0.11/'+key+': '+name+' first admission');
+  assert(paths('M12','SELF-01').includes('tools/release/runtime-project/adapter.py'));
+  for(const alias of ['SELF_01','self-01','SELF 01','SELF-01:'])assert.deepEqual(paths('M12',alias),[]);
+  assert.deepEqual(paths('M1','SELF-01'),[]);
+  for(const mutate of [v=>v[2].runtimeProject.onboarding.before='post',v=>v[2].sequence.reverse(),
+    v=>v[1].selfProduction.otherProjects=true,v=>v[3].selfProduction.successSequence=2,
+    v=>v[0].selfDecisionDigest='',v=>v[3].cases.find(x=>x.id==='SELF-01').phase='post',
+    v=>v[2].selfProduction.independentReadback=false,v=>v[0].workPackets.M1.acceptance.push('SELF-01')]){
+    const copy=structuredClone(inputs);
+    mutate(copy);
+    assert.throws(()=>checkSelfScope(...copy));
   }
 });

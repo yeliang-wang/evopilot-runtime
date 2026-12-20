@@ -15,12 +15,13 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
 import sys
 import tarfile
 import zipfile
 import zlib
 
-from common import run as ci
+from common import release_learning as learning, run as ci
 from common.release_lifecycle import private_path, read, read_bytes, require, Waiting
 from common.source_tree import file_digest
 from common.store import RunStore, canonical_sha
@@ -40,6 +41,8 @@ HISTORICAL_INPUTS = 'sha256:ecdb359e92746696d70768019b02b32b79a694c395ba6488333f
 # enforced separately by the product Roadmap and its own work packets.
 ROOTS = ('governance/release/', 'tools/release/', 'test/e2e-v0/', 'test/test-common/e2e/', 'test/ci/')
 PACKET = {
+    'tools/release/runtime-project/adapter.py', 'tools/release/runtime-project/contract.json',
+    'test/acceptance/v011/self-production.py',
     'governance/release/roadmap-v011.json', 'governance/release/target-v011.json',
     'tools/release/controller/index.py', 'tools/release/controller/v011.py',
     'test/e2e-v0/versions/0.11.0.json', 'test/e2e-v0/versions/0.11.0-contract.json',
@@ -52,6 +55,8 @@ PACKET = {
     'governance/release/project-pipeline-v1.json', 'test/e2e-v0/README.md',
     'test/acceptance/v011/neutral-projects.py', 'test/ci/neutral-projects-v011.test.py',
 }
+EXPERT_GUIDES = ('configuration', 'correction', 'execution', 'recovery', 'usage')
+EXPERT_ROOT = 'plugins/codex/skills/evopilot-runtime-expert/'
 CHECKS = tuple(ci.Check(name, 'test/ci/release-' + name + '.test.py',
                         r'^Ran [1-9][0-9]* tests? in .+\n\nOK\n?\Z')
                for name in ('sandbox-v011', 'acceptance-v011')) + (
@@ -94,7 +99,9 @@ def _scope(paths):
     guide = 'test/e2e-v0/README.md'
     frozen[guide] = sha256(_git(ROOT, 'show', BASELINE + ':' + guide)).hexdigest()
     require(canonical_sha(frozen) == HISTORICAL_INPUTS, 'Historical RS1 input drift')
-    return canonical_sha({**frozen, **{name: _pin(ROOT / name) for name in PACKET}})
+    # The independent service observer also runs during production qualification.
+    observers = {'test/acceptance/v011/' + name + '.mjs' for name in ('real-journey', 'release-readback')}
+    return canonical_sha({**frozen, **{name: _pin(ROOT / name) for name in PACKET | observers}})
 
 
 def gate(rs):
@@ -134,7 +141,8 @@ def gate(rs):
                           requiredSubscenarios=['HOST-08', 'HOST-03', 'ORCH-01', 'ORCH-04',
                                                 'REC-01', 'AUTH-07', 'BUD-01', 'DASH-02'],
                           amendmentSha256='399946ac2c2267b2a20fd51aed37b38859a3766082134c17be993d9bdf6cb519',
-                          language='Python', sequence=original['sequence'],
+                          language='Python', sequence=[*original['sequence'][:6], 'self-production',
+                                                       *original['sequence'][6:]],
                           upstream=rs.parity()['commit'],
                           reviewSha256='d9ad226990074b5f94e4981385d4a902ae21ce385ed6baa5b9bdd731bd2ea82e',
                           historical=dict(version='0.10.0', source=BASELINE, toolDigest=HISTORICAL_TOOL,
@@ -168,9 +176,23 @@ def gate(rs):
     pipeline = ['EQ-%02d' % n for n in range(1, 19)]
     require(roadmap.get('pipelineScenarios') == policy.get('pipelineScenarios') == pipeline
             and roadmap.get('pipelineReviewSha256') == policy['pipelineScope']['reviewSha256']
-            and policy.get('pre') == 88, 'Project pipeline scope mismatch')
+            and policy.get('pre') == 89, 'Project pipeline scope mismatch')
+    self_policy = dict(caseId='SELF-01', phase='pre', projectId='evopilot-runtime', mode='COMPATIBLE',
+                       distribution='immutable-source-ci', domain='persistent-owner', successSequence=1,
+                       independentReadback=True, postContinuity='DEL-04', otherProjects=False, releaseAuthorized=False)
+    require(policy.get('selfProduction') == roadmap.get('selfProduction') == self_policy
+            and policy['selfScope']['decisionSha256'] == target['selfDecisionDigest']
+            == policy['selfDecisionSha256'] == roadmap['selfDecisionSha256']
+            and roadmap['sequence'][5:9] == ['source-ci', 'self-production', 'candidate-acceptance', 'independent-decision'],
+            'Runtime first production admission required')
+    decision = policy['deliveryScope']['decisionSha256']
+    require(decision == target['deliveryDecisionDigest'] == policy['deliveryDecisionSha256']
+            == roadmap['deliveryDecisionSha256'] and policy['deliveryRepair'] == roadmap['deliveryRepair']
+            == dict(phase='DEL-04', method='GET', attempts=3, transientHttp=[502, 503, 504],
+                    reuseWrites=False, prePublishProbe=True, expertGuides=list(EXPERT_GUIDES)),
+            'Delivery repair scope drift')
     _expect(roadmap['qualification'], dict(**original['qualification'], requireCurrentToolDigest=True,
-                                          requireIndependentDecision=True, pre=88, post=['DEL-04'], deferred=[]),
+                                          requireIndependentDecision=True, pre=89, post=['DEL-04'], deferred=[]),
             'RS1 R3 qualification')
     inventory = read(GOV / 'acceptance.json')
     require(list(inventory['required']) == packet['acceptance'] == ['R%02d' % n for n in range(1, 13)]
@@ -178,12 +200,13 @@ def gate(rs):
             and inventory['required']['R12']['requiresLive'] is True, 'Engineering inventory mismatch')
     import acceptance_v011
     c = acceptance_v011.registry()
-    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 88
+    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 89
             and canonical_sha(c['adapterOnlyPolicy']) == canonical_sha(adapter_policy)
             and c.get('projectMatrix') == matrix and c.get('crossProjectIsolation') is True
+            and 'SELF-01' in c['pre'] and c['selfProduction'] == self_policy
             and 'PIPE-01' in c['pre'] and c.get('pipelineScenarios') == pipeline
             and 'DEL-04' not in c['pre'] and c['post'] == ['DEL-04'] and c['deferred'] == [],
-            'Require 88 pre-release cases and DEL-04 after publication')
+            'Require 89 pre-release cases and DEL-04 after publication')
     require(c.get('revision') == 'R3' and c.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'R3 requires all eight additional scenario receipts')
     return c, tool
@@ -216,6 +239,88 @@ def _private(path, *, directory=False):
     return path
 
 
+def runtime_project_review(project, protocol):
+    """Check our own draft against the shared wire contract. Never bind or dispatch a project."""
+    import project_protocol as wire
+    _expect(project, dict(projectId='evopilot-runtime', mode='COMPATIBLE', schema=wire.SCHEMA,
+                          engine='tools/release/controller/index.py', ci='.github/workflows/ci.yml',
+                          onboarding=dict(before='S3', distribution='immutable-source-ci',
+                              productionSequence=1, requirePackageDigest=True,
+                              externalEffects='authorized-release-host-only')), 'Runtime project boundary')
+    admission = dict(action='admit', mode='COMPATIBLE', anchor='runtime-production-anchor/v1',
+                     approval='runtime-production-admission/v1', recovery='same-request-only',
+                     isolatedEvidence=False, releaseAuthorized=False)
+    require(isinstance(protocol.get('productionAdmission'), dict)
+            and canonical_sha(protocol['productionAdmission']) == canonical_sha(admission),
+            'Unexpected production admission authority')
+    require(protocol['modelCalls'] is False and protocol['automaticFallback'] is False and
+            protocol['mode'] == 'isolated' and protocol['network'] is False and
+            protocol['required'] and set(protocol['required']) == wire.REQUIRED and
+            protocol['request'] == 'project-pipeline-request/v1' and
+            protocol['response'] == 'project-pipeline-response/v1' and
+            protocol['unknown'] == 'reconcile-only', 'Unexpected adapter contract')
+    plan = project['reviewPlan']
+    wire.check_plan(plan, wire.REQUIRED)
+    require([(job['id'], job['action']) for job in plan['jobs']] ==
+            [('inventory', 'execute'), ('checkpoint', 'verify'), ('audit', 'readback'), ('cleanup', 'cleanup')],
+            'Unexpected Runtime review jobs')
+    return dict(projectId=project['projectId'], mode=project['mode'], schema=wire.SCHEMA,
+                scope='offline-plan-only', onboarding='REQUIRED_BEFORE_S3', registration='NOT_EVALUATED',
+                planDigest=wire.digest(plan), releaseAuthorized=False)
+
+
+def preparation(contract, groups, *, observed=(), paired=()):
+    """Planning inventory only. Never consume this summary as an acceptance receipt."""
+    pre, required = set(contract['pre']), set(contract['requiredSubscenarios'])
+    indexed = [case for cases in groups.values() for case in cases]
+    require(len(indexed) == len(set(indexed)) and set(indexed) <= pre and required <= pre,
+            'Unknown or overlapping preparation groups')
+    seen, children = set(observed), set(paired)
+    require(seen <= pre and children <= required & seen, 'Unknown or orphaned preparation entry')
+    pending = (required & seen) - children
+    missing = (pre - seen) | pending
+    by_resource = {key: sorted(missing.intersection(cases)) for key, cases in groups.items()}
+    by_resource['other'] = sorted(missing.difference(indexed))
+    return dict(scope='planning-only', releaseAuthorized=False, formalAcceptance=False,
+                total=len(pre), missing=len(missing), pendingPairs=sorted(pending), byResource=by_resource)
+
+
+def review_checkpoint(contract, groups, expected, checkpoint):
+    """Summarize a previously audited index. Only accept the original locked identity."""
+    fields = ('sourceCommit', 'runId', 'attempt', 'artifactId', 'artifactSha256', 'toolDigest')
+    require(all(expected.get(k) and expected[k] == checkpoint.get(k) for k in fields),
+            'Checkpoint identity changed')
+    audit = checkpoint['audit']
+    require(canonical_sha(checkpoint) == expected['checkpointDigest'] and
+            audit['sourceCommit'] == expected['sourceCommit']
+            and audit['run'] == expected['runId']
+            and audit['totalPre'] == len(contract['pre']) and audit['attached'] == contract['requiredSubscenarios']
+            and audit['post'] == contract['post'], 'Stale observation index')
+    rows, paired = audit['individual'], audit['paired']
+    catalog = read(SUITE.parent / 'cases/product/lifecycle-v011.json')
+    kinds = {case['id']: case['kind'] for case in catalog['cases'] + catalog['subscenarios']}
+    for key, row in list(rows.items()) + list(paired.items()):
+        observation = row['verified']
+        require(key in kinds and observation['caseId'] == key and observation['kind'] == kinds[key]
+                and re.fullmatch('sha256:[0-9a-f]{64}', observation.get('digest', '')),
+                'Misdirected observation')
+        if key == 'PIPE-01':
+            for field, names in [('scenarioReceipts', set(contract['pipelineScenarios'])),
+                                 ('projectReceipts', set(contract['projectMatrix']) | {'isolation'})]:
+                proofs = observation.get(field, {})
+                require(isinstance(proofs, dict) and set(proofs) == names and
+                        all(isinstance(v, str) and re.fullmatch('sha256:[0-9a-f]{64}', v)
+                            for v in proofs.values()) and len(set(proofs.values())) == len(names),
+                        'Incomplete project checkpoint')
+    parents = []
+    for key, row in paired.items():
+        parent = key.removeprefix('R3-')
+        require(key == 'R3-' + parent and parent in rows and row['verified']['kind'] == 'live' and
+                row['verified']['parentDigest'] == rows[parent]['verified']['digest'], 'Wrong parent')
+        parents.append(parent)
+    return preparation(contract, groups, observed=rows, paired=parents)
+
+
 def readiness(rs, directory):
     _private(directory, directory=True)
     report = private_json(directory / 'result.json')
@@ -227,7 +332,13 @@ def readiness(rs, directory):
         require(report['status'] == 'PASS' and report['runId'] and
                 ci.read_current_receipt(directory, report['runId'], binding) == report,
                 'Missing or stale 0.11.0 self-tests')
-    return dict(state='READY', scope='sandbox-only', releaseAuthorized=False,
+    # Surface resource dependencies before building a new candidate. Never inspect credentials.
+    import acceptance_v011
+    project = read(GOV / 'roadmap-v011.json')
+    inventory = preparation(acceptance_v011.registry(), project['preparationGroups'])
+    inventory['runtimeProject'] = runtime_project_review(project['runtimeProject'],
+                                                         read(GOV / 'project-pipeline-v1.json'))
+    return dict(state='READY', scope='sandbox-only', releaseAuthorized=False, preparation=inventory,
                 receiptDigest=canonical_sha(report), **binding)
 
 
@@ -251,7 +362,10 @@ def observe_ci(c, get):
     for key in ('repository', 'head_repository'):
         _expect(run.get(key), repo, key)
     if run['status'] in ('queued', 'in_progress'):
-        raise Waiting('Observe the original source CI run')
+        advice = learning.recovery_action('PIPELINE_OBSERVATION_TIMEOUT', stage='PIPELINE_OBSERVATION',
+            mutation_state='READ_ONLY', expected_pipeline_id=c['runId'], observed_pipeline_id=run['id'],
+            pipeline_state='running')
+        raise Waiting('Observe the original source CI run: ' + advice)
     _expect(run, dict(status='completed', conclusion='success'), 'CI outcome')
     artifact = get(c, 'actions/artifacts/%d' % c['artifactId'])
     _expect(artifact, dict(id=c['artifactId'], expired=False, name=f'evopilot-runtime-{source}-package',
@@ -392,10 +506,17 @@ def verify_packages(c, candidate, distribution):
     required = {'package.json', 'dist/index.js', 'dist/index.d.ts', 'dist/server/cli.js',
                 'dist/installation/installer.js', 'dist/host/header-helper.js', 'dist/dashboard/index.html',
                 plugin, 'plugins/codex/mcp.template.json', 'plugins/codex/skills/evopilot-runtime-expert/SKILL.md'}
+    required.update(EXPERT_ROOT + 'references/' + guide + '.md' for guide in EXPERT_GUIDES)
     required.update('tools/release/controller/' + n + '.py'
                     for n in ('project', 'project_protocol', 'project_store'))
     require(required <= npm.keys() and all(npm[key]['bytes'] > 0 for key in required),
             'Incomplete Runtime distribution')
+    # Keep the explicit list independent from the installer's copy list.
+    skill = read_bytes(candidate / EXPERT_ROOT / 'SKILL.md')
+    for guide in EXPERT_GUIDES:
+        link = 'references/' + guide + '.md'
+        require(('](' + link + ')').encode() in skill and npm[EXPERT_ROOT + link]['bytes'] <= 65536,
+                'Missing or oversized Expert guide: ' + guide)
     # npm excludes .gitignore from shipped directories. Every other declared
     # source entry must match the clean Git checkout, including the plugin.
     tracked = _git(candidate, 'ls-tree', '-rz', '--name-only', c['sourceCommit'], '--',
@@ -466,6 +587,30 @@ def _candidate(rs, directory, candidate, evidence):
                 candidate=str(candidate), evidence=str(evidence), sourceCi=ci_run, regressions=logs)
 
 
+def _live_self(plan):
+    # Outside the offline suite. An independent read-only client checks launchd
+    # and the pinned service before sending a credential to its loopback origin.
+    from product_v011 import SELF
+    c, tool, evidence = plan['contract'], plan['toolDigest'], Path(plan['evidence'])
+    root = SELF._base() / 'candidates' / c['artifactSha256']
+    before = SELF._snapshot(c, tool, evidence)
+    _, ctx, expected = before
+    try:
+        reply = subprocess.run(['node', str(ROOT / 'test/acceptance/v011/real-journey.mjs'),
+                                str(evidence), str(root), '--production-monitor'],
+                               cwd=ROOT, env={'PATH': '/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin'},
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               stdin=subprocess.DEVNULL, check=True, timeout=120)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError('Cannot verify the active SELF-01 service') from exc
+    require(len(reply.stdout) <= 1 << 20, 'Oversized service observation')
+    SELF.exact(_json(reply.stdout), dict(serviceId=ctx['serviceId'], projectPipeline=expected['monitor']),
+               'Live SELF-01 monitor mismatch')
+    observations = SELF.collect(c, tool, evidence)
+    SELF.exact(SELF._snapshot(c, tool, evidence), before, 'Production changed during live read')
+    return canonical_sha({name: sha256(data).hexdigest() for name, data in observations.items()})
+
+
 def _site(rs, journal, run_id, directory, plan, *, readonly, delivery=False):
     """Freeze a unique S3 attempt. Lost responses allow observation only."""
     import acceptance_v011
@@ -485,7 +630,8 @@ def _site(rs, journal, run_id, directory, plan, *, readonly, delivery=False):
     args = (directory / 'acceptance-v011', run_id, c, tool, rs.github_get, Path(plan['evidence']))
     receipt = acceptance_v011.candidate(*args, readonly, binding=binding)
     require(re.fullmatch('sha256:[a-f0-9]{64}', receipt), 'Missing S3 receipt')
-    proof = dict(attempt=request, reportDigest=receipt)
+    observed = _live_self(plan)
+    proof = dict(attempt=request, reportDigest=receipt, productionDigest=observed)
     if readonly:
         require(journal.receipt(run_id, 'S3') == proof, 'Missing or stale S3 receipt')
     else:
@@ -496,6 +642,39 @@ def _site(rs, journal, run_id, directory, plan, *, readonly, delivery=False):
         'Unreconciled operation')
     review = canonical_sha(dict(plan=plan, site=proof))
     return dict(plan, contract=dict(c, reviewDigest=review), site=proof)
+
+
+def _anonymous_preflight(c):
+    """Use the same anonymous transport as DEL-04, before creating the tag or making the draft public."""
+    from controller.github import GitHub
+    from product_v011 import DOC_PAIRS, DOC_REPO
+    head = c['sourceCommit']
+    require(c['repository'] == DOC_REPO and c['repositoryId'] == 1416265295
+            and re.fullmatch('[0-9a-f]{40}', head), 'Wrong public probe subject')
+    base = '/repos/' + DOC_REPO
+    remote = GitHub('')
+    repo = remote.api(base, public=True)
+    require(repo['full_name'] == DOC_REPO and repo['id'] == c['repositoryId']
+            and repo['private'] is False, 'Unexpected public repository')
+    require(remote.api(base + '/commits/' + head, public=True)['sha'] == head, 'Public source changed')
+    status, _, page = remote._fetch('github.com', '/' + DOC_REPO + '/releases')
+    require(status == 200 and page, 'Public releases unavailable')
+    names = [name for pair in DOC_PAIRS for name in pair]
+    require(len(names) == len(set(names)) == 8, 'Public probe coverage changed')
+    for name in names:
+        status, _, content = remote._fetch('raw.githubusercontent.com', '/' + DOC_REPO + '/' + head + '/' + name)
+        require(status == 200 and sha256(content).hexdigest() == _pin(ROOT / name),
+                'Anonymous preflight mismatch: ' + name)
+
+
+def _before_public_write(directory, run_id, contract):
+    # Do not issue a new connectivity probe during recovery of a pending write or after publication.
+    with closing(ReleaseState(directory, read_only=True)) as ledger:
+        if ledger.has_intent(run_id, 'github.publish') or ledger.status(run_id)['pending']:
+            return
+        if not ledger.has_intent(run_id, 'github.tag') or all(
+                ledger.receipt(run_id, 'github.upload:' + name) for name in contract['files']):
+            _anonymous_preflight(contract)
 
 
 def _qualify(rs, directory, run_id, plan, host, *, synced=False):
@@ -513,6 +692,9 @@ def _qualify(rs, directory, run_id, plan, host, *, synced=False):
     facts = dict(R11='sandbox-only', R12=proof, main=main)
     require(host.qualified(plan, facts, read(GOV / 'acceptance.json')) is True and
             host.authenticate_native_decision(plan, run_id) is True, 'Exact current decision required')
+    _before_public_write(directory, run_id, c)
+    require(_live_self(plan) == plan['site']['productionDigest'], 'SELF-01 changed during probe')
+    require(host.authenticate_native_decision(plan, run_id) is True, 'Decision expired during probe')
     return dict(state='READY', scope='preflight-only', version=VERSION, planDigest=canonical_sha(plan),
                 r12Digest=proof['journalDigest'], reviewDigest=c['reviewDigest'], releaseAuthorized=False)
 

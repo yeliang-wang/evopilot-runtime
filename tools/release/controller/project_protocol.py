@@ -88,6 +88,58 @@ def write(path, raw, replace=False):
         Path(stage).unlink(missing_ok=True)
 
 
+def private_record(path):
+    directory(path.parent)
+    need(path.lstat().st_mode & 0o777 == 0o600, 'PRIVATE_RECORD_REQUIRED')
+    return parse(file(path))
+
+
+def hex_digest(value):
+    return isinstance(value, str) and re.fullmatch('[0-9a-f]{64}', value)
+
+
+def service_id(value):
+    return isinstance(value, str) and re.fullmatch(
+        r'(?:[a-z][a-z0-9-]{0,63}|[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+        r'[89ab][0-9a-f]{3}-[0-9a-f]{12})', value)
+
+
+def production_anchor(base):
+    """The owner provisions this identity independently. Never bootstrap it from a request."""
+    directory(base)
+    home = directory(base / 'registry')
+    info = home.stat()
+    anchor = private_record(base / 'anchor.json')
+    need(set(anchor) == {'schema','serviceId','ownerUid','home','device','inode','registryId'}
+         and anchor['schema'] == 'runtime-production-anchor/v1'
+         and all(type(anchor[k]) is int for k in ('ownerUid','device','inode'))
+         and (anchor['ownerUid'],anchor['device'],anchor['inode']) == (os.getuid(),info.st_dev,info.st_ino)
+         and anchor['home'] == str(home) and hex_digest(anchor['registryId'])
+         and service_id(anchor['serviceId']), 'DOMAIN_DRIFT')
+    return anchor
+
+
+def admission(base, anchor, request_id):
+    """Only the fixed local owner's explicit, single-request approval can authorize admission."""
+    row = private_record(base / 'approvals' / (identifier(request_id)+'.json'))
+    pins = ('anchorDigest','candidateDigest','toolDigest','controllerDigest','configDigest',
+            'decisionDigest','rollbackDigest')
+    need(set(row) == {'schema','serviceId','requestId','projectId','repository','repositoryId','sourceCommit',
+                      'root','validUntil','previous',*pins}
+         and row['schema'] == 'runtime-production-admission/v1'
+         and row['requestId'] == request_id and identifier(row['projectId'])
+         and service_id(row['serviceId'])
+         and (row['serviceId'] == anchor['serviceId'] if row['previous'] is None else identifier(row['previous']))
+         and all(hex_digest(row[k]) for k in pins) and row['anchorDigest'] == digest(anchor)
+         and re.fullmatch('[0-9a-f]{40}',row['sourceCommit'])
+         and re.fullmatch('[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}/[A-Za-z0-9_-][A-Za-z0-9_.-]{0,127}',
+                          row['repository'])
+         and type(row['repositoryId']) is int and row['repositoryId'] > 0
+         and type(row['validUntil']) is int and 0 < row['validUntil'] < 2**53
+         and isinstance(row['root'], str) and Path(row['root']).is_absolute(), 'ADMISSION_DRIFT')
+    return row
+
+
 def scan(root):
     source = directory(root / 'source', False)
     known = ('tools/gitlab/release_lifecycle.py', 'tools/release/controller/index.py',
@@ -246,7 +298,7 @@ def check_plan(plan, capabilities):
     need(jobs[0]['action'] == 'execute' and phase == 'cleanup', 'REQUIRED_STAGE')
 
 
-# Applied to the complete subprocess tree. Only local isolated rehearsals are supported.
+# Applied to the complete subprocess tree, including owner-admitted jobs.
 POLICY = r'''
 (version 1)
 (allow default)

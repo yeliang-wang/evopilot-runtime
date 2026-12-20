@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -IB
-"""Deterministic isolated project pipeline controller. No publication authority."""
+"""Deterministic local project pipeline controller. No publication authority."""
 import argparse
 from contextlib import closing
 import os
@@ -15,8 +15,9 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(HERE))
 from project_protocol import (ACTIONS, REQUIRED, canonical, check_plan, check_response, digest,
                               directory, fingerprint, identifier, init, invoke, need, request, source_pins, verify_config,
-                              protection, client_params, referenced_jobs)
-from project_store import Ledger, locked, summary
+                              protection, client_params, referenced_jobs, admission, production_anchor)
+from project_store import (Ledger, locked, summary, production_base, registry, overlap,
+                           flush_directory)
 
 SETUP = ('scan', 'init', 'bind', 'migrate', 'rollback')
 TASKS = ('start', 'resume', 'status', 'reconcile', 'evidence')
@@ -58,14 +59,107 @@ def register(db, args, root):
         db.register(pending)
         return dict(state='REGISTERED', mode=cfg['mode'], capabilities=pending['capabilities'])
     db.check_root(root, None)
-    desc = invoke(root, request(cfg, 'registration', 'describe', {}), valid_until=args.valid_until)
+    frozen = observe(root,cfg,pinned)
+    db.register(frozen)
+    return dict(state='REGISTERED', mode=cfg['mode'], capabilities=frozen['capabilities'])
+
+
+def observe(root, cfg, pinned):
+    expiry = pinned.get('validUntil')
+    desc = invoke(root, request(cfg, 'registration', 'describe', {}), valid_until=expiry)
     caps = desc['response']['result'].get('capabilities')
     need(desc['response']['status'] == 'PASS' and isinstance(caps, list) and
          len(caps) == len(set(caps)) and REQUIRED <= set(caps) <= ACTIONS, 'CAPABILITIES_REQUIRED')
-    validation = validated(root, cfg, 'registration', args.valid_until)
-    need(cfg == verify_config(root, args.project, args.source), 'BINDING_DRIFT')
-    db.register(dict(**pinned, capabilities=caps, describe=desc, validate=validation))
-    return dict(state='REGISTERED', mode=cfg['mode'], capabilities=caps)
+    validation = validated(root, cfg, 'registration', expiry)
+    need(cfg == verify_config(root, cfg['projectId'], cfg['sourceCommit']), 'BINDING_DRIFT')
+    return dict(**pinned, capabilities=caps, describe=desc, validate=validation)
+
+
+def approved(args, root, cfg):
+    base = production_base()
+    row = admission(base,production_anchor(base),args.request_id)
+    need(time.time() < row['validUntil'], 'EXPIRED')
+    need(digest(row) == args.approval_digest and row['root'] == str(root)
+         and row['projectId'] == args.project and row['sourceCommit'] == args.source
+         and row['controllerDigest'] == identity() and row['configDigest'] == digest(cfg), 'ADMISSION_DRIFT')
+    return row
+
+
+def check_observations(frozen, cfg):
+    # Recovery consumes the original responses and never repeats discovery.
+    need({'capabilities','describe','validate'} <= frozen.keys(), 'UNCONFIRMED_ADMISSION')
+    for action, payload in (('describe',{}), ('validate',INTENT)):
+        observation = frozen[action]
+        original = observation['request']
+        expected = request(cfg,'registration',action,payload)
+        expected['operationId'] = original['operationId']
+        need(original == expected and check_response(original,observation['response'])['status'] == 'PASS',
+             'UNCONFIRMED_ADMISSION')
+    caps = frozen['capabilities']
+    facts = frozen['validate']['response']['result']
+    need(isinstance(caps,list) and len(caps) == len(set(caps)) and REQUIRED <= set(caps) <= ACTIONS
+         and caps == frozen['describe']['response']['result']['capabilities']
+         and facts.get('valid') is True and facts.get('sourceCommit') == cfg['sourceCommit']
+         and facts.get('inputs') == cfg['inputs'], 'UNCONFIRMED_ADMISSION')
+
+
+def admit(home, args):
+    need(home == production_base()/'registry', 'PRODUCTION_HOME_REQUIRED')
+    root = directory(args.root)
+    need(not overlap(root,production_base()), 'OVERLAPPING_ROOTS')
+    key = identifier(args.request_id)
+    with locked(home), locked(root):
+        cfg = verify_config(root,args.project,args.source)
+        row = approved(args,root,cfg)
+        with registry(home,writer=True) as history:
+            need(not history.pending or (history.pending == key and args.recover),
+                 'ADMISSION_RECOVERY_REQUIRED')
+            folder = history.bindings/key
+            if key in history.successes:
+                with closing(Ledger(folder,args.project,False,reader=True)) as db:
+                    db.authorize(db.grant)
+                    binding = db.binding()
+                    sequence = history.successes[key][0]
+            else:
+                history.lineage(row)
+                if row['previous']:
+                    with closing(Ledger(history.bindings/row['previous'],args.project,False,reader=True)) as old:
+                        need(not old.unresolved() and not old.db.execute(
+                            'SELECT 1 FROM client_requests WHERE response IS NULL LIMIT 1').fetchone(),
+                            'RECONCILE_REQUIRED')
+                if not history.pending:
+                    need(not args.recover and not os.path.lexists(root/'.evopilot/ledger.json'),
+                         'ADMISSION_INTENT_REQUIRED' if args.recover else 'ROOT_ALREADY_BOUND')
+                    pinned = dict(config=cfg, root=str(root), controller=identity(),
+                                  admission=row, validUntil=row['validUntil'])
+                    history.prepare(key,pinned)
+                    frozen = observe(root,cfg,pinned)
+                    approved(args,root,cfg)
+                    history.observed(key,frozen)
+                frozen = history.intents[key]
+                check_observations(frozen,cfg)
+                folder.mkdir(mode=0o700,exist_ok=True)
+                with closing(Ledger(directory(folder),args.project,True)) as db:
+                    binding = db.binding()
+                    if not binding:
+                        pending = db.pending()
+                        if pending:
+                            need(pending == dict(frozen,ledgerId=pending['ledgerId']), 'REGISTRATION_DRIFT')
+                        else:
+                            db.check_root(root,None)
+                        db.register(pending or frozen)
+                        binding = db.binding()
+                    need(not db.pending() and not db.db.execute('SELECT 1 FROM runs LIMIT 1').fetchone()
+                         and not db.db.execute('SELECT 1 FROM client_requests LIMIT 1').fetchone(),
+                         'UNKNOWN_HISTORY')
+                    db.check_root(root,binding)
+                    db.check_grant(db.grant,db.db.execute('SELECT grantHash FROM registration').fetchone()[0])
+                    for path in (root/'.evopilot',db.folder,folder,history.bindings):
+                        flush_directory(path)
+                    approved(args,root,verify_config(root,args.project,args.source))
+                    sequence = history.complete(key,binding)
+        return dict(state='REGISTERED',mode=cfg['mode'],requestId=key,sequence=sequence,
+                    approvalDigest=digest(row),bindingDigest=digest(binding),protectionDigest=protection(binding))
 
 
 def freeze(db, binding, run):
@@ -78,6 +172,8 @@ def freeze(db, binding, run):
     need(capture['response']['status'] == 'PASS', 'PLAN_REJECTED')
     plan = capture['response']['result']
     check_plan(plan, binding['capabilities'])
+    if 'admission' in binding:
+        need(all(job['action'] not in ('promote','publish') for job in plan['jobs']), 'QUALIFICATION_ONLY')
     state = dict(projectId=cfg['projectId'], sourceCommit=cfg['sourceCommit'], runId=run,
                  bindingDigest=digest(binding), planDigest=digest(plan), plan=plan,
                  completed=0, pending=None, state='READY')
@@ -140,6 +236,8 @@ def run_jobs(db, args, binding, state):
              identity() == binding['controller'], 'BINDING_DRIFT')
         db.authorize(args.grant)
         job = state['plan']['jobs'][-1 if cleanup else state['completed']]
+        if 'admission' in binding:
+            need(job['action'] not in ('promote','publish'), 'QUALIFICATION_ONLY')
         if cleanup:
             need(job['action'] == 'cleanup', 'REQUIRED_STAGE')
             state['cleanupState'] = 'UNKNOWN'
@@ -211,6 +309,16 @@ def wait_for_receipt(home, args):
 
 
 def requested(home, args):
+    if getattr(args, 'read_only', False):
+        with closing(Ledger(home,args.project,False,reader=True)) as db:
+            receipt = db.lookup(*authenticate(db,args))
+            if receipt:
+                return receipt
+            if args.action == 'reconcile':
+                state = db.read(args.run)
+                need(state, 'RUN_REQUIRED')
+                raise ValueError('RECONCILE_REQUIRED' if state['pending'] else 'NO_PENDING_OPERATION')
+            raise ValueError('REQUEST_NOT_FOUND')
     acquired = False
     try:
         with locked(home / args.project):
@@ -261,13 +369,29 @@ def requested(home, args):
 def main(args):
     identifier(args.project)
     home = directory(args.home)
+    if args.action == 'admit':
+        return admit(home,args)
+    if overlap(home,production_base()):
+        domain = production_base()/'registry'
+        need(home.parent == domain/'bindings' and args.action in (*TASKS,'revoke'), 'PRODUCTION_HOME_REQUIRED')
+        with locked(domain,reader=True):
+            with registry(domain) as history:
+                need(history.latest.get(args.project) == home.name and
+                     (not history.pending or args.action == 'revoke'), 'INACTIVE_ADMISSION')
+            return dispatch(home,args)
+    return dispatch(home,args)
+
+
+def dispatch(home,args):
     action = args.action
     if getattr(args, 'request_id', None) is not None:
         return requested(home, args)
-    if getattr(args, 'entry', None) is not None or getattr(args, 'protection_digest', None) is not None:
+    if (getattr(args, 'entry', None) is not None or getattr(args, 'protection_digest', None) is not None
+            or getattr(args, 'read_only', False)):
         raise ValueError('REQUEST_ID_REQUIRED')
     if action in (*SETUP, 'register'):
         root = directory(args.root)
+        need(not overlap(root,production_base()), 'OVERLAPPING_ROOTS')
         need(root != home and home not in root.parents and root not in home.parents, 'OVERLAPPING_ROOTS')
         if action in SETUP:
             with locked(root):
@@ -298,17 +422,23 @@ def cli():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = parser.add_subparsers(required=True, dest='action')
-    for action in (*SETUP, 'register', *TASKS, 'revoke'):
+    for action in (*SETUP, 'register', 'admit', *TASKS, 'revoke'):
         cmd = commands.add_parser(action, allow_abbrev=False)
         cmd.add_argument('--home', required=True, type=Path)
         cmd.add_argument('--project', required=True)
-        if action in (*SETUP, 'register'):
+        if action in (*SETUP, 'register', 'admit'):
             cmd.add_argument('--root', required=True, type=Path)
             cmd.add_argument('--source', required=True)
+        if action in (*SETUP, 'register'):
             cmd.add_argument('--input', action='append', default=[])
+        if action == 'admit':
+            cmd.add_argument('--request-id', required=True)
+            cmd.add_argument('--approval-digest', required=True)
+            cmd.add_argument('--recover', action='store_true')
         if action == 'register':
             cmd.add_argument('--valid-until', type=int, help='protected registration expiry, Unix seconds')
         if action in ('start','resume','reconcile'):
+            cmd.add_argument('--read-only', action='store_true')
             cmd.add_argument('--request-id')
             cmd.add_argument('--entry', choices=('ci','project'))
             cmd.add_argument('--protection-digest')

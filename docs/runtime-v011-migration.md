@@ -49,10 +49,22 @@ Preserve prior records under their original inventory. The [PIPE-01 amendment](a
 requires a newly bound Target, tool qualification and candidate evidence.
 Retain candidate `1080421` and previous records for audit only. Never re-sign, rename or rescore them. Migrate no external project data. Bind the revised Roadmap, Target, guards and acceptance contract, then pass Python sandbox self-tests and negative cases before other implementation. Pin a fresh candidate and repeat regression and acceptance using only suite-generated projects for PIPE-01. A changed tool digest requires fresh live private R12 qualification under separate authority.
 
-On rollback stop dispatch, retain original journals and requests and reconcile unknown effects without resending. Rollback restores no external access. Formal project onboarding requires separate authorization and project E2E after publication.
+On rollback stop dispatch, retain original journals and requests and reconcile unknown effects without resending. Rollback restores no external access. External project onboarding requires separate authorization and project E2E after publication.
 
 ## R3 integration cutover and rollback
 
 Stop dispatch, retain the current installation and capture journal and authorization digests. Preserve no-ID clients, legacy Codex registrations and all original receipts. Register the selected orchestration route and local monitor source explicitly. Check expired, wrong-project, changed-digest and unauthorized requests before cutover. A rollback stops new claims, preserves both journals and reconciles original IDs before restoring the previous reader. Never feed a newer ledger to an incompatible writer or resubmit an uncertain request. Qualification must use the new tool digest. Until publication, link to the release list and last available installation and identify the candidate separately. DEL-04 requires the exact public tag, anonymous artifact download, digests and matching documentation in both languages.
 
 For a host without Codex, an administrator registers a protected integrations resource with `kind=agent`, `adapter=runtime-orchestration`, schema `runtime-orchestration-binding/v1`, `serviceId`, `stateRoot`, `entry`, `routes` and `configurationDigest`. Pin entry path and digest to the installed `dist/orchestration/service.js`. Only explicitly registered `host-subagent` and `opencode` routes are eligible. Compute `valueDigest({workspaceId,projectId,role,revision,expiresAt,definition})` without the digest field in the definition. Set `config.implementation.agentBindingRef` to `binding:runtime-orchestration/` plus the 64 hex digits of that digest. Changes require a new reference and project approval. See [protected local pipeline requests](architecture/runtime-v011-project-pipeline.md#protected-requests-and-local-monitoring).
+
+## Expert files and DEL-04 journal compatibility
+
+Rehearse with the original v0.10 artifacts and a fresh isolated candidate. Compare old data, receipts and grants before and after migration. Verify all five guide digests including `correction.md` in both the installation and the copy Codex loads against the reviewed package. Leave historical installations and daily workspaces untouched. Stop cutover on incompatibility and preserve both records.
+
+Keep legacy ledgers read-only. Only a new DEL-04 operation with durable anonymous GET stage and attempt records can resume under its original ID within three total rounds. Never import old failures or unknown outcomes. Roll back to the matching original binaries, tools and evidence directory together. Retain the new journal separately and reconcile any outstanding effect without replay.
+
+## SELF-01 migration and recovery
+
+Keep isolated v1 registrations and journals under their original semantics. Never relabel them as production. Preserve original binaries, backups, audit, service, daily plugin and other projects. Require a distinct production designation, protected service and owner binding, verified history and current authority. Exercise destructive failures only with synthetic inputs in isolation.
+
+Recheck qualification after candidate or tool changes. If registration already succeeded, preserve the immutable first event and explicitly bind a new request and distinct workspace to the prior admission and rebind the same project to the new candidate under current authority. Repeat acceptance. On rollback pause dispatch, revoke affected grants and reconcile pending effects against original requests. Preserve all records and block while registry state remains uncertain. Never reset the root, reorder history or replay writes.

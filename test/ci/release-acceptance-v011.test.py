@@ -2,13 +2,24 @@
 from __future__ import annotations
 
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
+from http.client import IncompleteRead, RemoteDisconnected
+import hashlib
 import json
+from multiprocessing import get_context
+import os
 from pathlib import Path
 import runpy
 import shutil
+import socket
+import sqlite3
+import ssl
 import struct
 import sys
 import tempfile
+from threading import Event
+import time
+from types import SimpleNamespace
 import unittest
 import zlib
 from unittest.mock import patch
@@ -24,6 +35,7 @@ from common.sandbox import read_json, sha256
 from common.store import canonical_sha, RunRecord
 
 PRODUCT = suite.product
+SELF = PRODUCT.SELF
 CATALOG = read_json(suite.SCENARIOS)
 CASES = {x['id']: x for x in CATALOG['cases']}
 CHILDREN = {x['parent']: x for x in CATALOG['subscenarios']}
@@ -34,6 +46,32 @@ TOOL = 'sha256:' + 'c' * 64
 def write(path, value):
     path.write_text(json.dumps(value))
     path.chmod(0o600)
+
+
+def synthetic_self(c, tool, evidence):
+    # Journal-only fixture at the private host boundary. The actual reader
+    # has no environment, path or input option selecting a test registration.
+    header = {k: str(i) * 64 for i, k in enumerate(
+        ('anchorDigest', 'registrationDigest', 'approvalDigest', 'ledgerDigest', 'effectsDigest'), 1)}
+    ctx = dict(operation='self-execute', serviceId='test-service', endMs=1000, resultDigest='6' * 64)
+    requests = dict(start=dict(receiptId='self-first', requestId='self-start', planDigest='7' * 64),
+                    resume=dict(receiptId='self-next'))
+    return SELF._indexes(c, (header, ctx, requests), dict(capturedMs=2000, monitor=dict(fixture=True)))
+
+
+def restart_unavailable(state, public, evidence, binding):
+    """Fresh Python process, existing locked S3 and post journal, no network."""
+    fixture = AcceptanceTest()
+    fixture.mock_candidate()
+    try:
+        with patch.object(PRODUCT, 'ROOT', evidence.parent / 'docs-source'), \
+                patch.object(PRODUCT.PIPE, 'verify_controller_member'), \
+                patch.object(suite.GitHub, '_fetch', return_value=(504, None, b'')) as fetch:
+            with fixture.assertRaisesRegex(ValueError, 'Incomplete published'):
+                suite.published(state, 'fixture', public, TOOL, None, evidence, False, binding=binding)
+            fetch.assert_called_once()
+    finally:
+        fixture.doCleanups()
 
 
 class AcceptanceTest(unittest.TestCase):
@@ -83,7 +121,13 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(method, 'GET')
         self.assertIsNone(data)
         self.assertNotIn('Authorization', headers or {})
+        if host == 'raw.githubusercontent.com':
+            prefix = '/' + PRODUCT.DOC_REPO + '/v0.11.0/'
+            self.assertTrue(path.startswith(prefix))
+            return 200, None, (PRODUCT.ROOT / path[len(prefix):]).read_bytes()
         if host == 'github.com':
+            if path == '/' + PRODUCT.DOC_REPO + '/releases/tag/v0.11.0':
+                return 200, None, b'preview'
             return 200, None, self.downloads[path]
         self.assertEqual(host, 'api.github.com')
         root = '/repos/' + self.c['repository']
@@ -97,9 +141,11 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(status['productAcceptance'], 'NOT_EVALUATED')
         self.assertFalse(status['releaseAuthorized'])
         self.assertEqual(status['post'], ['DEL-04'])
-        self.assertEqual(len(status['pre']), 88)
+        self.assertEqual(len(status['pre']), 89)
+        self.assertEqual(status['pre'][-1], 'SELF-01')
+        self.assertEqual(status['selfProduction'], SELF.POLICY)
         self.assertEqual(status['pipelineScenarios'], ['EQ-%02d' % i for i in range(1, 19)])
-        self.assertEqual(len(set(status['pre'] + status['post'])), 89)
+        self.assertEqual(len(set(status['pre'] + status['post'])), 90)
         self.assertEqual(status['deferred'], [])
         self.assertEqual(status['revision'], 'R3')
         self.assertEqual(status['projectMatrix'], ['relay', 'parcel', 'catalog', 'rules'])
@@ -233,6 +279,10 @@ class AcceptanceTest(unittest.TestCase):
     def verify_api(self, key, rows):
         case = ALL_CASES[key]
         folder = self.pre / case['parent'] / 'r3' if 'parent' in case else self.pre / key
+        self.write_observations(folder, rows)
+        return PRODUCT.verify(case, self.c, folder)
+
+    def write_observations(self, folder, rows):
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         files = {}
         for name, row in rows.items():
@@ -244,7 +294,6 @@ class AcceptanceTest(unittest.TestCase):
                     write(folder / name, row)
                 files[name] = sha256(folder / name)
         write(folder / 'audit.json', dict(rows['audit.json'], files=files))
-        return PRODUCT.verify(case, self.c, folder)
 
     def test_real_provider_requires_correlated_receipts(self):
         key = 'AUTH-01'
@@ -452,7 +501,6 @@ class AcceptanceTest(unittest.TestCase):
 
     def synthetic_journal(self):
         # Isolate journal semantics from native verification. No synthetic PASS export.
-        real_verify = PRODUCT.verify
         fixture = runpy.run_path(str(ROOT / 'test/ci/project-pipeline-v011.test.py'))
         member = patch.object(PRODUCT.PIPE, 'verify_controller_member')
         member.start()
@@ -464,6 +512,11 @@ class AcceptanceTest(unittest.TestCase):
             if key == 'PIPE-01':
                 fixture['write_pipeline'](folder, self.c, case)
                 continue
+            if key == 'SELF-01':
+                for name, data in synthetic_self(self.c, TOOL, self.evidence).items():
+                    (folder / name).write_bytes(data)
+                    (folder / name).chmod(0o600)
+                continue
             for name in case['evidence']:
                 write(folder / name, dict(synthetic=key))
             if key in CHILDREN:
@@ -471,6 +524,15 @@ class AcceptanceTest(unittest.TestCase):
                 for name in CHILDREN[key]['evidence']:
                     write(folder / 'r3' / name, dict(synthetic=CHILDREN[key]['id']))
         shutil.copytree(self.dist, self.post / 'distribution')
+        # DEL-04 always uses the full native and audit verifier plus mocked HTTPS.
+        self.write_observations(self.post / 'DEL-04', self.documentation_fixture('DEL-04'))
+        self.mock_candidate()
+
+    def mock_candidate(self):
+        real_verify = PRODUCT.verify
+        protected = patch.object(SELF, 'collect', side_effect=synthetic_self)
+        self.addCleanup(protected.stop)
+        self.self_read = protected.start()
 
         def stub(case, c, folder):
             if case['id'] == 'PIPE-01':
@@ -507,14 +569,15 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_phase_split_recovery_and_stale_inputs(self):
         self.synthetic_journal()
-        self.assertEqual(self.action('plan')['required'], 88)
+        self.assertEqual(self.action('plan')['required'], 89)
         with self.assertRaises(ValueError):
             self.action('plan', 'published')
         self.assertEqual(self.action('run', step=True)['passed'], 1)
         with self.assertRaises(ValueError):
             self.action('resume', tool='sha256:' + 'd' * 64)
         report = self.action('resume')
-        self.assertEqual(report['passed'], 88)
+        self.assertEqual(report['passed'], 89)
+        self.assertEqual(report['production']['firstSequence'], 1)
         self.assertEqual(set(report['projectReceipts']), set(suite.registry()['projectMatrix']) | {'isolation'})
         self.assertEqual(set(report['pipelineReceipts']), set(PRODUCT.PIPE.REQUIRED))
         self.assertEqual(len(set(report['pipelineReceipts'].values())), 18)
@@ -526,6 +589,7 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(self.action('plan', 'published')['required'], 1)
         result = self.action('run', 'published')
         self.assertEqual(result['cases'], {'DEL-04': 'PASS'})
+        self.assertEqual(result['production'], report['production'])
         self.assertEqual(result['subscenarioReceipts'], {})
         self.assertEqual(result['pipelineReceipts'], {})
         self.assertFalse(result['releaseAuthorized'])
@@ -549,6 +613,59 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.action('resume')
 
+    def test_self_missing_unconfirmed_and_substituted_indexes_are_not_credit(self):
+        self.synthetic_journal()
+        index = self.pre / 'SELF-01/native.json'
+        original = index.read_bytes()
+        index.unlink()
+        with self.assertRaises(ValueError):
+            self.action('plan')
+        index.write_bytes(original)
+        index.chmod(0o600)
+        self.action('plan')
+        self.self_read.side_effect = ValueError('Unconfirmed domain')
+        result = self.action('run')
+        self.assertEqual(result['decision'], 'FAIL')
+        self.assertEqual(result['passed'], 88)
+        self.assertEqual(result['cases']['SELF-01'], 'FAIL')
+        self.assertIsNone(result['production'])
+        with self.assertRaises(ValueError):
+            self.action('plan', 'published')
+        self.fetch.assert_not_called()
+
+    def test_self_rechecked_during_preflight_and_after_last_get(self):
+        self.prepare_publication()
+        args = self.state, 'fixture', self.c, TOOL, None, self.evidence
+        with patch.object(SELF, 'collect', side_effect=ValueError('Revoked')), self.assertRaisesRegex(ValueError, 'Revoked'):
+            suite.candidate(*args, True, binding=self.binding)
+        self.fetch.assert_not_called()
+
+        def revoked_during_get(*args, **kwargs):
+            self.self_read.side_effect = ValueError('Lost first registration')
+            return self.anonymous_fetch(*args, **kwargs)
+        self.fetch.side_effect = revoked_during_get
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.assertEqual(self.rounds()[-1]['outcome'], 'INVALID')
+        self.assertEqual(self.fetch.call_count, 22)
+
+    def test_self_controller_observation_cannot_issue_mutating_requests(self):
+        ctx = dict(entry=str(self.base / 'installed/project.py'), directory=str(self.base), protection='f' * 64)
+        with patch.object(SELF.subprocess, 'Popen') as launch:
+            process = launch.return_value.__enter__.return_value
+            process.communicate.return_value = (b'{}', None)
+            for action in ('start', 'resume', 'reconcile', 'status', 'evidence'):
+                process.returncode = int(action == 'reconcile')
+                SELF._read_cli(ctx, action)
+                cmd = launch.call_args.args[0]
+                self.assertEqual('--read-only' in cmd, action in ('start', 'resume', 'reconcile'))
+                self.assertEqual('--step' in cmd, action == 'start')
+                self.assertEqual(launch.call_args.kwargs['env'], {'PATH': '/usr/bin:/bin'})
+            for action in ('admit', 'register', 'publish', 'revoke'):
+                with self.assertRaises(ValueError):
+                    SELF._read_cli(ctx, action)
+            self.assertEqual(launch.call_count, 5)
+
     def test_controller_binding_and_readback(self):
         self.synthetic_journal()
         args = self.state, 'fixture', self.c, TOOL, None, self.evidence
@@ -558,7 +675,7 @@ class AcceptanceTest(unittest.TestCase):
             suite.candidate(*args, True, binding=dict(self.binding, siteNonce='b' * 64))
         with self.assertRaises(ValueError):
             self.action('report')
-        self.c.update(releaseId=5, assetIds=self.asset_ids)
+        self.c.update(releaseId=5, assetIds=self.asset_ids, reviewDigest='sha256:' + '9' * 64)
         post = suite.published(*args, False, binding=self.binding)
         self.assertNotEqual(result, post)
         self.assertEqual(post, suite.published(*args, True, binding=self.binding))
@@ -675,6 +792,230 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '404'):
             suite.public_readback(self.public)
 
+    def prepare_publication(self):
+        self.synthetic_journal()
+        suite.candidate(self.state, 'fixture', self.c, TOOL, None, self.evidence, False, binding=self.binding)
+        self.public['reviewDigest'] = 'sha256:' + '9' * 64
+        self.post_run = self.state / 'post/runs/fixture'
+
+    def published(self, readonly=False):
+        return suite.published(self.state, 'fixture', self.public, TOOL, None, self.evidence, readonly,
+                               binding=self.binding)
+
+    def rounds(self):
+        return [read_json(item)['payload'] for item in sorted((self.post_run / 'evidence').glob('*-get-*.json'))]
+
+    def test_get_transport_classifies_only_known_anonymous_failures(self):
+        get = PRODUCT.AnonymousGET._fetch
+        address = ('api.github.com', '/repos/' + PRODUCT.DOC_REPO)
+        for request in (dict(method='POST'), dict(method='PATCH'), dict(method='DELETE'), dict(data=b'data'),
+                        dict(headers={'Authorization': 'secret'}), dict(headers={'Proxy-Authorization': 'secret'})):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                get(*address, **request)
+        with self.assertRaises(ValueError):
+            get('example.invalid', '/')
+        self.fetch.assert_not_called()
+        for error in (TimeoutError(), socket.timeout(), ConnectionResetError(), BrokenPipeError(),
+                      ConnectionAbortedError(), RemoteDisconnected()):
+            self.fetch.side_effect = error
+            with self.subTest(error=error), self.assertRaises(PRODUCT.TransientGET):
+                suite.public_readback(self.public)
+        for status in (502, 503, 504):
+            self.fetch.side_effect = lambda *a, **kw: (status, None, b'')
+            with self.subTest(status=status), self.assertRaisesRegex(PRODUCT.TransientGET, 'HTTP_%d' % status):
+                suite.public_readback(self.public)
+        for error in (ssl.SSLCertVerificationError(), ConnectionRefusedError(), IncompleteRead(b''), OSError()):
+            self.fetch.side_effect = error
+            with self.subTest(error=error), self.assertRaises(ValueError) as caught:
+                suite.public_readback(self.public)
+            self.assertNotIsInstance(caught.exception, PRODUCT.TransientGET)
+        for status in (201, 301, 401, 403, 404, 408, 429, 500, 501):
+            self.fetch.side_effect = lambda *a, **kw: (status, None, b'')
+            with self.subTest(status=status), self.assertRaises(ValueError) as caught:
+                suite.public_readback(self.public)
+            self.assertNotIsInstance(caught.exception, PRODUCT.TransientGET)
+
+    def test_del04_restarts_the_entire_observation_and_seals_each_round(self):
+        self.prepare_publication()
+        def late_timeout(host, path, **kwargs):
+            if path.endswith(PRODUCT.DOC_PAIRS[-1][-1]):
+                raise TimeoutError('never persist network details')
+            return self.anonymous_fetch(host, path, **kwargs)
+
+        self.fetch.side_effect = late_timeout
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.assertEqual(self.fetch.call_count, 19)
+        self.fetch.reset_mock()
+        self.fetch.side_effect = self.anonymous_fetch
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published(readonly=True)
+        self.fetch.assert_not_called()
+        first, = self.rounds()
+        self.assertEqual(first['outcome'], 'TIMEOUT')
+        self.assertNotIn('network details', str(first))
+        with patch.object(suite.Verifier, 'start', side_effect=AssertionError('redispatch')):
+            report = self.published()
+        self.assertEqual(self.fetch.call_count, 22)
+        self.assertEqual(self.fetch.call_args_list[0].args, ('api.github.com', '/repos/' + PRODUCT.DOC_REPO))
+        self.assertEqual(sum(c.args[1] in self.downloads for c in self.fetch.call_args_list), 6)
+        self.assertEqual(sum(c.args[0] == 'raw.githubusercontent.com' for c in self.fetch.call_args_list), 8)
+        original, second = self.rounds()
+        self.assertEqual(original, first)
+        self.assertEqual(second['outcome'], 'PASS')
+        self.assertEqual(second['intent']['previous'], canonical_sha(first))
+        self.assertEqual(first['intent']['operationId'], second['intent']['operationId'])
+        self.fetch.reset_mock()
+        self.assertEqual(self.published(readonly=True), report)
+        self.assertEqual(self.fetch.call_count, 22)
+        self.assertEqual(self.rounds(), [first, second])
+        with patch.dict(self.assets[0], id=999), self.assertRaises(ValueError):
+            self.published(readonly=True)
+
+    def test_del04_interruption_resumes_once_under_an_exclusive_lock(self):
+        self.prepare_publication()
+        self.fetch.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.published()
+        self.assertEqual(self.rounds(), [])
+        entered, proceed = Event(), Event()
+        def hold(*args, **kwargs):
+            entered.set()
+            self.assertTrue(proceed.wait(20))
+            return self.anonymous_fetch(*args, **kwargs)
+        self.fetch.side_effect = hold
+        with ThreadPoolExecutor(1) as pool:
+            winner = pool.submit(self.published)
+            try:
+                self.assertTrue(entered.wait(20))
+                with self.assertRaisesRegex(RuntimeError, 'already locked'):
+                    self.published()
+            finally:
+                proceed.set()
+            self.assertTrue(winner.result(timeout=20))
+        self.assertEqual(self.fetch.call_count, 23)
+        self.assertEqual([row['outcome'] for row in self.rounds()], ['INTERRUPTED', 'PASS'])
+
+    def test_del04_three_round_limit_survives_process_restart(self):
+        self.prepare_publication()
+        self.fetch.side_effect = ConnectionResetError()
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        child = get_context('spawn').Process(target=restart_unavailable,
+                                            args=(self.state, self.public, self.evidence, self.binding))
+        child.start()
+        child.join(30)
+        if child.is_alive():
+            child.terminate()
+            child.join()
+            self.fail('Restart did not finish')
+        self.assertEqual(child.exitcode, 0)
+        self.fetch.side_effect = lambda *a, **kw: (503, None, b'')
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.reset_mock()
+        self.fetch.side_effect = self.anonymous_fetch
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.assert_not_called()
+        self.assertEqual([row['outcome'] for row in self.rounds()], ['DISCONNECTED', 'HTTP_504', 'HTTP_503'])
+
+    def test_del04_identity_drift_and_permanent_errors_never_recover(self):
+        self.prepare_publication()
+        self.fetch.side_effect = lambda *a, **kw: (502, None, b'')
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.reset_mock()
+        self.fetch.side_effect = self.anonymous_fetch
+        for subject, change in ((self.binding, dict(siteNonce='2' * 64)), (self.public, dict(attempt=7)),
+                                (self.public, dict(reviewDigest='sha256:' + '7' * 64)),
+                                (self.public, dict(releaseId=7)), (self.asset_ids, {'SHA256SUMS': 92})):
+            with self.subTest(change=change), patch.dict(subject, change), self.assertRaises((ValueError, RuntimeError)):
+                self.published()
+        audit = self.post / 'DEL-04/audit.json'
+        original = audit.read_bytes()
+        audit.write_text('{}')
+        with self.assertRaises((ValueError, RuntimeError)):
+            self.published()
+        audit.write_bytes(original)
+        self.fetch.assert_not_called()
+        with patch.dict(self.downloads, {next(iter(self.downloads)): b'drift'}), self.assertRaises(ValueError):
+            self.published()
+        self.fetch.reset_mock()
+        with self.assertRaises(ValueError):
+            self.published()
+        self.fetch.assert_not_called()
+        self.assertEqual([row['outcome'] for row in self.rounds()], ['HTTP_502', 'INVALID'])
+
+    def test_del04_does_not_recover_bare_intent_or_an_old_ledger(self):
+        self.prepare_publication()
+        with patch.object(suite.Verifier, 'start', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.published()
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        plan = read_json(self.post_run / 'plan.json')
+        plan['payload']['schema'] = 'runtime-v011-e2e/v1'
+        plan['digest'] = canonical_sha(plan['payload'])
+        write(self.post_run / 'plan.json', plan)
+        with self.assertRaisesRegex(RuntimeError, 'different frozen plan'):
+            self.published()
+        self.assertEqual(read_json(self.post_run / 'plan.json'), plan)
+        self.fetch.assert_not_called()
+
+    def test_del04_authentication_failure_is_terminal(self):
+        self.prepare_publication()
+        self.fetch.side_effect = lambda *a, **kw: (401, None, b'')
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.assert_called_once()
+        self.fetch.reset_mock()
+        self.fetch.side_effect = self.anonymous_fetch
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.assert_not_called()
+        self.assertEqual([row['outcome'] for row in self.rounds()], ['INVALID'])
+
+    def test_del04_rejects_rehashed_non_get_marker(self):
+        self.prepare_publication()
+        self.fetch.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            self.published()
+        self.fetch.reset_mock()
+        self.fetch.side_effect = self.anonymous_fetch
+        marker, = (self.post_run / 'intents').glob('*-get-*.json')
+        row = read_json(marker)
+        row['payload']['method'] = 'POST'
+        row['digest'] = canonical_sha(row['payload'])
+        write(marker, row)
+        with self.assertRaisesRegex(ValueError, 'Invalid DEL-04 round'):
+            self.published()
+        self.fetch.assert_not_called()
+
+    def test_del04_missing_cleanup_remains_blocked(self):
+        self.prepare_publication()
+        audit = self.post / 'DEL-04/audit.json'
+        row = read_json(audit)
+        del row['cleanup']
+        write(audit, row)
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.assertEqual(self.rounds(), [])
+        self.fetch.assert_not_called()
+
+    def test_del04_does_not_retry_with_unresolved_writes(self):
+        self.prepare_publication()
+        self.fetch.side_effect = RemoteDisconnected()
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.reset_mock()
+        self.fetch.side_effect = self.anonymous_fetch
+        with suite.RunStore(self.state / 'post', create=False).lock('fixture', create=False) as record:
+            record.write_intent('foreign', dict(method='POST'))
+        with self.assertRaisesRegex(ValueError, 'Incomplete published'):
+            self.published()
+        self.fetch.assert_not_called()
+        self.assertEqual(len(self.rounds()), 1)
+
     def test_local_candidate_copy_alone_cannot_complete_del04(self):
         self.synthetic_journal()
         self.action('plan')
@@ -712,10 +1053,18 @@ class AcceptanceTest(unittest.TestCase):
                 started.append(case['id'])
                 return original(verifier, case, operation_id)
 
-            with patch.object(suite.Verifier, 'start', monitor):
+            # This isolated failure-recovery test has no running production service.
+            proof = canonical_sha({name: hashlib.sha256(data).hexdigest() for name, data in
+                                   synthetic_self(self.c, TOOL, self.evidence).items()})
+            with patch.object(suite.Verifier, 'start', monitor), patch.object(v011, '_live_self', return_value=proof) as live:
                 report = v011._site(*args, readonly=False)
                 self.assertEqual(report, v011._site(*args, readonly=False))
                 self.assertEqual(report, v011._site(*args, readonly=True))
+                self.assertEqual(live.call_count, 3)
+                self.assertEqual(report['site']['productionDigest'], proof)
+                live.return_value = 'sha256:' + '9' * 64
+                with self.assertRaisesRegex(ValueError, 'stale S3'):
+                    v011._site(*args, readonly=True)
             self.assertEqual(started, self.c['pre'][1:])
             self.assertEqual(journal.intent('fixture', 'S3'), intent)
             self.assertEqual(report['site']['attempt'], canonical_sha(intent['binding']))
@@ -792,6 +1141,328 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(self.verify.call_count, 1)
         with self.assertRaises(ValueError):
             self.action('resume')
+
+
+class ProductionReaderTest(unittest.TestCase):
+    """Destructive negatives stay entirely inside a temporary engineering domain."""
+
+    def setUp(self):
+        import project_store
+        import project_protocol as wire
+        import project
+        fixture = runpy.run_path(str(ROOT / 'test/ci/release-sandbox-v011.test.py'))['CandidateTest']()
+        self.addCleanup(fixture.doCleanups)
+        fixture.setUp()
+        self.c, self.evidence = fixture.c, fixture.evidence
+        self.base = base = fixture.root / 'synthetic-owner'
+        self.home = home = base / 'registry'
+        self.root = root = fixture.root / 'adapter-project'
+        self.registry = home / 'registry.sqlite3'
+        self.approval = base / 'approvals/admission-one.json'
+        self.transcript = base / 'observations/admission-one.json'
+        directory = home / 'bindings/admission-one'
+        self.journal = directory / SELF.PROJECT / 'journal.sqlite3'
+        self.args = self.c, TOOL, self.evidence
+        for folder in (base, home, home / 'bindings', directory, root, base / 'approvals',
+                       base / 'observations', base / 'candidates', base / 'decisions', base / 'rollback'):
+            folder.mkdir(mode=0o700)
+        for obj, name in ((SELF, '_base'), (project_store, 'production_base'), (project, 'production_base')):
+            local = patch.object(obj, name, return_value=base, create=True)
+            local.start()
+            self.addCleanup(local.stop)
+        for key in ('project', 'project_store', 'project_protocol'):
+            name = SELF.CONTROLLER + key + '.py'
+            fixture.tree[name] = (ROOT / name).read_bytes()
+        fixture.repin(fixture.assets(), fixture.names)
+        self.service = service = base / 'candidates' / self.c['artifactSha256']
+        for folder in (service, service / 'package', service / 'data'):
+            folder.mkdir(mode=0o700)
+        for name, data in fixture.tree.items():
+            path = service / 'package' / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_bytes(data)
+            path.chmod(0o644)
+        shutil.copyfile(fixture.run / 'distribution' / SELF.MANIFEST, service / SELF.MANIFEST)
+        (service / SELF.MANIFEST).chmod(0o600)
+        identity = dict(serviceId='12345678-1234-4000-8123-123456789012', workspaceId='synthetic', version='0.11.0')
+        write(service / 'connection.json', dict(identity, schema='runtime-host-connection/v1', projectId=SELF.PROJECT,
+                                               principalId='operator', origin='http://127.0.0.1:12345',
+                                               tokenRef=str(service / 'client.json')))
+        token = os.urandom(32).hex()
+        write(service / 'client.json', dict(schema='runtime-client-credential/v1', workspaceId=identity['workspaceId'],
+              projectId=SELF.PROJECT, principalId='operator', token=token))
+        write(service / 'data/auth.json', dict(schema='runtime-auth/v1', workspaceId=identity['workspaceId'],
+              principals=[dict(id='operator', revision=1, projects=[SELF.PROJECT], permissions=['read'],
+                               expiresAt='2099-01-01T00:00:00Z', tokenDigest=hashlib.sha256(token.encode()).hexdigest())]))
+        self.service_db = service / 'data/service.sqlite'
+        self.service_db.touch(mode=0o600)
+        with closing(sqlite3.connect(self.service_db)) as db, db:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('CREATE TABLE service_meta(singleton INTEGER PRIMARY KEY, workspace_id TEXT, service_id TEXT)')
+            db.execute('INSERT INTO service_meta VALUES(1,?,?)', (identity['workspaceId'], identity['serviceId']))
+        write(service / 'service.stdout.log', dict(identity, ready=True, url='http://127.0.0.1:12345'))
+        anchor = dict(schema='runtime-production-anchor/v1', serviceId=identity['serviceId'], registryId='2' * 64,
+                      ownerUid=os.getuid(), home=str(home), device=home.stat().st_dev, inode=home.stat().st_ino)
+        write(base / 'anchor.json', anchor)
+        adapter = runpy.run_path(str(ROOT / SELF.ADAPTER))
+        shutil.copyfile(ROOT / SELF.ADAPTER, root / 'adapter.py')
+        for name in adapter['project_inputs']():
+            path = root / 'source' / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            if name == 'candidate.json':
+                write(path, {k: self.c[k] for k in ('version', 'repository', 'repositoryId', 'sourceCommit',
+                                                    'runId', 'attempt', 'artifactId', 'artifactSha256', 'files')})
+            else:
+                shutil.copyfile((fixture.run if name.startswith('distribution/') else ROOT) / name, path)
+        wire.init(root, SELF.PROJECT, self.c['sourceCommit'], adapter['project_inputs'](), 'init')
+        cfg = wire.verify_config(root, SELF.PROJECT, self.c['sourceCommit'])
+        subject = dict(requestId='admission-one', projectId=SELF.PROJECT, sourceCommit=self.c['sourceCommit'],
+                       candidateDigest=wire.digest(self.c), serviceId=identity['serviceId'])
+        self.decision = base / 'decisions/admission-one.json'
+        self.rollback = base / 'rollback/admission-one.json'
+        write(self.decision, dict(subject, synthetic='decision'))
+        write(self.rollback, dict(subject, synthetic='rollback'))
+        approval = dict(subject, schema='runtime-production-admission/v1',
+                        repository=self.c['repository'], repositoryId=self.c['repositoryId'],
+                        anchorDigest=wire.digest(anchor), root=str(root), toolDigest=TOOL[7:],
+                        controllerDigest=project.identity(), configDigest=wire.digest(cfg),
+                        validUntil=int(time.time()) + 900, decisionDigest=sha256(self.decision)[7:],
+                        rollbackDigest=sha256(self.rollback)[7:], previous=None)
+        write(self.approval, approval)
+
+        def execute(folder, req, **kwargs):
+            stamp = time.time_ns() // 1000000
+            response = adapter['handle'](req, folder)
+            return dict(request=req, response=wire.check_response(req, response), adapterPid=os.getpid(),
+                        startMs=stamp, endMs=time.time_ns() // 1000000)
+
+        frozen = dict(config=cfg, root=str(root), controller=project.identity(), validUntil=approval['validUntil'],
+                      admission=approval, capabilities=SELF.ACTIONS,
+                      describe=execute(root, wire.request(cfg, 'registration', 'describe', {})),
+                      validate=execute(root, wire.request(cfg, 'registration', 'validate', project.INTENT)))
+        with closing(project_store.Ledger(directory, SELF.PROJECT, True)) as journal:
+            journal.register(frozen)
+            binding = journal.binding()
+        self.journal.chmod(0o600)
+        pin = wire.digest(binding)
+        write(base / 'first.json', dict(schema='runtime-production-first/v1', sequence=1, requestId='admission-one',
+                                        anchorDigest=wire.digest(anchor), approvalDigest=wire.digest(approval),
+                                        bindingDigest=pin))
+        with closing(sqlite3.connect(self.registry)) as db, db:
+            db.executescript('''
+                CREATE TABLE anchor(id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL);
+                CREATE TABLE intents(requestId TEXT PRIMARY KEY, approval BLOB NOT NULL, frozen BLOB NOT NULL);
+                CREATE TABLE successes(sequence INTEGER PRIMARY KEY, requestId TEXT UNIQUE NOT NULL,
+                                       bindingDigest TEXT NOT NULL);
+            ''')
+            db.execute('INSERT INTO anchor VALUES (1,?)', (wire.canonical(anchor),))
+            db.execute('INSERT INTO intents VALUES (?,?,?)', ('admission-one', wire.canonical(approval),
+                                                              wire.canonical(frozen)))
+            db.execute('INSERT INTO successes VALUES (1,?,?)', ('admission-one', pin))
+        self.registry.chmod(0o600)
+        args = dict(run=SELF.RUN, project=SELF.PROJECT, entry='project', grant=directory / (SELF.PROJECT + '.grant'),
+                    protection_digest=wire.protection(binding), read_only=False)
+        replies = {}
+        with patch.object(project, 'invoke', side_effect=execute):
+            for action in ('start', 'resume'):
+                request = SimpleNamespace(**args, action=action, request_id='self-' + action, step=action == 'start')
+                replies[action] = dict(project.requested(directory, request), releaseAuthorized=False)
+        self.assertEqual(replies['resume']['state'], 'PASS')
+        for path in (root / 'work' / SELF.RUN).rglob('*.json'):
+            path.chmod(0o600)
+        with closing(project_store.Ledger(directory, SELF.PROJECT, False, reader=True)) as journal:
+            state = journal.read(SELF.RUN)
+            responses = dict(project_store.summary(state), releaseAuthorized=False)
+            replies['status'] = responses
+            replies['evidence'] = wire.digest(dict(responses, events=journal.events(SELF.RUN), registration=binding))
+        replies['reconcile'] = dict(state='BLOCKED', reason='NO_PENDING_OPERATION', releaseAuthorized=False)
+        entry = dict(projectId=SELF.PROJECT, readers=[dict(principalId='operator', revision=1)],
+                     ledgerPath=str(self.journal), ledgerId=binding['ledgerId'], bindingDigest=pin,
+                     dev=str(self.journal.stat().st_dev), ino=str(self.journal.stat().st_ino),
+                     expiresAt='2099-01-01T00:00:00Z')
+        write(service / 'data/project-monitor.json', dict(schema='runtime-project-monitor-registry/v1',
+              workspaceId=identity['workspaceId'], projects=[entry]))
+        monitor = dict(stale=False, runs=[dict(runId=SELF.RUN, **state['monitor'])])
+        pids = iter(range(100, 107))
+        def original(action):
+            return dict(pid=next(pids), response=replies[action])
+        with patch.object(SELF, '_read_cli', side_effect=lambda ctx, action: original(action)):
+            proof = SELF.observe(*self.args, original('start'), original('resume'), monitor)
+        write(self.transcript, proof)
+
+    def test_independent_readback_is_read_only_and_rejects_false_restarts(self):
+        files = (self.journal, self.registry, self.transcript)
+        before = [sha256(p) for p in files]
+        folder = self.evidence / 'acceptance-v011/pre/SELF-01'
+        folder.mkdir(parents=True, mode=0o700)
+        with patch.object(SELF, '_read_cli', side_effect=AssertionError('No CLI on recheck')):
+            for name, data in SELF.collect(*self.args).items():
+                (folder / name).write_bytes(data)
+                (folder / name).chmod(0o600)
+            observed = PRODUCT.verify_local(CASES['SELF-01'], self.c, folder, tool=TOOL)
+            self.assertEqual(observed['production']['firstSequence'], 1)
+            self.assertEqual(before, [sha256(p) for p in files])
+            with self.assertRaises(ValueError):
+                PRODUCT.verify_local(CASES['SELF-01'], self.c, folder, tool='sha256:' + '0' * 64)
+        proof = read_json(self.transcript)
+        calls = proof['calls']
+        for item, change in ((calls['replayStart'], dict(pid=calls['start']['pid'])),
+                             (calls['replayResume']['response'], dict(receiptId='foreign')),
+                             (calls['reconcile']['response'], dict(reason='RECONCILE_REQUIRED')),
+                             (proof['monitor'], dict(stale=True)), (proof['monitor']['runs'][0], dict(reused=1)),
+                             (proof, dict(token='forbidden')), (proof, dict(capturedMs=1))):
+            with self.subTest(change=change), patch.dict(item, change), self.assertRaises(ValueError):
+                write(self.transcript, proof)
+                SELF.collect(*self.args)
+
+    def test_domain_revocation_pending_and_orphaned_records_always_block(self):
+        for path, sql in (
+            (self.registry, 'UPDATE successes SET sequence=2'),
+            (self.registry, "INSERT INTO intents SELECT 'pending',approval,frozen FROM intents"),
+            (self.journal, 'UPDATE registration SET revoked=1'),
+            (self.journal, 'DELETE FROM events WHERE seq=4'),
+            (self.journal, 'UPDATE client_requests SET response=NULL'),
+            (self.journal, 'DELETE FROM monitor'),
+        ):
+            original = path.read_bytes()
+            with self.subTest(sql=sql):
+                with closing(sqlite3.connect(path)) as db, db:
+                    db.execute(sql)
+                with self.assertRaises(ValueError):
+                    SELF.collect(*self.args)
+                path.write_bytes(original)
+        with patch.object(SELF.time, 'time', return_value=read_json(self.approval)['validUntil']):
+            with self.assertRaises(ValueError):
+                SELF.collect(*self.args)
+        with patch.object(SELF, '_base', return_value=self.root), self.assertRaises((ValueError, OSError)):
+            SELF.collect(*self.args)
+
+    def test_rotation_cannot_reassign_an_old_transcript_to_a_new_grant(self):
+        grant = self.journal.parents[1] / (SELF.PROJECT + '.grant')
+        grant.write_bytes(b'g' * 32)
+        pin = sha256(grant)[7:]
+        with closing(sqlite3.connect(self.journal)) as db, db:
+            binding, = db.execute('SELECT binding FROM registration').fetchone()
+            owner = SELF.digest([SELF.PROJECT, json.loads(binding)['ledgerId'], os.getuid(), pin])
+            db.execute('UPDATE registration SET grantHash=?', (pin,))
+            db.execute('UPDATE client_requests SET owner=?', (owner,))
+        with self.assertRaisesRegex(ValueError, 'readback evidence'):
+            SELF.collect(*self.args)
+
+    def test_authority_files_are_pinned_to_original_bytes_and_subject(self):
+        approval = read_json(self.approval)
+        for path, field in ((self.decision, 'decisionDigest'), (self.rollback, 'rollbackDigest')):
+            raw = path.read_bytes()
+            with self.subTest(field=field):
+                path.write_bytes(raw + b'\n')
+                with self.assertRaisesRegex(ValueError, 'Changed admission authority'):
+                    SELF.collect(*self.args)
+                write(path, dict(json.loads(raw), requestId='foreign'))
+                with self.assertRaisesRegex(ValueError, 'authority subject'):
+                    SELF._authority(self.base, dict(approval, **{field: sha256(path)[7:]}))
+                path.unlink()
+                with self.assertRaises(OSError):
+                    SELF.collect(*self.args)
+                path.write_bytes(raw)
+                path.chmod(0o600)
+
+    def test_client_binding_is_current_private_and_never_exported(self):
+        path = self.service / 'client.json'
+        client = read_json(path)
+        for data in (self.transcript.read_bytes(), *SELF.collect(*self.args).values()):
+            self.assertNotIn(client['token'].encode(), data)
+        for change in (dict(token='a' * 64), dict(principalId='foreign'), dict(projectId='other'),
+                       dict(workspaceId='other'), dict(unexpected=True)):
+            write(path, dict(client, **change))
+            with self.subTest(field=list(change)), self.assertRaisesRegex(ValueError, 'client authority'):
+                SELF.collect(*self.args)
+        write(path, client)
+        path.chmod(0o644)
+        with self.assertRaisesRegex(ValueError, 'client authority'):
+            SELF.collect(*self.args)
+
+    def test_read_service_id_in_live_wal_and_never_create_sidecars(self):
+        folder = self.service_db.parent
+        # macOS can retain an empty WAL on close. Exercise the checkpointed
+        # database and the live WAL profile explicitly.
+        checkpoint = self.base / 'synthetic-checkpoint'
+        checkpoint.mkdir(mode=0o700)
+        shutil.copyfile(self.service_db, checkpoint / 'service.sqlite')
+        (checkpoint / 'service.sqlite').chmod(0o600)
+        SELF._service_identity(checkpoint, read_json(self.service / 'connection.json'))
+        self.assertEqual(set(checkpoint.iterdir()), {checkpoint / 'service.sqlite'})
+        with closing(sqlite3.connect(self.service_db)) as db:
+            db.execute('PRAGMA journal_mode=WAL')
+            db.execute('PRAGMA wal_autocheckpoint=0')
+            db.execute('SELECT * FROM service_meta').fetchall()
+            opened = set(folder.iterdir())
+            self.assertTrue({folder / 'service.sqlite-wal', folder / 'service.sqlite-shm'} <= opened)
+            SELF.collect(*self.args)
+            self.assertEqual(opened, set(folder.iterdir()))
+            db.execute("UPDATE service_meta SET service_id='foreign'")
+            db.commit()
+            with self.assertRaisesRegex(ValueError, 'service identity drift'):
+                SELF.collect(*self.args)
+            self.assertEqual(opened, set(folder.iterdir()))
+
+    def test_service_change_only_on_explicit_rebind_preserves_original_anchor(self):
+        anchor = read_json(self.base / 'anchor.json')
+        service_id = 'abcd1234-1234-4000-8123-123456789012'
+        candidate = dict(self.c, artifactId=9001)
+        approval = dict(read_json(self.approval), requestId='second', previous='admission-one',
+                        root=str(self.root.parent / 'replacement'), candidateDigest=SELF.digest(candidate),
+                        serviceId=service_id)
+        subject = {k: approval[k] for k in ('requestId', 'projectId', 'sourceCommit', 'candidateDigest', 'serviceId')}
+        for name, field in (('decisions', 'decisionDigest'), ('rollback', 'rollbackDigest')):
+            path = self.base / name / 'second.json'
+            write(path, dict(subject, synthetic=name))
+            approval[field] = sha256(path)[7:]
+        second = self.base / 'approvals/second.json'
+        write(second, approval)
+        (self.home / 'bindings/second').mkdir(mode=0o700)
+        with closing(sqlite3.connect(self.registry)) as db, db:
+            raw, = db.execute('SELECT frozen FROM intents').fetchone()
+            frozen = dict(json.loads(raw), root=approval['root'], admission=approval)
+            db.execute('INSERT INTO intents VALUES(?,?,?)', ('second', SELF.canonical(approval),
+                                                            SELF.canonical(frozen)))
+            db.execute("INSERT INTO successes VALUES(2,'second',?)", ('6' * 64,))
+        original, first, successor, *_ = SELF._history(self.base, self.home, candidate, TOOL)
+        self.assertEqual(original, anchor)
+        self.assertEqual(first['requestId'], 'admission-one')
+        self.assertEqual(successor['serviceId'], service_id)
+        with self.assertRaisesRegex(ValueError, 'unrelated production approval'):
+            SELF.collect(*self.args)
+        approval['previous'] = None
+        write(second, approval)
+        with closing(sqlite3.connect(self.registry)) as db, db:
+            db.execute("UPDATE intents SET approval=? WHERE requestId='second'", (SELF.canonical(approval),))
+        with self.assertRaisesRegex(ValueError, 'Wrong first project or rebind'):
+            SELF._history(self.base, self.home, candidate, TOOL)
+
+    def test_monitor_reader_must_still_hold_read_authority(self):
+        path = self.service / 'data/auth.json'
+        auth = read_json(path)
+        for change in (dict(permissions=[]), dict(projects=['foreign']), dict(revision=2),
+                       dict(expiresAt='2000-01-01T00:00:00Z')):
+            with self.subTest(change=change), patch.dict(auth['principals'][0], change), self.assertRaises(ValueError):
+                write(path, auth)
+                SELF.collect(*self.args)
+
+    def test_repacked_application_forged_effects_and_cleanup_residue(self):
+        work = self.root / 'work' / SELF.RUN
+        for path in (self.base / 'anchor.json', self.base / 'first.json', self.approval, work / 'result.json',
+                     next((work / 'receipts').iterdir()), self.service / 'package' / SELF.CONTROLLER / 'project.py',
+                     self.service / 'service.stdout.log', self.root / 'source' / SELF.CONTROLLER / 'index.py',
+                     self.evidence / 'source-ci-19/source-artifact.zip'):
+            raw = path.read_bytes()
+            with self.subTest(path=path.name):
+                path.write_bytes(b'{}')
+                with self.assertRaises((ValueError, KeyError)):
+                    SELF.collect(*self.args)
+                path.write_bytes(raw)
+        (work / 'unclaimed').touch()
+        with self.assertRaises(ValueError):
+            SELF.collect(*self.args)
 
 
 if __name__ == '__main__':

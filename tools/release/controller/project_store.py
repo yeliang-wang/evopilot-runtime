@@ -1,23 +1,25 @@
 """Private per-project journal. Commit requests before dispatch and preserve observations."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from hashlib import sha256
 import fcntl
 import json
 import os
 from pathlib import Path
+import pwd
 import secrets
 import sqlite3
 import stat
 import time
 
-from project_protocol import canonical, directory, file, need, write, digest
+from project_protocol import (admission, canonical, directory, file, need, write, digest, hex_digest,
+                              private_record, production_anchor)
 
 
 @contextmanager
-def locked(directory_path):
+def locked(directory_path, *, reader=False):
     fd = os.open(directory(directory_path), os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(fd, (fcntl.LOCK_SH if reader else fcntl.LOCK_EX) | fcntl.LOCK_NB)
         yield
     finally:
         os.close(fd)
@@ -137,6 +139,11 @@ class Ledger:
         need(row and not row[1], 'REVOKED')
         self.check_grant(path, row[0])
         binding = self.binding()
+        if 'admission' in binding:
+            # Also check immediately before each dispatch. A copied journal,
+            # superseded approval or missing registry is never an isolated grant.
+            with registry(self.folder.parent.parent.parent) as history:
+                history.active(self.folder.parent, binding)
         self.check_root(Path(binding['root']), binding)
         if 'validUntil' in binding:
             need(type(binding['validUntil']) is int and time.time() < binding['validUntil'], 'EXPIRED')
@@ -234,3 +241,170 @@ class Ledger:
     def events(self, run):
         return [json.loads(row[0]) for row in self.db.execute(
             'SELECT data FROM events WHERE run=? ORDER BY seq', (run,))]
+
+
+def production_base():
+    # The login record is the authority, not HOME, cwd, the adapter or its arguments.
+    return Path(pwd.getpwuid(os.getuid()).pw_dir) / '.evopilot-runtime-production-v011'
+
+
+def overlap(left, right):
+    # Protect the fixed spelling and case-insensitive aliases on macOS.
+    a, b = Path(str(left).casefold()), Path(str(right).casefold())
+    return a == b or a in b.parents or b in a.parents
+
+
+def flush_directory(path):
+    fd = os.open(directory(path), os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+@contextmanager
+def registry(home, *, writer=False):
+    """The caller holds a flock on home, also across any per-project commit."""
+    base = production_base()
+    need(home == base / 'registry', 'PRODUCTION_HOME_REQUIRED')
+    anchor = production_anchor(base)
+    path = home / 'registry.sqlite3'
+    entries = {p.name for p in home.iterdir()}
+    initial = not entries
+    if initial:
+        need(writer and not os.path.lexists(base / 'first.json'), 'MISSING_HISTORY')
+        (home / 'bindings').mkdir(mode=0o700)
+        os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    else:
+        need(entries == {'registry.sqlite3','bindings'} or
+             writer and entries == {'registry.sqlite3','bindings','registry.sqlite3-journal'},
+             'UNKNOWN_HISTORY')
+        directory(home / 'bindings')
+        for name in entries - {'bindings'}:
+            info = (home / name).lstat()
+            need(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.getuid()
+                 and info.st_mode & 0o777 == 0o600, 'UNSAFE_JOURNAL')
+    mode = 'rw' if writer else 'ro'
+    with closing(sqlite3.connect(path.as_uri()+'?mode='+mode, timeout=2, uri=True)) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('PRAGMA synchronous=FULL' if writer else 'PRAGMA query_only=ON')
+        if initial:
+            db.executescript("""
+                BEGIN IMMEDIATE;
+                CREATE TABLE anchor(id INTEGER PRIMARY KEY CHECK(id=1), data BLOB NOT NULL);
+                CREATE TABLE intents(requestId TEXT PRIMARY KEY, approval BLOB NOT NULL, frozen BLOB NOT NULL);
+                CREATE TABLE successes(sequence INTEGER PRIMARY KEY, requestId TEXT UNIQUE NOT NULL,
+                                       bindingDigest TEXT NOT NULL);
+            """)
+            with db:
+                db.execute('INSERT INTO anchor VALUES(1,?)', (canonical(anchor),))
+            flush_directory(home)
+        need(set(db.execute("SELECT name,type FROM sqlite_master WHERE type!='index'")) ==
+             {(name,'table') for name in ('anchor','intents','successes')}
+             and db.execute('PRAGMA journal_mode').fetchone() == ('delete',)
+             and db.execute('PRAGMA quick_check').fetchall() == [('ok',)]
+             and db.execute('SELECT * FROM anchor').fetchall() == [(1,canonical(anchor))],
+             'DOMAIN_DRIFT')
+        yield Registry(db,base,anchor)
+
+
+class Registry:
+    """Ordered successes and immutable, recoverable intents shared by all projects."""
+
+    def __init__(self, db, base, anchor):
+        self.db, self.base, self.anchor = db, base, anchor
+        self.bindings = base / 'registry/bindings'
+        self.first = base / 'first.json'
+        self.latest, self.successes, self.intents = {}, {}, {}
+        for key, raw, frozen in db.execute('SELECT requestId,approval,frozen FROM intents'):
+            approval = admission(base,anchor,key)
+            record = json.loads(frozen)
+            need(key not in self.intents and raw == canonical(approval) and frozen == canonical(record)
+                 and canonical(record['admission']) == raw and 'ledgerId' not in record
+                 and record['root'] == approval['root'] and record['controller'] == approval['controllerDigest']
+                 and record['validUntil'] == approval['validUntil']
+                 and digest(record['config']) == approval['configDigest']
+                 and record['config']['projectId'] == approval['projectId']
+                 and record['config']['sourceCommit'] == approval['sourceCommit'], 'ADMISSION_DRIFT')
+            self.intents[key] = record
+        for seq,key,pin in db.execute('SELECT sequence,requestId,bindingDigest FROM successes ORDER BY sequence'):
+            need(seq == len(self.successes)+1 and key in self.intents and key not in self.successes
+                 and hex_digest(pin), 'UNKNOWN_HISTORY')
+            approval = self.intents[key]['admission']
+            project = approval['projectId']
+            self.lineage(approval)
+            with closing(Ledger(self.bindings/key, project, False, reader=True)) as ledger:
+                rows = ledger.db.execute('SELECT binding,revoked FROM registration').fetchall()
+                need(len(rows) == 1 and rows[0][1] in (0,1) and not ledger.pending(), 'UNKNOWN_HISTORY')
+                record = json.loads(rows[0][0])
+                need(hex_digest(record['ledgerId']) and record == dict(self.intents[key],ledgerId=record['ledgerId'])
+                     and rows[0][0] == canonical(record) and digest(record) == pin, 'BINDING_DRIFT')
+            self.latest[project] = key
+            self.successes[key] = seq,pin
+            if seq == 1:
+                self.verify_seal(key,pin)
+        pending = set(self.intents) - set(self.successes)
+        need(len(pending) <= 1, 'UNKNOWN_HISTORY')
+        self.pending = next(iter(pending), None)
+        if not self.successes and os.path.lexists(self.first):
+            need(self.pending and private_record(self.first)['requestId'] == self.pending, 'FIRST_DRIFT')
+        known = {directory(p).name for p in self.bindings.iterdir()}
+        need(set(self.successes) <= known <= set(self.intents), 'UNKNOWN_HISTORY')
+        for key in known:
+            project = self.intents[key]['admission']['projectId']
+            folder = self.bindings/key
+            need({p.name for p in folder.iterdir()} <= {project,project+'.grant'}, 'UNKNOWN_HISTORY')
+            if os.path.lexists(folder/project):
+                allowed = {'journal.sqlite3','journal.sqlite3-journal'}
+                need({p.name for p in directory(folder/project).iterdir()} <= allowed, 'UNKNOWN_HISTORY')
+
+    def lineage(self, approval):
+        prior = self.latest.get(approval['projectId'])
+        need(approval['previous'] == prior, 'PREVIOUS_ADMISSION_REQUIRED')
+        for key in self.successes:
+            old = self.intents[key]['admission']
+            same = old['projectId'] == approval['projectId']
+            need((old['repositoryId'] == approval['repositoryId']) == same
+                 and (old['repository'] == approval['repository']) == same
+                 and not overlap(old['root'],approval['root']), 'ADMISSION_DRIFT')
+
+    def active(self, folder, binding):
+        key = self.latest.get(binding['config']['projectId'])
+        need(not self.pending and key and folder == self.bindings/key
+             and digest(binding) == self.successes[key][1], 'INACTIVE_ADMISSION')
+
+    def prepare(self, key, pinned):
+        # A crash even during discovery must not cause a repeat adapter call.
+        with self.db:
+            self.db.execute('INSERT INTO intents VALUES(?,?,?)',
+                            (key, canonical(pinned['admission']), canonical(pinned)))
+        self.intents[key] = pinned
+
+    def observed(self, key, frozen):
+        pinned = self.intents[key]
+        with self.db:
+            need(self.db.execute('UPDATE intents SET frozen=? WHERE requestId=? AND frozen=?',
+                                 (canonical(frozen), key, canonical(pinned))).rowcount == 1,
+                 'REGISTRATION_DRIFT')
+        self.intents[key] = frozen
+
+    def seal(self, key, pin):
+        return dict(schema='runtime-production-first/v1',anchorDigest=digest(self.anchor),requestId=key,
+                    approvalDigest=digest(self.intents[key]['admission']),bindingDigest=pin,sequence=1)
+
+    def verify_seal(self, key, pin):
+        need(canonical(private_record(self.first)) == canonical(self.seal(key,pin)), 'FIRST_DRIFT')
+
+    def complete(self, key, binding):
+        seq, pin = len(self.successes)+1, digest(binding)
+        need(binding == dict(self.intents[key],ledgerId=binding['ledgerId']), 'BINDING_DRIFT')
+        if seq == 1:
+            # A crash between the seal and the success leaves one recoverable
+            # intent. The identical seal is required before it can be completed.
+            if not os.path.lexists(self.first):
+                write(self.first, canonical(self.seal(key,pin)))
+                flush_directory(self.base)
+            self.verify_seal(key,pin)
+        with self.db:
+            self.db.execute('INSERT INTO successes VALUES(?,?,?)', (seq,key,pin))
+        return seq

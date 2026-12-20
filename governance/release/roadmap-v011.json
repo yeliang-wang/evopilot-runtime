@@ -22,6 +22,7 @@
     "product-work",
     "local-validation",
     "source-ci",
+    "self-production",
     "candidate-acceptance",
     "independent-decision",
     "promotion",
@@ -34,7 +35,7 @@
     "productReadback": "public-anonymous-after-publish",
     "requireCurrentToolDigest": true,
     "requireIndependentDecision": true,
-    "pre": 88,
+    "pre": 89,
     "post": [
       "DEL-04"
     ],
@@ -138,5 +139,124 @@
     "projectAcceptance": "separate-after-release",
     "historicalReceipts": "audit-only"
   },
-  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c"
+  "adapterOnlyDecisionSha256": "3e58a4026b33314f71a8e9ec7a5f8b0638cc7ae06da9d53e0464c7d4b9ee3a3c",
+  "deliveryRepair": {
+    "phase": "DEL-04",
+    "method": "GET",
+    "attempts": 3,
+    "transientHttp": [
+      502,
+      503,
+      504
+    ],
+    "reuseWrites": false,
+    "prePublishProbe": true,
+    "expertGuides": [
+      "configuration",
+      "correction",
+      "execution",
+      "recovery",
+      "usage"
+    ]
+  },
+  "deliveryDecisionSha256": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac",
+  "preparationGroups": {
+    "desktop": [
+      "EXEC-05",
+      "HOST-04",
+      "UI-01",
+      "UI-02",
+      "UI-03",
+      "UI-04",
+      "UI-05",
+      "UI-06",
+      "UI-07",
+      "UI-08",
+      "UI-09",
+      "UI-10",
+      "UI-11",
+      "UI-12"
+    ],
+    "model": [
+      "AUTH-01",
+      "AUTH-02",
+      "AUTH-03",
+      "AUTH-05",
+      "AUTH-06",
+      "BUD-01",
+      "HOST-03",
+      "LLM-01",
+      "LLM-03",
+      "LLM-07",
+      "LLM-08",
+      "LLM-09",
+      "ORCH-01"
+    ],
+    "hostBindings": [
+      "HOST-02"
+    ],
+    "humanDecision": [
+      "BUD-05",
+      "HOST-08"
+    ],
+    "selfProduction": [
+      "SELF-01"
+    ]
+  },
+  "runtimeProject": {
+    "projectId": "evopilot-runtime",
+    "mode": "COMPATIBLE",
+    "schema": "project-pipeline/v1",
+    "engine": "tools/release/controller/index.py",
+    "ci": ".github/workflows/ci.yml",
+    "onboarding": {
+      "before": "S3",
+      "distribution": "immutable-source-ci",
+      "productionSequence": 1,
+      "requirePackageDigest": true,
+      "externalEffects": "authorized-release-host-only"
+    },
+    "maintenance": [
+      "reproduce-offline",
+      "update-project-rules",
+      "add-regression",
+      "verify-recovery",
+      "retain-redacted-observation"
+    ],
+    "reviewPlan": {
+      "rationale": "Verify the frozen Runtime distribution, source and project checkpoint before independent S3 review.",
+      "jobs": [
+        {
+          "id": "inventory",
+          "action": "execute"
+        },
+        {
+          "id": "checkpoint",
+          "action": "verify"
+        },
+        {
+          "id": "audit",
+          "action": "readback"
+        },
+        {
+          "id": "cleanup",
+          "action": "cleanup"
+        }
+      ]
+    }
+  },
+  "selfProduction": {
+    "caseId": "SELF-01",
+    "phase": "pre",
+    "projectId": "evopilot-runtime",
+    "mode": "COMPATIBLE",
+    "distribution": "immutable-source-ci",
+    "domain": "persistent-owner",
+    "successSequence": 1,
+    "independentReadback": true,
+    "postContinuity": "DEL-04",
+    "otherProjects": false,
+    "releaseAuthorized": false
+  },
+  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0"
 }

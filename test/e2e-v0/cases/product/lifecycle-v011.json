@@ -2745,6 +2745,43 @@
         "EQ-17",
         "EQ-18"
       ]
+    },
+    {
+      "id": "SELF-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "project-adapter",
+      "setup": "Install the exact source-CI archive under approved owner control. Verify the production registry and rollback plan independently.",
+      "steps": "Admit Runtime first, execute its real preparation plan, restart, reconcile and inspect the original execution, grant, effects and cleanup.",
+      "expected": "以源码 CI 原包将 Runtime 自身作为首个生产项目接入，独立核对正式域、真实发布准备、重启对账与清理，发布后沿用原登记",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "project": "evopilot-runtime",
+        "mode": "COMPATIBLE",
+        "requestId": ":id",
+        "pipelineId": ":id",
+        "jobId": ":id",
+        "candidateSha256": ":sha",
+        "applicationSha256": ":sha",
+        "planSha256": ":sha",
+        "resultSha256": ":sha"
+      },
+      "audit": {
+        "domainSha256": ":sha",
+        "firstSequence": 1,
+        "registrationSha256": ":sha",
+        "authorizationSha256": ":sha",
+        "ledgerSha256": ":sha",
+        "effectsSha256": ":sha",
+        "restartSha256": ":sha",
+        "monitorSha256": ":sha",
+        "pending": 0,
+        "skipped": 0
+      },
+      "cleanup": "Retain the permanent registration, original evidence and reviewed distribution. Remove only job scratch files and verify absence."
     }
   ],
   "subscenarios": [

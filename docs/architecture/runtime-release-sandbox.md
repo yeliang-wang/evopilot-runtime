@@ -4,9 +4,34 @@ English | [简体中文](../zh-CN/runtime-release-sandbox.md)
 
 ## v0.11.0 Preview candidate
 
-Use the [R3 sandbox plan](../../governance/release/roadmap-v011.json) and the [v0.11 instructions](../../test/e2e-v0/README-v011.md). Keep the original CI ZIP and its distribution together with the clean candidate revision. Verify 88 pre-release cases. Retain the eight R3 subscenarios and require all 18 checks within [PIPE-01](runtime-v011-project-pipeline.md). Together with DEL-04 this gives 89 main cases. Block S3 without the actual candidate, public interface, runnable adapter and independently verified evidence. Project readback cannot satisfy DEL-04. Keep historical receipts separate and recheck R12 against the current tool digest. Record live private R12 separately. Only the reviewed candidate can proceed with an independent release decision.
+Use the [R3 sandbox plan](../../governance/release/roadmap-v011.json) and the [v0.11 instructions](../../test/e2e-v0/README-v011.md). Keep the original CI ZIP and its distribution together with the clean candidate revision. Verify 89 pre-release cases including SELF-01. Retain the eight R3 subscenarios and require all 18 checks within [PIPE-01](runtime-v011-project-pipeline.md). Together with DEL-04 this gives 90 main cases. Block S3 without the actual candidate, public interface, runnable adapter and independently verified evidence. Project readback cannot satisfy DEL-04. Keep historical receipts separate and recheck R12 against the current tool digest. Record live private R12 separately. Only the reviewed candidate can proceed with an independent release decision.
+
+Run sandbox self-tests before implementation. Reproduce each failure with sanitized observations and digests in project tests. Load resource groups, selection and pairings from the project contract. For SELF-01 keep CI, independent review and promotion outside the candidate job. Require independent readback of the actual preparation run, its effects, cleanup and the first production registration at S3 and before any public write. Never wait inside the job for its own acceptance or publication. Preserve the CI bytes and verify registration continuity at DEL-04.
+
+The release host runs `node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT --production-monitor` against the registered service. It verifies launchd, the packaged files and the local service identity, then compares the read-only MCP project monitor with the journal. It repeats this check after the anonymous probe and before authorizing a write. Missing access, a stopped service or a different registration blocks promotion. Retain the initial registry identity and sequence when a reviewed successor binds a new service ID.
 
 For a running isolated installation, inspect its identity and optionally the original response with `node test/acceptance/v011/real-journey.mjs EVIDENCE INSTALL_ROOT [ORIGINAL_RESPONSE]`. After publication, use `node test/acceptance/v011/release-readback.mjs EVIDENCE NEW_PRIVATE_OUTPUT` for anonymous readback. Use absolute private paths. Both helpers collect evidence only. DEL-04 still requires fresh installation, a real Expert interaction and bilingual documentation checks.
+
+Before public writes, test stable anonymous connectivity separately. This probe earns no DEL-04 credit. Compare the five Expert guides including `correction.md` with the reviewed package in both the isolated installation and the loaded Codex copy.
+
+For DEL-04 only, retain the ledger and resume the same operation after an anonymous GET timeout, disconnect, 502, 503, 504 or proven GET-only interruption. Allow three rounds total across processes. Recheck eligibility, original S3, CI, tools, execution version, decision, installation, frozen evidence, public release and six assets from scratch each round. Preserve each attempt. Stop on drift, missing cleanup, ambiguity or exhaustion. Never replay writes, installation, Expert or model requests. Keep main blocked until DEL-04 passes and separate authority is verified.
+
+## Retrospective and recovery for each version
+
+One source run took about 18 minutes through verification. The operator host later slept for about seven hours with brief background wakes. Account for these intervals separately. Of 60 individually observed cases, two lacked required child observations, leaving a coverage ceiling of 58/88.
+
+1. **Plan resources.** Update the sandbox and `preparationGroups` against each version contract before product changes. Run `checks` and inspect `preparation.byResource` in `readiness`. Arrange Desktop access, model identity and budget, independent host bindings and human decisions early. The initial inventory lists all cases. The groups highlight primary dependencies and `other` remains required. Continue independent work. The inventory performs no login, credential discovery or model call.
+2. **Catch delivery defects early.** Check the archive, isolated install, loaded copy, links and anonymous read path before consuming live resources. An installer once copied only four of five packaged guides. Repeat the required checks before public writes and after publication.
+3. **Preserve the checkpoint.** Record last progress, remote status and power events separately. Use a continuously available controlled host for long runs. Local work stops during sleep while remote CI may continue. After reconnect, read the original repository, commit, run and attempt, then verify artifact identity and expiry. Keep unexplained gaps unknown. Reconcile uncertain writes and usage without replay.
+4. **Resume only eligible work.** For the same candidate the operator can use `review_checkpoint` with an audited index and its independently pinned digest. Recompute gaps and parent bindings from the contract without trusting totals. Recheck authority and evidence. Start a separate index after candidate changes and requalify R12 after tool changes. Retain failures and prior ledgers. Diagnostics confer no acceptance, publication or retry authority.
+5. **Keep the regressions.** Reuse the diagnostics with each version's groups and pairings. Reproduce interruptions, drift, missing children, expiry, uncertain writes and false positives offline. Keep private observations and old pass counts out of new releases.
+
+Run these offline checks from the source root. Use the original commit for historical runs.
+
+```sh
+python3 -B test/ci/release-sandbox-v011.test.py
+python3 -B test/ci/release-acceptance-v011.test.py
+```
 
 ## Published v0.10.0 baseline
 

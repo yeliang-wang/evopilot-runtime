@@ -91,7 +91,8 @@
       "AUTH-06",
       "AUTH-07",
       "AUTH-08",
-      "PIPE-01"
+      "PIPE-01",
+      "SELF-01"
     ]
   },
   "published": {
@@ -183,5 +184,18 @@
     "production": false,
     "projectAcceptance": "separate-after-release",
     "historicalReceipts": "audit-only"
+  },
+  "selfProduction": {
+    "caseId": "SELF-01",
+    "phase": "pre",
+    "projectId": "evopilot-runtime",
+    "mode": "COMPATIBLE",
+    "distribution": "immutable-source-ci",
+    "domain": "persistent-owner",
+    "successSequence": 1,
+    "independentReadback": true,
+    "postContinuity": "DEL-04",
+    "otherProjects": false,
+    "releaseAuthorized": false
   }
 }

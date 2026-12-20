@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '85efb73c5b962f18ae9404b95fbd323ccad87419a6342d1af112f598db6fe3be';
+const pin = '797fcc564bfe58b1c41873d110f1c77982bd14151854b353d4dc72651982d764';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -60,6 +60,10 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/SELF[\W_]*01/i.test(intent.normalize('NFKC')))
+    return key==='M12' && /^runtime-v0\.11\/M12: SELF-01 \S/.test(intent) ? roadmap.selfScope.paths : [];
+  if (/DELIVERY[\W_]*REPAIR/i.test(intent.normalize('NFKC')))
+    return key==='M12' && /^runtime-v0\.11\/M12: DELIVERY-REPAIR \S/.test(intent) ? roadmap.deliveryScope.paths : [];
   if (/ADAPTER[\W_]*ONLY/i.test(intent.normalize('NFKC')))
     return key==='M12' && /^runtime-v0\.11\/M12: ADAPTER-ONLY \S/.test(intent) ? roadmap.adapterOnlyScope.paths : [];
   if (/INTEGRATION-AE/i.test(intent.normalize('NFKC')))
@@ -69,6 +73,51 @@ export function implementationPaths(target,roadmap,key,intent) {
   if (/PIPE-01/i.test(intent.normalize('NFKC')))
     return key==='M12' ? roadmap.pipelineScope.paths : [];
   return target.workPackets[key].paths;
+}
+
+export function checkDeliveryScope(target,roadmap,engineering) {
+  const scope=roadmap.deliveryScope;
+  assert.equal(scope.source,'159f648b6fdb236c5f397784dd0d3e7ca138a901');
+  assert.equal(scope.priorTarget,'85efb73c5b962f18ae9404b95fbd323ccad87419a6342d1af112f598db6fe3be');
+  assert.equal(target.deliveryDecisionDigest,scope.decisionSha256);
+  const allowed=new Set([...target.governance,...target.engineering,...target.workPackets.M11.paths,...target.workPackets.M12.paths]);
+  assert.equal(scope.paths.length,21);
+  assert.equal(new Set(scope.paths).size,21);
+  assert(scope.paths.every(f=>allowed.has(f)));
+  for(const contract of [roadmap,engineering]) {
+    assert.equal(contract.deliveryDecisionSha256,scope.decisionSha256);
+    assert.deepEqual(contract.deliveryRepair,{phase:'DEL-04',method:'GET',attempts:3,
+      transientHttp:[502,503,504],reuseWrites:false,prePublishProbe:true,
+      expertGuides:['configuration','correction','execution','recovery','usage']});
+  }
+}
+
+function verifyDeliveryApproval(a,scope) {
+  function pinned(path,digest) {
+    const s=lstatSync(path);
+    assert(isAbsolute(path)&&realpathSync(path)===path&&s.isFile()&&s.nlink===1&&s.uid===process.getuid()&&!(s.mode&0o077)&&s.size<65536);
+    const raw=readFileSync(path);
+    assert.equal(hash(raw),digest);
+    return raw;
+  }
+  const d=JSON.parse(pinned(a.deliveryDecisionRef,scope.decisionSha256));
+  assert.equal(d.subject,'runtime-v0.11/M12: DELIVERY-REPAIR');
+  assert.equal(d.answer,'Y');
+  assert.equal(d.source,scope.source);
+  assert.equal(d.priorTarget,scope.priorTarget);
+  assert.deepEqual(d.reviews,scope.reviews);
+  for(const key of ['releaseAuthorized','otherRepositoryAccess','extraSpendAuthorized','production','repeatRehearsalAuthorized'])
+    assert.equal(d[key],false);
+  const paths=new Set();
+  for(const part of ['readback','expert']) {
+    const refs=a.deliveryReviewRefs[part],pins=scope.reviews[part];
+    pinned(refs.review,pins.review);
+    const review=JSON.parse(pinned(refs.scope,pins.scope));
+    assert.equal(review.source,scope.source);
+    assert.equal(review.authorized,false);
+    for(const name of Object.keys(review.current))paths.add(name);
+  }
+  assert.deepEqual([...paths].sort(),scope.paths);
 }
 
 export function checkPipelineScope(target,roadmap,engineering,acceptance) {
@@ -95,8 +144,8 @@ export function checkPipelineScope(target,roadmap,engineering,acceptance) {
   assert.deepEqual(roadmap.pipelineScenarios,scenarios);
   assert.deepEqual(engineering.pipelineScenarios,scenarios);
   assert.deepEqual(acceptance.pipelineScenarios,scenarios);
-  assert.equal(roadmap.pre,88);
-  assert.equal(engineering.qualification.pre,88);
+  assert.equal(roadmap.pre,89);
+  assert.equal(engineering.qualification.pre,89);
   assert.equal(target.pipelineReviewDigest,roadmap.pipelineScope.reviewSha256);
   assert.equal(engineering.pipelineReviewSha256,target.pipelineReviewDigest);
   assert.deepEqual(acceptance.cases.filter(c=>c.id==='PIPE-01').map(c=>c.phase),['pre']);
@@ -121,6 +170,54 @@ export function checkPipelineScope(target,roadmap,engineering,acceptance) {
   assert(!roadmap.matrixScope.paths.includes(binding));
   assert(roadmap.pipelineScope.paths.every(p=>p!==binding&&allowed.has(p)));
   assert(roadmap.matrixScope.paths.every(p=>allowed.has(p)));
+}
+
+export function checkSelfScope(target,roadmap,engineering,acceptance) {
+  const scope=roadmap.selfScope;
+  const policy={caseId:'SELF-01',phase:'pre',projectId:'evopilot-runtime',mode:'COMPATIBLE',
+    distribution:'immutable-source-ci',domain:'persistent-owner',successSequence:1,
+    independentReadback:true,postContinuity:'DEL-04',otherProjects:false,releaseAuthorized:false};
+  for(const item of [roadmap,engineering,acceptance]){
+    assert.deepEqual(item.selfProduction,policy);
+    assert.equal(item.selfDecisionSha256,scope.decisionSha256);
+  }
+  assert.equal(scope.decisionSha256,target.selfDecisionDigest);
+  assert.equal(scope.source,roadmap.deliveryScope.source);
+  assert.deepEqual(acceptance.cases.filter(x=>x.id==='SELF-01').map(x=>x.phase),['pre']);
+  assert.deepEqual(Object.keys(target.workPackets).filter(k=>target.workPackets[k].acceptance.includes('SELF-01')),['M12']);
+  const allowed=new Set([...target.engineering,...target.governance,...target.workPackets.M11.paths,...target.workPackets.M12.paths]);
+  assert.equal(scope.paths.length,40);
+  assert.equal(new Set(scope.paths).size,40);
+  assert(scope.paths.every(f=>allowed.has(f)));
+  assert.deepEqual(engineering.sequence.slice(engineering.sequence.indexOf('source-ci'),engineering.sequence.indexOf('promotion')),
+    ['source-ci','self-production','candidate-acceptance','independent-decision']);
+  assert.deepEqual(engineering.runtimeProject.onboarding,{before:'S3',distribution:'immutable-source-ci',
+    productionSequence:1,requirePackageDigest:true,externalEffects:'authorized-release-host-only'});
+}
+
+function verifySelfApproval(auth,scope) {
+  function pinned(path,digest) {
+    const st=lstatSync(path);
+    assert(isAbsolute(path)&&realpathSync(path)===path&&st.isFile()&&st.nlink===1&&st.uid===process.getuid()&&!(st.mode&0o077)&&st.size<65536);
+    const data=readFileSync(path);
+    assert.equal(hash(data),digest);
+    return data;
+  }
+  const decision=JSON.parse(pinned(auth.selfDecisionRef,scope.decisionSha256));
+  assert.equal(decision.subject,'runtime-v0.11/M12: SELF-01');
+  assert.equal(decision.instruction,'完成上一轮 SELF-01 首个生产项目接入方案的治理修订。');
+  for(const key of ['source','priorTarget','paths','references'])assert.deepEqual(decision[key],scope[key]);
+  for(const key of ['extraSpendAuthorized','releaseAuthorized','registrationExecuted','otherProjectAccess'])
+    assert.equal(decision[key],false);
+  const docs={};
+  for(const name of ['goal','review','scope','acceptance','delta','priorGate'])
+    docs[name]=pinned(auth.selfRefs[name],scope.references[name]);
+  const draft=JSON.parse(docs.scope);
+  assert.equal(draft.review,hash(docs.review));
+  assert.equal(draft.source,scope.source);
+  assert.deepEqual([...Object.keys(draft.worktree),'CHANGELOG.md'].sort(),scope.paths);
+  for(const text of [decision.instruction,'SELF-01 未通过，禁止发布。','发布前 89 项主验收','CHANGELOG'])
+    assert(docs.goal.toString().includes(text));
 }
 
 export function evaluateV011(root,request) {
@@ -148,6 +245,8 @@ export function evaluateV011(root,request) {
     assert.equal(target.amendmentDigest,roadmap.amendmentDigest);
     const acceptance=JSON.parse(read('governance/acceptance-v011.json'));
     checkPipelineScope(target,roadmap,engineering,acceptance);
+    checkDeliveryScope(target,roadmap,engineering);
+    checkSelfScope(target,roadmap,engineering,acceptance);
     const {cases,subscenarios}=acceptance;
     assert.equal(acceptance.revision,roadmap.revision);
     assert.deepEqual(acceptance.executionRoutes,roadmap.executionRoutes);
@@ -164,11 +263,11 @@ export function evaluateV011(root,request) {
     assert.equal(target.releaseAuthorized,false);
     assert.equal(target.targetVersion,'0.11.0');
     assert.deepEqual(Object.keys(roadmap.milestones),Object.keys(target.workPackets));
-    assert.equal(cases.length,89);
-    assert.equal(cases.filter(c=>c.phase==='pre').length,88);
+    assert.equal(cases.length,90);
+    assert.equal(cases.filter(c=>c.phase==='pre').length,89);
     assert.deepEqual(cases.filter(c=>c.phase==='post').map(c=>c.id),['DEL-04']);
     const ids = new Set(cases.map(c=>c.id));
-    assert.equal(ids.size,89);
+    assert.equal(ids.size,90);
     assert.deepEqual(new Set(Object.values(target.workPackets).flatMap(m=>m.acceptance)),ids);
     const git=(...args)=>execFileSync('git',args,{cwd:base,encoding:'utf8',stdio:['ignore','pipe','pipe']});
     git('merge-base','--is-ancestor',target.sourceBaseline,'HEAD');
@@ -178,7 +277,7 @@ export function evaluateV011(root,request) {
       if(!allowed.has(name))return result('BOUNDARY_CHANGE','Change outside R3 scope: '+name);
       read(name);
     }
-    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios and 88 + 1 inventory verified.');
+    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 89 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
     if(!key || request.mode!=='gate')return result('UNKNOWN','Expected runtime-v0.11/Mn: specific work');
@@ -264,7 +363,11 @@ export function evaluateV011(root,request) {
     git('merge-base','--is-ancestor',integration.source,'HEAD');
     if (!coversMilestone(a.milestones,key,target.workPackets))
       return result('BLOCKED','Missing or invalid milestone grant.');
+    verifyDeliveryApproval(a,roadmap.deliveryScope);
+    verifySelfApproval(a,roadmap.selfScope);
+    git('merge-base','--is-ancestor',roadmap.deliveryScope.source,'HEAD');
     const files=implementationPaths(target,roadmap,key,request.intent);
+    if(files!==roadmap.selfScope.paths)return result('BOUNDARY_CHANGE','Require reviewed SELF-01 scope');
     if(!files.length || request.files.some(file=>!files.includes(file))) return result('BOUNDARY_CHANGE','File outside '+key);
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }

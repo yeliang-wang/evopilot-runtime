@@ -468,5 +468,332 @@ sys.exit(project.cli())
             self.assertEqual(ledger.read_bytes(),before)
 
 
+class ProductionRegistry(unittest.TestCase):
+    """Synthetic owner and projects only. No environment or CLI production-root override."""
+
+    bootstrap = r"""
+import os, signal, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv.pop(1))
+import project_store
+base = Path(sys.argv.pop(1))
+project_store.production_base = lambda: base
+import project
+assert project_store.production_base() == base
+stop = sys.argv.pop(1)
+if stop in ('seal','unconfirmed'):
+    def interrupt(*args):
+        os.kill(os.getpid(), signal.SIGKILL)
+    setattr(project_store.Registry,'verify_seal' if stop=='seal' else 'observed',interrupt)
+elif stop:
+    original = project.Ledger.register
+    def interrupt(db, binding):
+        if stop == 'after':
+            original(db, binding)
+        os.kill(os.getpid(), signal.SIGKILL)
+    project.Ledger.register = interrupt
+sys.exit(project.cli())
+"""
+    adapter = r"""
+import hashlib, json, sys, time
+from pathlib import Path
+q = json.load(sys.stdin)
+action = q['action']
+result = dict(summary='local test', evidenceSha256='a'*64, clean=True, businessPassed=True)
+with Path('work/seen').open('a') as log:
+    print(action, file=log)
+if action == 'describe':
+    deadline = time.monotonic()+12
+    while Path('work/hold').exists():
+        if time.monotonic() > deadline:
+            sys.exit(3)
+        time.sleep(.02)
+    result = dict(capabilities='describe validate plan execute verify readback cleanup status reconcile publish'.split())
+elif action == 'validate':
+    result = dict(valid=True, sourceCommit=q['sourceCommit'],
+                  inputs={'contract':hashlib.sha256(b'local').hexdigest()})
+elif action == 'plan':
+    result = dict(jobs=[dict(id=k,action=k) for k in ['execute','verify','readback','cleanup']],
+                  rationale='test project')
+    if q['runId'] == 'unsafe':
+        result['jobs'].insert(2, dict(id='external',action='publish'))
+print(json.dumps(dict(schema='project-pipeline-response/v1', result=result, status='PASS',
+                      **{k:q[k] for k in ('projectId','runId','operationId','action')})))
+"""
+
+    def setUp(self):
+        import hashlib
+        import os
+        import tempfile
+        self.sha = lambda raw: hashlib.sha256(raw).hexdigest()
+        self.digest = lambda row: self.sha(json.dumps(row, sort_keys=True, separators=(',',':')).encode())
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.temp = Path(tmp.name).resolve()
+        self.base = self.temp/'owner'
+        self.home = self.base/'registry'
+        self.approvals = self.base/'approvals'
+        self.isolated = self.temp/'isolated'
+        self.controller = ROOT/'tools/release/controller'
+        for folder in (self.base, self.home, self.approvals, self.isolated):
+            folder.mkdir(mode=0o700)
+        self.anchor = dict(schema='runtime-production-anchor/v1', serviceId='service-a',
+                           ownerUid=os.getuid(), home=str(self.home), device=self.home.stat().st_dev,
+                           inode=self.home.stat().st_ino, registryId='1'*64)
+        self.store(self.base/'anchor.json', self.anchor)
+        self.a = self.prepare('one', 'alpha')
+
+    @staticmethod
+    def store(path, row):
+        path.write_text(json.dumps(row, sort_keys=True, separators=(',',':')))
+        path.chmod(0o600)
+
+    def cmd(self, *args, stop=''):
+        import sys
+        return [sys.executable, '-IB', '-c', self.bootstrap, str(self.controller), str(self.base),
+                stop, *map(str, args)]
+
+    def call(self, *args, success=True):
+        import subprocess
+        proc = subprocess.run(self.cmd(*args), capture_output=True, timeout=25)
+        self.assertEqual(proc.returncode, 0 if success else 1, (proc.stdout[:400], proc.stderr[:400]))
+        row = json.loads(proc.stdout)
+        self.assertFalse(row['releaseAuthorized'])
+        if not success:
+            self.assertEqual(row['state'], 'BLOCKED')
+        return row
+
+    def prepare(self, request, project, previous=None):
+        import time
+        root = self.temp/request
+        root.mkdir(mode=0o700)
+        (root/'source').mkdir(mode=0o700)
+        (root/'source/release_lifecycle.py').write_text('# detected only')
+        (root/'source/contract').write_text('local')
+        (root/'adapter.py').write_text(self.adapter)
+        self.call('init', '--home', self.isolated, '--project', project, '--root', root,
+                  '--source', 'a'*40, '--input', 'contract')
+        controller = self.digest({n:self.sha((self.controller/(n+'.py')).read_bytes())
+                                  for n in ('project','project_protocol','project_store')})
+        row = dict(schema='runtime-production-admission/v1', anchorDigest=self.digest(self.anchor),
+                   serviceId=self.anchor['serviceId'],
+                   requestId=request, projectId=project, repository='example/'+project,
+                   repositoryId=1 if project == 'alpha' else 2, sourceCommit='a'*40,
+                   candidateDigest=self.digest(request), toolDigest='c'*64, controllerDigest=controller,
+                   configDigest=self.sha((root/'.evopilot/pipeline.yaml').read_bytes()), root=str(root),
+                   validUntil=int(time.time())+300, decisionDigest='d'*64, rollbackDigest='e'*64,
+                   previous=previous)
+        self.store(self.approvals/(request+'.json'), row)
+        return row
+
+    def admit(self, row, home=None):
+        return ['admit', '--project', row['projectId'], '--request-id', row['requestId'],
+                '--root', row['root'], '--source', row['sourceCommit'],
+                '--home', home or self.home, '--approval-digest', self.digest(row)]
+
+    def binding(self, row):
+        return self.home/'bindings'/row['requestId']
+
+    def ledger(self, row):
+        return self.binding(row)/row['projectId']/'journal.sqlite3'
+
+    def journal(self, sql):
+        import sqlite3
+        from contextlib import closing
+        with closing(sqlite3.connect((self.home/'registry.sqlite3').as_uri()+'?mode=ro', uri=True)) as db:
+            return db.execute(sql).fetchall()
+
+    def task_options(self, row, receipt):
+        return ['--home',self.binding(row),'--project',row['projectId'],'--run','probe',
+                '--grant',self.binding(row)/(row['projectId']+'.grant'),'--entry','project',
+                '--protection-digest',receipt['protectionDigest']]
+
+    def test_competing_processes_and_historical_first_after_revocation(self):
+        import subprocess
+        import time
+        other = self.prepare('two','beta')
+        hold = Path(self.a['root'])/'work/hold'
+        hold.touch()
+        with subprocess.Popen(self.cmd(*self.admit(self.a)), stdout=subprocess.PIPE) as winner:
+            try:
+                deadline = time.monotonic()+10
+                while not hold.with_name('seen').exists():
+                    self.assertIsNone(winner.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(.02)
+                contender = self.call(*self.admit(other), success=False)
+                self.assertEqual(contender['reason'], 'BUSY')
+                self.assertFalse((Path(other['root'])/'work/seen').exists())
+            finally:
+                hold.unlink()
+                out = winner.communicate(timeout=20)[0]
+        receipt = json.loads(out)
+        self.assertEqual(receipt['sequence'], 1)
+        self.assertEqual(self.call(*self.admit(self.a)), receipt)
+        self.assertEqual(hold.with_name('seen').read_text().splitlines(), ['describe','validate'])
+        self.call('revoke', '--home', self.binding(self.a), '--project','alpha')
+        self.call(*self.admit(self.a), success=False)
+        self.assertEqual(self.call(*self.admit(other))['sequence'], 2)
+        self.assertEqual(self.journal('SELECT sequence,requestId FROM successes ORDER BY sequence'),
+                         [(1,'one'), (2,'two')])
+        self.assertEqual(json.loads((self.base/'first.json').read_bytes()),
+                         dict(schema='runtime-production-first/v1', anchorDigest=self.digest(self.anchor),
+                              requestId='one', approvalDigest=self.digest(self.a),
+                              bindingDigest=receipt['bindingDigest'], sequence=1))
+
+    def interrupted(self, when):
+        import signal
+        import subprocess
+        args = self.admit(self.a)
+        proc = subprocess.run(self.cmd(*args,stop=when), capture_output=True, timeout=25)
+        self.assertEqual(proc.returncode, -signal.SIGKILL, (proc.stdout,proc.stderr))
+        self.assertEqual(self.journal('SELECT requestId FROM intents'), [('one',)])
+        self.assertFalse(self.journal('SELECT * FROM successes'))
+        self.call(*args, success=False)
+        self.call(*self.admit(self.prepare('two','beta')), success=False)
+        self.assertEqual((self.base/'first.json').exists(), when == 'seal')
+        if when == 'unconfirmed':
+            self.assertEqual(self.call(*args,'--recover',success=False)['reason'], 'UNCONFIRMED_ADMISSION')
+            self.assertFalse(self.ledger(self.a).exists())
+            self.assertEqual((Path(self.a['root'])/'work/seen').read_text().splitlines(), ['describe','validate'])
+            return
+        result = self.call(*args, '--recover')
+        self.assertEqual((result['state'],result['sequence']), ('REGISTERED',1))
+        self.assertEqual(self.call(*args), result)
+        self.assertEqual((Path(self.a['root'])/'work/seen').read_text().splitlines(), ['describe','validate'])
+        self.assertEqual(self.journal('SELECT requestId FROM successes'), [('one',)])
+
+    def test_interrupted_before_journal_requires_explicit_recovery(self):
+        self.interrupted('before')
+
+    def test_interrupted_after_journal_does_not_redispatch(self):
+        self.interrupted('after')
+
+    def test_first_seal_without_commit_is_only_a_pending_intent(self):
+        self.interrupted('seal')
+
+    def test_incomplete_discovery_blocks_without_reissuing_adapter_calls(self):
+        self.interrupted('unconfirmed')
+
+    def test_unknown_first_or_missing_history_never_bootstraps_a_second_time(self):
+        self.call(*self.admit(self.a))
+        another = self.prepare('two','beta')
+        path = self.base/'first.json'
+        seal = json.loads(path.read_bytes())
+        for drift in (dict(sequence=True),dict(requestId='two'),dict(bindingDigest='9'*64)):
+            self.store(path,dict(seal,**drift))
+            self.call(*self.admit(another),success=False)
+        self.store(path,seal)
+        for item in list(self.home.iterdir()):
+            item.rename(self.temp/item.name)
+        self.assertEqual(self.call(*self.admit(another),success=False)['reason'],'MISSING_HISTORY')
+        self.assertEqual(list(self.home.iterdir()),[])
+        self.assertFalse((Path(another['root'])/'work/seen').exists())
+
+    def test_nested_roots_and_publication_stages_are_rejected(self):
+        receipt = self.call(*self.admit(self.a))
+        another = self.prepare('two','beta')
+        nested = Path(self.a['root'])/'work/nested'
+        Path(another['root']).rename(nested)
+        another['root'] = str(nested)
+        self.store(self.approvals/'two.json',another)
+        self.call(*self.admit(another),success=False)
+        self.assertFalse((nested/'work/seen').exists())
+        options = self.task_options(self.a,receipt)
+        options[options.index('probe')] = 'unsafe'
+        result = self.call('start',*options,'--request-id','unauthorized',success=False)
+        self.assertEqual(result['reason'],'QUALIFICATION_ONLY')
+        self.assertEqual((Path(self.a['root'])/'work/seen').read_text().splitlines(),
+                         ['describe','validate','validate','plan'])
+
+    def test_alternate_home_legacy_journal_and_displaced_history_block(self):
+        import shutil
+        self.call(*self.admit(self.a, self.isolated), success=False)
+        alias = self.temp/'alias'
+        alias.symlink_to(self.home)
+        self.call(*self.admit(self.a, alias), success=False)
+        legacy = self.home/'beta'
+        legacy.mkdir(mode=0o700)
+        (legacy/'journal.sqlite3').write_bytes(b'unknown')
+        self.call(*self.admit(self.a), success=False)
+        self.assertFalse((Path(self.a['root'])/'work/seen').exists())
+        legacy.rename(self.temp/'old')
+        self.call(*self.admit(self.a))
+        for home in (self.base, self.home, self.home/'bindings', self.binding(self.a)):
+            self.call('register','--project','beta','--home',home,'--root',self.a['root'],
+                      '--source',self.a['sourceCommit'], success=False)
+            self.assertFalse((home/'beta').exists())
+        replacement = self.temp/'moved'
+        self.home.rename(replacement)
+        shutil.copytree(replacement, self.home)
+        self.call(*self.admit(self.a), success=False)
+        self.call(*self.admit(self.prepare('two','beta')), success=False)
+
+    def test_approval_and_binding_are_exact_and_private(self):
+        approval = self.approvals/'one.json'
+        missing = dict(self.a)
+        del missing['serviceId']
+        self.store(approval,missing)
+        self.call(*self.admit(missing),success=False)
+        for malformed in (dict(validUntil=1),dict(anchorDigest='9'*64),dict(controllerDigest='b'*64),
+                          dict(serviceId='different-service'),
+                          dict(configDigest='3'*64),dict(repositoryId=True),dict(unknown=True)):
+            row = dict(self.a, **malformed)
+            self.store(approval,row)
+            self.call(*self.admit(row), success=False)
+        self.store(approval,self.a)
+        approval.chmod(0o644)
+        self.call(*self.admit(self.a), success=False)
+        self.assertFalse((Path(self.a['root'])/'work/seen').exists())
+        approval.chmod(0o600)
+        receipt = self.call(*self.admit(self.a))
+        changed = dict(self.a,candidateDigest='7'*64)
+        self.store(approval,changed)
+        self.call(*self.admit(changed), success=False)
+        self.call(*self.admit(self.a), success=False)
+        self.call('start',*self.task_options(self.a,receipt),'--request-id','first',success=False)
+        self.assertEqual((Path(self.a['root'])/'work/seen').read_text().splitlines(), ['describe','validate'])
+
+    def test_explicit_rebinding_preserves_first_and_blocks_old_dispatch(self):
+        first = self.call(*self.admit(self.a))
+        new = self.prepare('two','alpha')
+        self.call(*self.admit(new), success=False)
+        wrong = dict(new,previous='one',repositoryId=2)
+        self.store(self.approvals/'two.json', wrong)
+        self.call(*self.admit(wrong), success=False)
+        new.update(previous='one',serviceId='../foreign')
+        self.store(self.approvals/'two.json',new)
+        self.call(*self.admit(new),success=False)
+        new.update(serviceId='30a611f0-7e52-45b9-8cd6-379bfd34d041')
+        self.store(self.approvals/'two.json',new)
+        second = self.call(*self.admit(new))
+        self.assertEqual(second['sequence'], 2)
+        self.assertEqual(json.loads((self.base/'anchor.json').read_bytes()),self.anchor)
+        self.assertEqual([json.loads(raw)['serviceId'] for raw, in
+                         self.journal('SELECT approval FROM intents ORDER BY rowid')],
+                         [self.a['serviceId'],new['serviceId']])
+        self.assertEqual(json.loads((self.base/'first.json').read_bytes())['requestId'], 'one')
+        self.call('start',*self.task_options(self.a,first),'--request-id','old',success=False)
+        self.assertEqual(self.call('start',*self.task_options(new,second),'--request-id','new')['state'], 'PASS')
+
+    def test_read_only_probes_cannot_claim_or_execute(self):
+        receipt = self.call(*self.admit(self.a))
+        opts = self.task_options(self.a, receipt)
+        args = ['start',*opts,'--request-id','client']
+        seen = Path(self.a['root'])/'work/seen'
+        before = self.ledger(self.a).read_bytes(),seen.read_bytes()
+        self.assertEqual(self.call(*args,'--read-only',success=False)['reason'],'REQUEST_NOT_FOUND')
+        self.assertEqual(before,(self.ledger(self.a).read_bytes(),seen.read_bytes()))
+        result = self.call(*args)
+        self.assertEqual(result['state'], 'PASS')
+        before = self.ledger(self.a).read_bytes(),seen.read_bytes()
+        self.assertEqual(self.call(*args,'--read-only'),result)
+        self.assertEqual(self.call(*args,'--read-only','--step',success=False)['reason'],'REQUEST_CONFLICT')
+        self.assertEqual(self.call('reconcile',*opts,'--request-id','probe','--read-only',
+                                   success=False)['reason'], 'NO_PENDING_OPERATION')
+        self.assertEqual(before,(self.ledger(self.a).read_bytes(),seen.read_bytes()))
+        self.assertEqual(seen.read_text().splitlines().count('execute'),1)
+
+
 if __name__ == '__main__':
     unittest.main()

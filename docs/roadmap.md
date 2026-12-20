@@ -245,10 +245,10 @@ Keep strict `0.11.0` comparisons and the full historical regression inventory.
 
 Follow the [engineering sequence](../governance/release/roadmap-v011.json) before
 product implementation. The [Target](../governance/target-v011.json) binds the
-[machine roadmap](../governance/roadmap-v011.json) and [89 conditions](../governance/acceptance-v011.json).
+[machine roadmap](../governance/roadmap-v011.json) and [90 conditions](../governance/acceptance-v011.json).
 Require real Desktop disconnection, independent OpenCode execution and collaboration
 between two distinct models with separately authorized API key bindings. Preserve fault injection labels.
-Before a separate candidate decision require 88 cases, applicable regressions,
+Before a separate candidate decision require 89 cases, applicable regressions,
 CI and live private R12 qualification. DEL-04 requires anonymous public readback,
 fresh installation and real verification after publication. No deferred cases.
 
@@ -262,7 +262,7 @@ steps and the Python release sandbox remain independent of chat and model access
 
 ### Project pipeline acceptance
 
-M12 adds one pre-publication case, [PIPE-01](architecture/runtime-v011-project-pipeline.md).
+M12 adds two pre-publication cases, SELF-01 and [PIPE-01](architecture/runtime-v011-project-pipeline.md).
 Keep the original 87 cases and all eight R3 scenarios. Verify 18 separate
 project pipeline observations on the same candidate. The project selects
 work and determines business results. Runtime enforces protocol, authority,
@@ -293,12 +293,24 @@ new LLM gateway, distributed scheduling or WorkBuddy qualification.
 
 ### M12 isolated project controller
 
-Use the [four-project decision](architecture/runtime-v011-project-pipeline.md#four-project-replacement-decision) for the common Python release protocol. Before publication, test adaptation only. Run the candidate with real Python processes on four projects generated from scratch by Runtime. Exercise existing sandboxes in `relay` and `parcel` and new ones in `catalog` and `rules`. Require independent runs and concurrent isolation negatives under PIPE-01. No external project inputs or historical credit. Formal onboarding requires separate project authorization and E2E after publication.
+Use the [four-project decision](architecture/runtime-v011-project-pipeline.md#four-project-replacement-decision) for the common Python release protocol. PIPE-01 tests adaptation only. Run the candidate with real Python processes on four projects generated from scratch by Runtime. Exercise existing sandboxes in `relay` and `parcel` and new ones in `catalog` and `rules`. Require independent runs and concurrent isolation negatives under PIPE-01. No external project inputs or historical credit. External onboarding requires separate project authorization and E2E after publication.
 
 Runtime still requires its own build, source CI, S3, live private R12 qualification, retrospective, independent release decision and public download verification. Project tests cannot replace these gates. This revision authorizes no additional paid work, private rehearsal or release.
 
 ### R3 integration qualification
 
-M9 and M12 retain 88 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration on hosts without Codex and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
+M9 and M12 require 89 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration on hosts without Codex and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
 
-M9 与 M12 保留发布前 88 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。无 Codex 环境显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。发布前仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。正式接入须在发布后由各项目另行授权并完成自身 E2E。
+M9 与 M12 要求发布前 89 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。无 Codex 环境显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。PIPE-01 仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。外部项目正式接入须在发布后由各项目另行授权并完成自身 E2E。
+
+### M11 and M12 delivery amendment
+
+Require all five Expert guides, including `correction.md`, in the archive, manifest, installation and Codex-loaded copy. Permit up to three complete anonymous GET rounds for one DEL-04 operation under the replacement ADR. Pass sandbox fault tests first, then repeat source CI and isolated acceptance on one new candidate. Carry forward none of the 58 earlier results. Keep 89 pre-release cases, eight R3 pairs, 18 PIPE-01 checks across four isolated projects and post-release DEL-04. Live private R12 for changed tools, publication and main synchronization each require separate authorization.
+
+归档、清单、安装目录和 Codex 加载副本都须包含五份 Expert 指南，补齐原版 `correction.md`。按替代 ADR，仅允许同一 DEL-04 操作的匿名 GET 最多完整观察三轮。先通过沙箱故障测试，再对同一新候选重跑源码 CI 与隔离验收，原 58 项结果不转记。保留原验收项及四项目隔离。工具变化后的真实私有 R12、发布与主干同步均须分别授权。
+
+### M12 replacement decision for the first production project
+
+Before publication require SELF-01 on the current Mac. Only evopilot-runtime may qualify as the first production project in the persistent Runtime v0.11 registry. Require independent proof of successful registration number 1 and actual release preparation with the original source CI package through project-pipeline/v1. Preserve the existing 88 cases including PIPE-01. Missing or stale SELF-01 blocks S3 and the first public write. DEL-04 verifies the same registration and package after publication. Production writes and release each require separate authority.
+
+发布前须以 evopilot-runtime 为当前 Mac 上 Runtime v0.11 正式注册域的首个生产项目。SELF-01 独立核实首条成功登记序号 1，以及通过统一协议使用源码 CI 原包实际完成的发布准备。保留含 PIPE-01 在内的原 88 项，共 89 项发布前验收。SELF-01 缺失或失效即阻断 S3 和首次公开写入。发布后 DEL-04 复核同一登记和原包，共 90 项。生产写入与发布分别授权。

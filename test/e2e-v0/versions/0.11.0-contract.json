@@ -89,7 +89,8 @@
     "AUTH-06",
     "AUTH-07",
     "AUTH-08",
-    "PIPE-01"
+    "PIPE-01",
+    "SELF-01"
   ],
   "post": [
     "DEL-04"
@@ -229,12 +230,13 @@
     "AUTH-06",
     "AUTH-07",
     "AUTH-08",
-    "PIPE-01"
+    "PIPE-01",
+    "SELF-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "6203f11df89fdd81231f4963b7202aa3808a7b6b15c68ac197e3b5a2727edb44",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "38ca0c704950ddb2ee48177bae3fbc5a85207fe0c405e07ff5e116fd19f930d4",
-    "test/e2e-v0/profiles/acceptance-v011.json": "eb71d21f74c8d860d44046d042430944adc640eb79adff1d3e44cc0d5bb48b73",
+    "governance/acceptance-v011.json": "91c92744c71715a83b9704a255a7ab8cd69f853f8f32f0df3b484d7bf48b397c",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "9a364d64b672f955e5064693c4778b7b58a775d2bd38091eb3ae89833d952cc2",
+    "test/e2e-v0/profiles/acceptance-v011.json": "28a1e1ae1c182ea33d6ca6db7c1a682ba4efd316a2e0d66720a8f3b132c27d25",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -316,5 +318,18 @@
     "production": false,
     "projectAcceptance": "separate-after-release",
     "historicalReceipts": "audit-only"
+  },
+  "selfProduction": {
+    "caseId": "SELF-01",
+    "phase": "pre",
+    "projectId": "evopilot-runtime",
+    "mode": "COMPATIBLE",
+    "distribution": "immutable-source-ci",
+    "domain": "persistent-owner",
+    "successSequence": 1,
+    "independentReadback": true,
+    "postContinuity": "DEL-04",
+    "otherProjects": false,
+    "releaseAuthorized": false
   }
 }
