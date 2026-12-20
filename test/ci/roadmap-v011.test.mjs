@@ -186,3 +186,29 @@ test('SELF-01 keeps production admission separate from generated PIPE-01 project
     assert.throws(()=>checkSelfScope(...copy));
   }
 });
+
+test('M12 service independence requires scoped CLI and MCP with no machine inventory',async()=>{
+  const {checkServiceScope,implementationPaths,outsideServiceScope}=await import('../../scripts/roadmap-v011.mjs');
+  const inputs=['target','roadmap','release/roadmap','acceptance'].map(name=>
+    JSON.parse(readFileSync(join(root,'governance',name+'-v011.json'))));
+  checkServiceScope(...inputs);
+  const [target,roadmap]=inputs;
+  const files=roadmap.serviceScope.paths;
+  assert.equal(outsideServiceScope(files,'README.md\0',''),undefined);
+  assert.equal(outsideServiceScope(files,'README.md\0src/server/cli.ts\0',''),'src/server/cli.ts');
+  assert.equal(outsideServiceScope(files,'','src/server/cli.ts\0'),'src/server/cli.ts');
+  const intent='runtime-v0.11/M12: SERVICE-INDEPENDENCE verify clients';
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent),roadmap.serviceScope.paths);
+  for(const wrong of ['SERVICE_INDEPENDENCE','SERVICE INDEPENDENCE','service-independence'])
+    assert.deepEqual(implementationPaths(target,roadmap,'M12',intent.replace('SERVICE-INDEPENDENCE',wrong)),[]);
+  for(const change of [
+    v=>v[1].serviceIndependence.inventoryRequired=true,v=>v[2].serviceIndependence.clients.pop(),
+    v=>v[3].serviceIndependence.hostCredentialImports=true,v=>v[3].serviceIndependence.hostDelegationRequired=true,
+    v=>v[1].serviceScope.paths.push('src/index.ts'),v=>v[0].serviceDecisionDigest='',
+    v=>v[3].cases.find(c=>c.id==='EXEC-05').phase='post',
+  ]){
+    const bad=structuredClone(inputs);
+    change(bad);
+    assert.throws(()=>checkServiceScope(...bad));
+  }
+});

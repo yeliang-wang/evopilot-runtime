@@ -34,7 +34,16 @@
 4. 共用配置时默认分开任务。核对角色权限、项目与凭据总额度，确保每笔预留只核销一次。只有能隔离上下文并按角色收缩权限时，才允许同一 Agent 串行兼任。否则新建实例。保留独立验证，拒绝自批。
 5. 切换或回滚前核对原始意图、输入摘要、尝试、租约代次、执行者、外部子任务标识、代码及回执。验证争领和重连不会重复启动。独立核实宿主报告，迟到结果只追加审计。结果未知时冻结冲突写入，Flash 超时也按未知处理。禁止自动换路。确认原任务终态、审阅代码并核验当前授权后，才可在另一条路径建立关联原记录的新尝试。
 
-仅桌面前置验证允许模拟。开发阶段 Flash 只阻断双模型路径。保留真实桌面、宿主委托、无 Codex 的 OpenCode 和不同模型验收，覆盖[全部八项 R3 子场景](../roadmap.md#r3-required-subscenarios)。
+仅桌面前置验证允许模拟。开发阶段 Flash 只阻断双模型路径。保留真实桌面、宿主委托、不依赖宿主委托的 OpenCode 和不同模型验收，覆盖[全部八项 R3 子场景](../roadmap.md#r3-required-subscenarios)。
+
+## M12 服务独立性迁移
+
+Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通用 Streamable HTTP MCP 客户端调用时，无需 Codex 会话或凭据。可以保留已安装的 Codex。无需卸载软件、盘点主机或准备虚拟机。保留服务身份、受保护状态和现有授权范围。旧证据按原绑定归档。须用当前候选包重跑受影响用例，旧结果不能抵扣新判据。
+
+- HOST-01 独立启动、停止和重启后台服务，通过 CLI 核对重启前后的服务身份一致。
+- HOST-02 通过通用 HTTP MCP 客户端在同一服务上初始化项目、验证并激活工作流。仅使用限定范围的 Runtime 授权，不使用 Codex 凭据或私有字段。
+- HOST-03 通过 OpenCode 实调 GLM，仅使用显式授权且限定范围的 API Key 引用，不使用宿主委托。HOST-03 覆盖代码修改、本地测试和专用发布沙箱准备。R3-HOST-03 验证两个角色共享同一 OpenCode 配置时，任务、权限、工作区、请求和计量均可区分。双模型用例仍须验证两个真实模型身份和独立凭据。
+- EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
 
 ## M12 回归兼容性
 
@@ -50,7 +59,7 @@
 
 先停派发，保留原安装、账本与授权摘要。无请求编号的入口、旧 Codex 注册及回执保持原义。管理员显式登记编排路径及本地监控来源，核对工作区、项目、安装身份、路径、有效期和摘要。过期、越权、跨项目及摘要变化均拒绝，不得复用旧交接凭据。回退前停止领取，保留新旧账本，按原编号对账后恢复原读取端。禁止旧写入端操作不兼容的新账本或重发未明请求。工具摘要改变后须重新核验。发布前提供发行列表和现有安装入口，候选单独标识。发布后 DEL-04 要验证精确标签、匿名下载、摘要和双语文档。
 
-无 Codex 主机由管理员在受保护的 integrations 中登记资源。定义包含 `kind=agent`、`adapter=runtime-orchestration`、schema `runtime-orchestration-binding/v1`、`serviceId`、`stateRoot`、`entry`、`routes` 和 `configurationDigest`。入口路径和摘要绑定当前安装的 `dist/orchestration/service.js`。只接受显式登记的 `host-subagent` 和 `opencode` 路由。对不含摘要字段的定义计算 `valueDigest({workspaceId,projectId,role,revision,expiresAt,definition})`。`config.implementation.agentBindingRef` 使用 `binding:runtime-orchestration/` 加摘要的 64 位十六进制值。修改登记需更换引用并重新审阅项目定义。参见[受保护请求和本机监控](runtime-v011-project-pipeline.md#受保护请求和本机监控)。
+独立执行时，由管理员在受保护的 integrations 中登记资源。定义包含 `kind=agent`、`adapter=runtime-orchestration`、schema `runtime-orchestration-binding/v1`、`serviceId`、`stateRoot`、`entry`、`routes` 和 `configurationDigest`。入口路径和摘要绑定当前安装的 `dist/orchestration/service.js`。只接受显式登记的 `host-subagent` 和 `opencode` 路由。对不含摘要字段的定义计算 `valueDigest({workspaceId,projectId,role,revision,expiresAt,definition})`。`config.implementation.agentBindingRef` 使用 `binding:runtime-orchestration/` 加摘要的 64 位十六进制值。修改登记需更换引用并重新审阅项目定义。参见[受保护请求和本机监控](runtime-v011-project-pipeline.md#受保护请求和本机监控)。
 
 ## Expert 文件与 DEL-04 账本兼容性
 

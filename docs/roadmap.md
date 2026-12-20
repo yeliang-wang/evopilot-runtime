@@ -237,7 +237,7 @@ Keep v0.10 receipts, assets and gates bound to their original source.
 | M9 | Read-only project overview and live route and recovery monitor after management parity |
 | M10 | Pin published Ontology and Harness assets without modifying them |
 | M11 | Codex Expert, host delegation, interactive cards, equivalent text operations and real Desktop tests |
-| M12 | Independent service and generic HTTP MCP operation on a host without Codex |
+| M12 | [Independent background service](architecture/runtime-v011-host-independence.md#m12-replacement-adr-for-service-independence) with CLI and generic HTTP MCP on the current Mac |
 
 The [M12 scope amendment](architecture/runtime-v011-host-independence.md#m12-replacement-decision-for-version-checks)
 adds only four version expectations across the CLI and package API tests.
@@ -260,6 +260,17 @@ retry and restart. Missing prerequisites pause dependent work without changing r
 Runtime owns scheduling, budgets, recovery and evidence. Authorized deterministic
 steps and the Python release sandbox remain independent of chat and model access.
 
+### M12 service independence
+
+Runtime can run as a background service on the current Mac. Use the CLI or a generic Streamable HTTP MCP client without a Codex session or Codex credentials. Codex may remain installed.
+
+- HOST-01 independently starts, stops and restarts the background service. Use the CLI to check the same service identity across the restart.
+- HOST-02 uses a generic HTTP MCP client to initialize a project, validate a workflow and activate it on that service under scoped Runtime authority without Codex credentials or private Codex fields.
+- HOST-03 runs real GLM through OpenCode with explicitly authorized, scoped API key references and no host delegation. HOST-03 covers code changes, local tests and dedicated release sandbox preparation. R3-HOST-03 requires independent tasks, permissions, workspaces, requests and usage for roles sharing one OpenCode profile. The distinct-model cases still require two real model identities with independent credentials.
+- EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
+
+Archive prior evidence under its original binding. Repeat the affected cases on the current candidate. Previous results cannot satisfy the revised checks.
+
 ### Project pipeline acceptance
 
 M12 adds two pre-publication cases, SELF-01 and [PIPE-01](architecture/runtime-v011-project-pipeline.md).
@@ -279,7 +290,7 @@ for reconciliation. Release qualification still requires real Desktop and model 
 | Condition and related check | Required evidence |
 | --- | --- |
 | HOST-08 / EXEC-01 | Real host claim, dispatch, readback and independent verification without OpenCode or model keys. Missing OpenCode affects only its tasks |
-| HOST-03 / LLM-02 | Multiple roles share one OpenCode model without Codex, with distinct scope and usage |
+| HOST-03 / LLM-02 | Multiple roles share one OpenCode model without host delegation, with distinct scope and usage |
 | ORCH-01 / ORCH-02 | Mixed routes respect dependencies, isolate parallel work and verify the same candidate digest |
 | ORCH-04 / HUM-05 | Isolated serial agent reuse, with rejection of self-review, self-approval and false identities |
 | REC-01 / REC-05 | Disconnect, restart, replay and competing claims never duplicate launches or reassign uncertain effects |
@@ -299,9 +310,9 @@ Runtime still requires its own build, source CI, S3, live private R12 qualificat
 
 ### R3 integration qualification
 
-M9 and M12 require 89 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration on hosts without Codex and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
+M9 and M12 require 89 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration for independent execution and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
 
-M9 与 M12 要求发布前 89 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。无 Codex 环境显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。PIPE-01 仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。外部项目正式接入须在发布后由各项目另行授权并完成自身 E2E。
+M9 与 M12 要求发布前 89 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。独立执行时显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。PIPE-01 仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。外部项目正式接入须在发布后由各项目另行授权并完成自身 E2E。
 
 ### M11 and M12 delivery amendment
 

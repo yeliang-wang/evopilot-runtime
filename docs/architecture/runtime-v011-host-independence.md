@@ -23,7 +23,7 @@ Codex Expert guides project selection, initialization, provider and team configu
 Select a route per role. Pin exactly one route before dispatch. Permit a project to use either route exclusively or combine them.
 
 - **All host.** The Expert guides the current host. An authenticated client claims and reports the task through MCP. Only the capable, authorized host starts its own subagent. No OpenCode installation or Runtime model key is required. Wait for the intended host when absent or incapable. Keep unverifiable model identity and cost unknown.
-- **All OpenCode.** Design, implementation and testing can share one GLM profile without Codex. Keep separate role scopes, workspaces, attempts and usage records. Enforce aggregate project and credential limits across roles. Settle each reservation once.
+- **All OpenCode.** Design, implementation and testing can share one GLM profile without host delegation. Keep separate role scopes, workspaces, attempts and usage records. Enforce aggregate project and credential limits across roles. Settle each reservation once.
 - **Mixed.** After verified host design, a ready OpenCode implementation may proceed offline from Desktop. A subsequent host test waits for reconnection. Keep delivery dependent on verified tests against the same integrated candidate.
 
 Default to separate tasks even when profiles are shared. A single actual agent may design, implement and write tests serially only where the adapter supports reuse, enforces fresh least privilege without accumulation and isolates context between roles. Otherwise require a fresh instance. Never allow parallel conflicting writes in one session. Role aliases provide no independent identity. Reject self-review as independent evidence, self-approval and impersonation. Require a separately verified reviewer or the independent verification mechanism mandated by the gate. Protected human decisions remain separate.
@@ -65,11 +65,24 @@ For OpenCode, track each verified model and its API key binding separately. Veri
 
 ## Evidence and exclusions
 
-Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real no-Codex GLM work, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Only preliminary Desktop validation may use simulation. Keep text fallback evidence separate. During development unresolved Flash access blocks only the distinct-model path. Require all [eight R3 subscenarios](../roadmap.md#r3-required-subscenarios) with separate evidence before publication. Keep v0.10 deferred results unchanged.
+Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real GLM work through independent OpenCode execution, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Only preliminary Desktop validation may use simulation. Keep text fallback evidence separate. During development unresolved Flash access blocks only the distinct-model path. Require all [eight R3 subscenarios](../roadmap.md#r3-required-subscenarios) with separate evidence before publication. Keep v0.10 deferred results unchanged.
 
 Report the 89 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
 
 No execution route beyond host delegation and OpenCode, general model gateway, distributed worker, scheduled dispatch, new chat surface, other named client certification, coordinated owner release or external production project access is included.
+
+## M12 replacement ADR for service independence
+
+This decision supersedes the M12 requirement for a machine without Codex. Installed software cannot establish whether Runtime depends on an active host. Runtime can run as a background service on the current Mac. Use the CLI or a generic Streamable HTTP MCP client without a Codex session or Codex credentials. Codex may remain installed. No machine inventory, uninstall or virtual machine is required.
+
+- HOST-01 independently starts, stops and restarts the background service. Use the CLI to check the same service identity across the restart.
+- HOST-02 uses a generic HTTP MCP client to initialize a project, validate a workflow and activate it on that service under scoped Runtime authority without Codex credentials or private Codex fields.
+- HOST-03 runs real GLM through OpenCode with explicitly authorized, scoped API key references and no host delegation. HOST-03 covers code changes, local tests and dedicated release sandbox preparation. R3-HOST-03 requires independent tasks, permissions, workspaces, requests and usage for roles sharing one OpenCode profile. The distinct-model cases still require two real model identities with independent credentials.
+- EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
+
+### Migration and compatibility
+
+Keep service identity, protected state, route bindings and authorization boundaries unchanged. Archive prior evidence under its original binding. Repeat the affected cases on the current candidate. Previous results cannot satisfy the revised checks. Preserve 89 pre-publication cases including eight paired R3 checks and EQ-01 through EQ-18 within PIPE-01. DEL-04 remains the sole post-publication case.
 
 ## M12 replacement decision for version checks
 

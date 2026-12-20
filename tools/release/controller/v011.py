@@ -185,6 +185,10 @@ def gate(rs):
             == policy['selfDecisionSha256'] == roadmap['selfDecisionSha256']
             and roadmap['sequence'][5:9] == ['source-ci', 'self-production', 'candidate-acceptance', 'independent-decision'],
             'Runtime first production admission required')
+    require(policy['serviceScope']['decisionSha256'] == target['serviceDecisionDigest']
+            == roadmap['serviceDecisionSha256']
+            and roadmap['preparationGroups'].get('serviceBindings') == ['HOST-02'],
+            'Missing service independence decision or client binding checks')
     decision = policy['deliveryScope']['decisionSha256']
     require(decision == target['deliveryDecisionDigest'] == policy['deliveryDecisionSha256']
             == roadmap['deliveryDecisionSha256'] and policy['deliveryRepair'] == roadmap['deliveryRepair']
@@ -209,7 +213,27 @@ def gate(rs):
             'Require 89 pre-release cases and DEL-04 after publication')
     require(c.get('revision') == 'R3' and c.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'R3 requires all eight additional scenario receipts')
+    require(canonical_sha(c['serviceIndependence']) == canonical_sha(roadmap['serviceIndependence'])
+            == canonical_sha(policy['serviceIndependence']), 'Service independence policy mismatch')
+    check_service_guides(c, ROOT)
     return c, tool
+
+
+def check_service_guides(contract, root):
+    # Compare the current obligations only. Historical coverage ratios are immutable.
+    count = len(contract['pre'])
+    guides = (('docs/runtime-v011-preview.md', r'(\d+) pre-publication cases'),
+              ('docs/zh-CN/runtime-v011-preview.md', r'发布前(?:共)?\s*(\d+)\s*项'),
+              ('test/e2e-v0/README.md', r'发布前(?:共)?\s*(\d+)\s*项'))
+    for name, pattern in guides:
+        path = root / name
+        require(path.is_file() and path.resolve() == path, 'Missing service guide')
+        text = path.read_text(encoding='utf-8')
+        if name == 'test/e2e-v0/README.md':
+            text = '\n'.join(line for line in text.splitlines() if line.startswith('| 0.11.0 |'))
+        require(re.findall(pattern, text) == [str(count)] and 'SELF-01' in text and 'PIPE-01' in text,
+                'Service acceptance inventory drift in ' + name)
+
 
 
 def identity(rs):

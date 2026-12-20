@@ -192,15 +192,15 @@
       "LLM-09",
       "ORCH-01"
     ],
-    "hostBindings": [
-      "HOST-02"
-    ],
     "humanDecision": [
       "BUD-05",
       "HOST-08"
     ],
     "selfProduction": [
       "SELF-01"
+    ],
+    "serviceBindings": [
+      "HOST-02"
     ]
   },
   "runtimeProject": {
@@ -258,5 +258,18 @@
     "otherProjects": false,
     "releaseAuthorized": false
   },
-  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0"
+  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0",
+  "serviceIndependence": {
+    "mode": "background-service",
+    "clients": [
+      "cli",
+      "http-mcp"
+    ],
+    "inventoryRequired": false,
+    "hostCredentialImports": false,
+    "hostDelegationRequired": false,
+    "disconnect": "independent-continues-host-waits",
+    "reconnect": "original-receipt"
+  },
+  "serviceDecisionSha256": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855"
 }

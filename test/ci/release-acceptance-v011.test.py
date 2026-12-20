@@ -191,6 +191,71 @@ class AcceptanceTest(unittest.TestCase):
             with self.subTest(case=row['id']), self.assertRaises(ValueError):
                 PRODUCT.check_facts(row, self.c, 'test', dict(status='PASS'), dict(cleanupVerified=True))
 
+    def test_service_receipts_require_restart_and_scoped_activation(self):
+        for key, n, a, wrong_n, wrong_a in [
+            ('HOST-01', dict(client='cli', initialPid=21, restartedPid=22, installed=suite.VERSION,
+                             restarts=1, httpStatus=200), dict(cliReadback='r1', launcherExited=True,
+                             stopped=True, health='ok'), dict(initialPid=22, restartedPid=False, client='desktop'),
+             dict(cliReadback='changed', launcherExited=False, stopped=False)),
+            ('HOST-02', dict(client='http-mcp', codexFields=0, projectId='demo', draft='a'*64,
+                             validationDigest='b'*64, workflowDigest='c'*64, owner='owner-1'),
+             dict(activeProject='demo', state='ACTIVE', activeDraft='a'*64, activeValidation='b'*64,
+                  activeWorkflow='c'*64, activatedBy='owner-1', ownerDecision='decision-1'),
+             dict(client='codex', codexFields=1, validationDigest='a'*64, workflowDigest='b'*64),
+             dict(activeProject='other', state='DRAFT', activeDraft='b'*64, activeValidation='c'*64,
+                  activeWorkflow='a'*64, activatedBy='other', ownerDecision='unknown')),
+        ]:
+            n.update(service='r1')
+            a.update(runningService='r1', hostCredentialImports=0, hostDelegations=0)
+            PRODUCT.check_facts(CASES[key], self.c, 'instance', n, a)
+            if key == 'HOST-02':
+                with patch.dict(n, validationDigest=n['draft']), patch.dict(a, activeValidation=n['draft']), \
+                        self.assertRaises(ValueError):
+                    PRODUCT.check_facts(CASES[key], self.c, 'instance', n, a)
+            wrong_a.update(hostCredentialImports=1, hostDelegations=1, runningService='r2')
+            for facts, mutations in [(n, wrong_n), (a, wrong_a)]:
+                for field, value in mutations.items():
+                    with self.subTest(key=key, field=field), patch.dict(facts, {field:value}), self.assertRaises(ValueError):
+                        PRODUCT.check_facts(CASES[key], self.c, 'instance', n, a)
+            with self.assertRaises(ValueError):
+                PRODUCT.check_facts(CASES[key], self.c, 'instance',
+                                    dict(codexExecutables=0, codexIdentities=0, codexConfigs=0), a)
+
+    def test_mcp_requires_the_frozen_cli_service(self):
+        inputs = {}
+        for key in ('HOST-01', 'HOST-02'):
+            rows = self.api_observations(key)
+            n = dict(service='r1')
+            a = dict(runningService='r1', hostCredentialImports=0, hostDelegations=0)
+            if key == 'HOST-01':
+                n.update(client='cli', initialPid=21, restartedPid=22, installed=suite.VERSION, restarts=1, httpStatus=200)
+                a.update(cliReadback='r1', launcherExited=True, stopped=True, health='ok')
+            else:
+                n.update(client='http-mcp', codexFields=0, projectId='demo', draft='a'*64,
+                         validationDigest='b'*64, workflowDigest='c'*64, owner='owner-1')
+                a.update(activeProject='demo', state='ACTIVE', activeDraft='a'*64, activeValidation='b'*64,
+                         activeWorkflow='c'*64, activatedBy='owner-1', ownerDecision='decision-1')
+            rows['native.json'].update(facts=n, receiptId='native-'+key)
+            rows['audit.json'].update(facts=a, receiptId='audit-'+key)
+            inputs[key] = self.verify_api(key, rows)['digest']
+        verifier = suite.Verifier(dict(mode='candidate', evidence=str(self.evidence), candidate=self.c, inputs=inputs))
+        verifier.read('HOST-02')
+        n['service'] = a['runningService'] = 'r2'
+        inputs['HOST-02'] = self.verify_api('HOST-02', rows)['digest']
+        with self.assertRaisesRegex(ValueError, 'same Runtime service'):
+            verifier.read('HOST-02')
+
+    def test_service_registry_rejects_machine_inventory_and_weakening(self):
+        rows = list(ALL_CASES.values())
+        PRODUCT.service_contract(rows)
+        for key in PRODUCT.SERVICE_CASES:
+            row = ALL_CASES[key]
+            for target, change in [(row, dict(kind='static')), (row['native'], dict(codexExecutables=0)),
+                                   (row['audit'], dict(hostCredentialImports=False)),
+                                   (row['audit'], dict(hostDelegations=1))]:
+                with self.subTest(key=key, change=change), patch.dict(target, change), self.assertRaises(ValueError):
+                    PRODUCT.service_contract(rows)
+
     def test_cross_receipt_relations_and_strict_types(self):
         def check(key, facts, audit):
             PRODUCT.check_facts(CASES[key], self.c, 'test', facts, audit)
@@ -271,7 +336,8 @@ class AcceptanceTest(unittest.TestCase):
             n.update(price=None)
             a.update(missingCost=None, crossBudgetDebits=0)
         elif key == 'HOST-03':
-            n.update(codexExecutables=0, codexConfigs=0, codexIdentities=0, before='1' * 64, after='2' * 64,
+            a.update(runningService='runtime-1', hostCredentialImports=0, hostDelegations=0)
+            n.update(service='runtime-1', before='1' * 64, after='2' * 64,
                      exit=0, tests=1, failures=0)
             a.update(tested='2' * 64, sandbox='PREPARED', publishes=0)
         return rows
@@ -360,7 +426,8 @@ class AcceptanceTest(unittest.TestCase):
                          ('AUTH-02', dict(missingReferenceDispatches=1)), ('AUTH-02', dict(firstBudgetDebits=1)),
                          ('AUTH-03', dict(dispatchesAfterExpiry=1)), ('AUTH-03', dict(authenticationFallbacks=1)),
                          ('AUTH-03', dict(paidFallbacks=1)), ('AUTH-06', dict(oldUses=1)),
-                         ('AUTH-06', dict(foreignUses=1)), ('HOST-03', dict(ambientCredentialUses=1))):
+                         ('AUTH-06', dict(foreignUses=1)), ('HOST-03', dict(ambientCredentialUses=1)),
+                         ('HOST-03', dict(hostDelegations=1)), ('HOST-03', dict(hostCredentialImports=1))):
             rows = self.api_observations(key)
             self.verify_api(key, rows)
             with self.subTest(case=key, change=bad), patch.dict(rows['audit.json']['facts'], bad), self.assertRaises(ValueError):
@@ -391,7 +458,8 @@ class AcceptanceTest(unittest.TestCase):
                      selfReportedPasses=0, missingCapability='WAITING_HOST', missingHost='WAITING_HOST',
                      unavailableHostLaunches=0)
         elif parent == 'HOST-03':
-            n.update(codexExecutables=0, codexConfigs=0, codexIdentities=0, devRoute='opencode', testRoute='opencode',
+            a.update(runningService='runtime-1', hostDelegations=0)
+            n.update(service='runtime-1', devRoute='opencode', testRoute='opencode',
                      devTask='first', testTask='second', devTree='a', testTree='b', devScope='1' * 64,
                      testScope='2' * 64, devExit=0, testExit=0)
             a.update(developerTask='first', testerTask='second', developerScope='1' * 64,
@@ -441,7 +509,7 @@ class AcceptanceTest(unittest.TestCase):
     def test_r3_complete_independent_receipts_and_negative_observations(self):
         negatives = {
             'HOST-08': (dict(modelKeys=1, claimSeq=6, hostStarts=0), dict(verifier='worker', runtimeLaunches=1)),
-            'HOST-03': (dict(codexIdentities=1, testTree='a', testerModel='other'), dict(testerUsage=12)),
+            'HOST-03': (dict(service='wrong', testTree='a', testerModel='other'), dict(testerUsage=12, hostDelegations=1)),
             'ORCH-01': (dict(devStart=1, devEnd=4, testRoute='opencode'), dict(testCandidate='c' * 64, earlyReleases=1)),
             'ORCH-04': (dict(writeStart=1, contextResets=0), dict(selfReview='PASS', selfApproval='PASS', permissionLeaks=1)),
             'REC-01': (dict(starts=2, secondClient='a'), dict(lateOverwrites=1, redispatches=1, switchedAttempts=1)),
@@ -541,6 +609,8 @@ class AcceptanceTest(unittest.TestCase):
                         for role in case.get('providers', [])]
             result = dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(PRODUCT.inventory(folder, case)),
                           operation=case['id'], apiBindings=bindings, receipts=[case['id'] + '-test-only'])
+            if case['id'] in ('HOST-01', 'HOST-02'):
+                result['serviceDigest'] = canonical_sha(dict(serviceId='fixture'))
             if 'parent' in case:
                 result['parentDigest'] = canonical_sha(PRODUCT.inventory(folder.parent, CASES[case['parent']]))
             return result

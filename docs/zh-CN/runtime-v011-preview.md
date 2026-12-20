@@ -80,4 +80,11 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 ## 验收边界
 
-本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)包括无 Codex 的真实 OpenCode 执行、两个不同模型身份、Desktop 卡片及断线恢复。单独统计发布前 88 项用例，其中 [PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
+Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通用 Streamable HTTP MCP 客户端调用时，无需 Codex 会话或凭据。可以保留已安装的 Codex。
+
+- HOST-01 独立启动、停止和重启后台服务，通过 CLI 核对重启前后的服务身份一致。
+- HOST-02 通过通用 HTTP MCP 客户端在同一服务上初始化项目、验证并激活工作流。仅使用限定范围的 Runtime 授权，不使用 Codex 凭据或私有字段。
+- HOST-03 通过 OpenCode 实调 GLM，仅使用显式授权且限定范围的 API Key 引用，不使用宿主委托。HOST-03 覆盖代码修改、本地测试和专用发布沙箱准备。R3-HOST-03 验证两个角色共享同一 OpenCode 配置时，任务、权限、工作区、请求和计量均可区分。双模型用例仍须验证两个真实模型身份和独立凭据。
+- EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
+
+本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)保留真实 Desktop 卡片及断线恢复。发布前共 89 项，8 个 R3 子场景分别随对应主项验收。SELF-01 验证首次生产登记和发布准备。[PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。

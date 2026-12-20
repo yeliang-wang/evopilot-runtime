@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '797fcc564bfe58b1c41873d110f1c77982bd14151854b353d4dc72651982d764';
+const pin = 'a5ed4a4c9d931567f71f59e71ceaf918776990a9920085740d6d429d9c9235a2';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -60,6 +60,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/SERVICE[\W_]*INDEPENDENCE/i.test(intent.normalize('NFKC')))
+    return key==='M12' && /^runtime-v0\.11\/M12: SERVICE-INDEPENDENCE \S/.test(intent) ? roadmap.serviceScope.paths : [];
   if (/SELF[\W_]*01/i.test(intent.normalize('NFKC')))
     return key==='M12' && /^runtime-v0\.11\/M12: SELF-01 \S/.test(intent) ? roadmap.selfScope.paths : [];
   if (/DELIVERY[\W_]*REPAIR/i.test(intent.normalize('NFKC')))
@@ -220,6 +222,44 @@ function verifySelfApproval(auth,scope) {
     assert(docs.goal.toString().includes(text));
 }
 
+export function outsideServiceScope(paths,tracked,untracked) {
+  return (tracked+untracked).split('\0').find(name=>name && !paths.includes(name));
+}
+
+export function checkServiceScope(target,roadmap,engineering,acceptance) {
+  const scope=roadmap.serviceScope;
+  const expected={mode:'background-service',clients:['cli','http-mcp'],inventoryRequired:false,
+    hostCredentialImports:false,hostDelegationRequired:false,
+    disconnect:'independent-continues-host-waits',reconnect:'original-receipt'};
+  for(const contract of [roadmap,engineering,acceptance])assert.deepEqual(contract.serviceIndependence,expected);
+  assert.match(scope.source,/^[a-f0-9]{40}$/);
+  assert.match(scope.priorTarget,/^[a-f0-9]{64}$/);
+  assert.match(scope.decisionSha256,/^[a-f0-9]{64}$/);
+  assert.equal(scope.decisionSha256,target.serviceDecisionDigest);
+  assert.equal(scope.decisionSha256,engineering.serviceDecisionSha256);
+  const allowed=new Set([...target.governance,...target.engineering,...target.workPackets.M12.paths]);
+  assert.equal(scope.paths.length,new Set(scope.paths).size);
+  const drivers=['tools/release/controller/v011.py','scripts/roadmap-v011.mjs'];
+  assert(scope.paths.length>0 && scope.paths.every(f=>allowed.has(f) &&
+    (/^(docs|governance|test)\//.test(f) || ['README.md','README_CN.md','CHANGELOG.md',...drivers].includes(f))));
+  assert.deepEqual(engineering.preparationGroups.serviceBindings,['HOST-02']);
+  for(const id of ['HOST-01','HOST-02','HOST-03','EXEC-05','HOST-04','HOST-08'])
+    assert(acceptance.cases.some(row=>row.id===id&&row.phase==='pre'));
+}
+
+function verifyServiceDecision(path,scope) {
+  const st=lstatSync(path);
+  assert(isAbsolute(path)&&realpathSync(path)===path&&st.isFile()&&st.nlink===1&&
+    st.uid===process.getuid()&&!(st.mode&0o077)&&st.size<32768);
+  const raw=readFileSync(path);
+  assert.equal(hash(raw),scope.decisionSha256);
+  const decision=JSON.parse(raw);
+  assert.equal(decision.subject,'runtime-v0.11/M12: SERVICE-INDEPENDENCE');
+  for(const field of ['source','priorTarget','paths'])assert.deepEqual(decision[field],scope[field]);
+  for(const field of ['releaseAuthorized','extraSpendAuthorized','productionWrite','otherProjectAccess'])
+    assert.equal(decision[field],false);
+}
+
 export function evaluateV011(root,request) {
   try {
     const base = realpathSync(root);
@@ -247,6 +287,7 @@ export function evaluateV011(root,request) {
     checkPipelineScope(target,roadmap,engineering,acceptance);
     checkDeliveryScope(target,roadmap,engineering);
     checkSelfScope(target,roadmap,engineering,acceptance);
+    checkServiceScope(target,roadmap,engineering,acceptance);
     const {cases,subscenarios}=acceptance;
     assert.equal(acceptance.revision,roadmap.revision);
     assert.deepEqual(acceptance.executionRoutes,roadmap.executionRoutes);
@@ -277,6 +318,12 @@ export function evaluateV011(root,request) {
       if(!allowed.has(name))return result('BOUNDARY_CHANGE','Change outside R3 scope: '+name);
       read(name);
     }
+    const {source,priorTarget,paths}=roadmap.serviceScope;
+    git('merge-base','--is-ancestor',source,'HEAD');
+    assert.equal(hash(git('show',source+':governance/target-v011.json')),priorTarget);
+    const delta=git('diff','--name-only','-z','--no-renames',source,'--');
+    const extra=outsideServiceScope(paths,delta,diffs[1]);
+    if(extra)return result('BOUNDARY_CHANGE','Change outside service scope: '+extra);
     if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 89 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
@@ -367,7 +414,8 @@ export function evaluateV011(root,request) {
     verifySelfApproval(a,roadmap.selfScope);
     git('merge-base','--is-ancestor',roadmap.deliveryScope.source,'HEAD');
     const files=implementationPaths(target,roadmap,key,request.intent);
-    if(files!==roadmap.selfScope.paths)return result('BOUNDARY_CHANGE','Require reviewed SELF-01 scope');
+    verifyServiceDecision(a.serviceDecisionRef,roadmap.serviceScope);
+    if(files!==roadmap.serviceScope.paths)return result('BOUNDARY_CHANGE','Require approved service independence scope');
     if(!files.length || request.files.some(file=>!files.includes(file))) return result('BOUNDARY_CHANGE','File outside '+key);
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }

@@ -82,6 +82,9 @@ def registry():
     require(all(source.get('projectMatrix') == matrix and source.get('crossProjectIsolation') is True
                 for source in (official, profiles, c)), 'Project matrix drift')
     extra = catalog['subscenarios']
+    require(all(canonical_sha(v.get('serviceIndependence')) == canonical_sha(product.SERVICE_INDEPENDENCE)
+                for v in (c, profiles, official)), 'Service independence policy drift')
+    product.service_contract(rows + extra)
     require([x['parent'] for x in extra] == list(product.SUBSCENARIOS)
             and official['subscenarios'] == [dict(id='R3-' + x['parent'], parent=x['parent'],
                 paired=product.SUBSCENARIOS[x['parent']], phase='pre', observe=x['expected']) for x in extra]
@@ -345,6 +348,11 @@ class Verifier:
             return observed
         observed = product.verify(self.cases[key], self.plan['candidate'], self.base / key)
         require(observed['digest'] == self.plan['inputs'][key], 'Observation drift')
+        if key == 'HOST-02':
+            # Recheck the frozen CLI receipt even when resuming directly at MCP activation.
+            cli = self.read('HOST-01')
+            require(observed.get('serviceDigest') and observed['serviceDigest'] == cli.get('serviceDigest'),
+                    'CLI and MCP must use the same Runtime service')
         if key == 'PIPE-01':
             matrix = observed.get('projectReceipts')
             require(isinstance(matrix, dict) and set(matrix) == set(registry()['projectMatrix']) | {'isolation'}
@@ -580,6 +588,7 @@ def cli(argv, tool_digest):
         return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
                     deferred=[], revision=contract['revision'], executionRoutes=contract['executionRoutes'],
                     requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
+                    serviceIndependence=contract['serviceIndependence'],
                     pipelineScenarios=contract['pipelineScenarios'], projectMatrix=contract['projectMatrix'],
                     crossProjectIsolation=contract['crossProjectIsolation'], adapterOnlyPolicy=contract['adapterOnlyPolicy'],
                     selfProduction=contract['selfProduction'],

@@ -364,17 +364,17 @@
     {
       "id": "HOST-01",
       "phase": "pre",
-      "observe": "无 Codex 软件、配置或身份的隔离环境中安装服务、重启并通过健康检查"
+      "observe": "独立启动后台服务，启动端退出后仍可通过 CLI 查询，停止并重启后服务身份不变，健康检查通过"
     },
     {
       "id": "HOST-02",
       "phase": "pre",
-      "observe": "通用 MCP 客户端独立初始化项目、验证并启用流程，不依赖任何 Codex 私有字段"
+      "observe": "通用 HTTP MCP 客户端以限定授权初始化项目、验证并启用同一份流程，读回项目及流程，无需 Codex 私有字段或凭据"
     },
     {
       "id": "HOST-03",
       "phase": "pre",
-      "observe": "无 Codex 主机以 OpenCode 通过 API Key 调用真实 GLM，完成代码修改、本地测试及专用发布沙箱准备"
+      "observe": "后台服务通过 OpenCode 和授权 API Key 调用真实 GLM，完成代码修改、本地测试及专用发布沙箱准备"
     },
     {
       "id": "HOST-04",
@@ -480,7 +480,7 @@
       "parent": "HOST-03",
       "paired": "LLM-02",
       "phase": "pre",
-      "observe": "无 Codex 主机上，两个角色复用同一 OpenCode 模型配置，各自的任务、工作区、权限和用量可区分"
+      "observe": "后台服务的两个角色复用同一 OpenCode 模型配置，各自的任务、工作区、权限和用量可区分"
     },
     {
       "id": "R3-ORCH-01",
@@ -590,5 +590,17 @@
     "otherProjects": false,
     "releaseAuthorized": false
   },
-  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0"
+  "selfDecisionSha256": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0",
+  "serviceIndependence": {
+    "mode": "background-service",
+    "clients": [
+      "cli",
+      "http-mcp"
+    ],
+    "inventoryRequired": false,
+    "hostCredentialImports": false,
+    "hostDelegationRequired": false,
+    "disconnect": "independent-continues-host-waits",
+    "reconnect": "original-receipt"
+  }
 }

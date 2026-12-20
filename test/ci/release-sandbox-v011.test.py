@@ -161,14 +161,30 @@ class VersionTest(PrivateTest):
         self.assertIs(rs.ci.CHECKS, rs.CHECKS)
 
 
-class PreparationTest(unittest.TestCase):
+class PreparationTest(PrivateTest):
+    def test_service_guides_reject_stale_duplicated_or_incomplete_current_inventory(self):
+        import acceptance_v011
+        contract = acceptance_v011.registry()
+        for name in ('docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md', 'test/e2e-v0/README.md'):
+            dst = self.root / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(current.ROOT / name, dst)
+        current.check_service_guides(contract, self.root)
+        for path in self.root.rglob('*.md'):
+            old = path.read_text()
+            for changed in (old.replace('89', '88'), old + '\n' + old, old.replace('SELF-01', '')):
+                path.write_text(changed)
+                with self.subTest(path=path.name), self.assertRaises(ValueError):
+                    current.check_service_guides(contract, self.root)
+            path.write_text(old)
+
     def test_early_inventory_separates_external_resources_from_other_cases(self):
         import acceptance_v011
         contract = acceptance_v011.registry()
         groups = current.read(current.GOV / 'roadmap-v011.json')['preparationGroups']
         result = current.preparation(contract, groups)
         self.assertEqual({k: len(v) for k, v in result['byResource'].items()},
-                         dict(desktop=14, model=13, hostBindings=1, humanDecision=2, selfProduction=1, other=58))
+                         dict(desktop=14, model=13, serviceBindings=1, humanDecision=2, selfProduction=1, other=58))
         self.assertEqual(result['missing'], len(contract['pre']))
         self.assertFalse(result['releaseAuthorized'] or result['formalAcceptance'])
         for key in ['HOST-02', 'DEL-04']:

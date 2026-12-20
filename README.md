@@ -6,7 +6,9 @@ English | [简体中文](README_CN.md)
 
 The [v0.11.0 target after publication](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is for tag verification. Until publication the page may return 404.
 
-Runtime is an independent lifecycle service. It owns project definitions, goals, targets, instances, execution gates, receipts and audit. The Runtime Expert in Codex uses Streamable HTTP MCP for project configuration and readback. The feedback loop delegates coding to Cursor Cloud.
+Runtime can run as a background service on the current Mac. Use the CLI or a generic Streamable HTTP MCP client without a Codex session or Codex credentials. Codex may remain installed.
+
+Runtime owns project definitions, goals, targets, instances, execution gates, receipts and audit. The Runtime Expert in Codex uses Streamable HTTP MCP for project configuration and readback. The feedback loop delegates coding to Cursor Cloud.
 
 [Orchestration guide](docs/runtime-v011-preview.md) · [Migration and rollback](docs/runtime-v011-migration.md) · [Documentation](docs/README.md) · [Fixed acceptance](governance/acceptance-v011.json)
 

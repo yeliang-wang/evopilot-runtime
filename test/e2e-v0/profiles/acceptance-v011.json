@@ -197,5 +197,17 @@
     "postContinuity": "DEL-04",
     "otherProjects": false,
     "releaseAuthorized": false
+  },
+  "serviceIndependence": {
+    "mode": "background-service",
+    "clients": [
+      "cli",
+      "http-mcp"
+    ],
+    "inventoryRequired": false,
+    "hostCredentialImports": false,
+    "hostDelegationRequired": false,
+    "disconnect": "independent-continues-host-waits",
+    "reconnect": "original-receipt"
   }
 }

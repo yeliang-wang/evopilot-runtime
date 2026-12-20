@@ -2013,64 +2013,86 @@
       "id": "HOST-01",
       "phase": "pre",
       "kind": "live",
-      "origin": "isolated-host",
-      "setup": "Use a clean host with no Codex software, configuration or identity. Prepare the exact distribution.",
-      "steps": "Install the service, restart it and query health.",
-      "expected": "无 Codex 软件、配置或身份的隔离环境中安装服务、重启并通过健康检查",
+      "origin": "runtime-service",
+      "setup": "Install the exact candidate as a separately managed background service. Codex may remain installed.",
+      "steps": "Exit the launcher, read status via CLI, stop the service and verify it stopped. Restart with the same protected state and check the service identity, process and authenticated health again.",
+      "expected": "独立启动后台服务，启动端退出后仍可通过 CLI 查询，停止并重启后服务身份不变，健康检查通过",
       "evidence": [
         "native.json",
         "audit.json"
       ],
       "native": {
-        "codexExecutables": 0,
-        "codexConfigs": 0,
-        "codexIdentities": 0,
         "installed": "@version",
         "restarts": 1,
         "httpStatus": 200,
-        "service": ":id"
+        "service": ":id",
+        "client": "cli",
+        "initialPid": ":positive",
+        "restartedPid": ":positive"
       },
       "audit": {
         "runningService": "@service",
-        "health": "ok"
+        "health": "ok",
+        "hostCredentialImports": 0,
+        "hostDelegations": 0,
+        "launcherExited": true,
+        "stopped": true,
+        "cliReadback": "@service"
       },
-      "cleanup": "Remove only the isolated installation after reconciliation."
+      "cleanup": "Stop the service and reconcile both checks. Remove the isolated installation only after HOST-02.",
+      "compare": [
+        "initialPid != restartedPid"
+      ]
     },
     {
       "id": "HOST-02",
       "phase": "pre",
       "kind": "live",
-      "origin": "isolated-host",
-      "setup": "Use a clean host with no Codex software, configuration or identity. Register a generic HTTP MCP client.",
-      "steps": "Initialize a project, validate a lifecycle and activate it with scoped authority.",
-      "expected": "通用 MCP 客户端独立初始化项目、验证并启用流程，不依赖任何 Codex 私有字段",
+      "origin": "runtime-service",
+      "setup": "Use the same persistent serviceId as HOST-01 and a generic HTTP MCP client with scoped credentials.",
+      "steps": "Initialize a project through MCP. Validate its draft, activate under the scoped owner decision using validationDigest, then inspect active and reconcile all three digests, project and actor.",
+      "expected": "通用 HTTP MCP 客户端以限定授权初始化项目、验证并启用同一份流程，读回项目及流程，无需 Codex 私有字段或凭据",
       "evidence": [
         "native.json",
         "audit.json"
       ],
       "native": {
-        "codexExecutables": 0,
-        "codexConfigs": 0,
-        "codexIdentities": 0,
         "client": "http-mcp",
         "codexFields": 0,
         "draft": ":sha",
-        "validated": "@draft"
+        "service": ":id",
+        "projectId": ":id",
+        "validationDigest": ":sha",
+        "workflowDigest": ":sha",
+        "owner": ":id"
       },
       "audit": {
-        "activated": "@draft",
-        "ownerDecision": ":id"
+        "ownerDecision": ":id",
+        "runningService": "@service",
+        "hostCredentialImports": 0,
+        "hostDelegations": 0,
+        "activeProject": "@projectId",
+        "state": "ACTIVE",
+        "activeDraft": "@draft",
+        "activeValidation": "@validationDigest",
+        "activeWorkflow": "@workflowDigest",
+        "activatedBy": "@owner"
       },
-      "cleanup": "Remove only the isolated installation after reconciliation."
+      "cleanup": "Remove only the isolated installation after reconciliation.",
+      "compare": [
+        "draft != validationDigest",
+        "draft != workflowDigest",
+        "validationDigest != workflowDigest"
+      ]
     },
     {
       "id": "HOST-03",
       "phase": "pre",
       "kind": "live",
-      "origin": "isolated-host",
-      "setup": "On a host without Codex software, configuration or identity, bind OpenCode to a scoped GLM API key.",
+      "origin": "runtime-service",
+      "setup": "Bind a scoped GLM API key to the Runtime OpenCode route without host delegation.",
       "steps": "Use the real GLM model on a test repository, run local tests and prepare the project sandbox without publication.",
-      "expected": "无 Codex 主机以 OpenCode 通过 API Key 调用真实 GLM，完成代码修改、本地测试及专用发布沙箱准备",
+      "expected": "后台服务通过 OpenCode 和授权 API Key 调用真实 GLM，完成代码修改、本地测试及专用发布沙箱准备",
       "evidence": [
         "native.json",
         "audit.json",
@@ -2088,14 +2110,12 @@
         "developerKeyRefDigest": ":sha",
         "developerBudget": ":id",
         "developerRequest": ":id",
-        "codexExecutables": 0,
-        "codexConfigs": 0,
-        "codexIdentities": 0,
         "before": ":sha",
         "after": ":sha",
         "exit": 0,
         "tests": ":positive",
-        "failures": 0
+        "failures": 0,
+        "service": ":id"
       },
       "audit": {
         "authentication": "apiKey",
@@ -2111,7 +2131,10 @@
         "developerBilledBudget": "@developerBudget",
         "tested": "@after",
         "sandbox": "PREPARED",
-        "publishes": 0
+        "publishes": 0,
+        "runningService": "@service",
+        "hostCredentialImports": 0,
+        "hostDelegations": 0
       },
       "compare": [
         "before != after"
@@ -2855,10 +2878,10 @@
       "paired": "LLM-02",
       "phase": "pre",
       "kind": "live",
-      "origin": "isolated-host",
-      "setup": "On a machine with no Codex installation reuse a single scoped OpenCode API profile across two roles.",
+      "origin": "runtime-service",
+      "setup": "Use one scoped OpenCode API profile for two roles through the background service without delegation.",
       "steps": "Submit two separate requests, check the shared identity and compare each worktree, permission scope and meter.",
-      "expected": "无 Codex 主机上，两个角色复用同一 OpenCode 模型配置，各自的任务、工作区、权限和用量可区分",
+      "expected": "后台服务的两个角色复用同一 OpenCode 模型配置，各自的任务、工作区、权限和用量可区分",
       "evidence": [
         "native.json",
         "audit.json",
@@ -2870,9 +2893,6 @@
       "native": {
         "parentDigest": ":sha",
         "projectId": ":id",
-        "codexExecutables": 0,
-        "codexConfigs": 0,
-        "codexIdentities": 0,
         "devRoute": "opencode",
         "testRoute": "opencode",
         "devTask": ":id",
@@ -2900,7 +2920,8 @@
         "testerKeyRefDigest": "@developerKeyRefDigest",
         "testerBudget": "@developerBudget",
         "testerRequest": ":id",
-        "testerTokens": ":positive"
+        "testerTokens": ":positive",
+        "service": ":id"
       },
       "audit": {
         "parentProof": "@parentDigest",
@@ -2927,7 +2948,9 @@
         "testerActualModel": "@testerModel",
         "testerRequestId": "@testerRequest",
         "testerBilledBudget": "@testerBudget",
-        "testerUsage": "@testerTokens"
+        "testerUsage": "@testerTokens",
+        "runningService": "@service",
+        "hostDelegations": 0
       },
       "compare": [
         "devTask != testTask",

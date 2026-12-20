@@ -17,7 +17,7 @@
     "M9": "Read-only project overview and live per-task route monitoring",
     "M10": "Pinned Ontology and Harness consumption",
     "M11": "Expert configuration, host delegation, interactive cards and text parity",
-    "M12": "Independent service, isolated PIPE-01 and first production admission of Runtime itself before public release"
+    "M12": "Independent background service via CLI and HTTP MCP, isolated PIPE-01 and first Runtime production admission before publication"
   },
   "hostIndependent": true,
   "monitorWrites": false,
@@ -479,5 +479,51 @@
       "tools/release/runtime-project/adapter.py",
       "tools/release/runtime-project/contract.json"
     ]
+  },
+  "serviceIndependence": {
+    "mode": "background-service",
+    "clients": [
+      "cli",
+      "http-mcp"
+    ],
+    "inventoryRequired": false,
+    "hostCredentialImports": false,
+    "hostDelegationRequired": false,
+    "disconnect": "independent-continues-host-waits",
+    "reconnect": "original-receipt"
+  },
+  "serviceScope": {
+    "source": "82ad85f1e3d3bca0e5ddf26d9b7bff422a54cabe",
+    "priorTarget": "797fcc564bfe58b1c41873d110f1c77982bd14151854b353d4dc72651982d764",
+    "paths": [
+      "CHANGELOG.md",
+      "README.md",
+      "README_CN.md",
+      "docs/architecture/runtime-v011-host-independence.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-migration.md",
+      "docs/runtime-v011-preview.md",
+      "docs/zh-CN/runtime-v011-migration.md",
+      "docs/zh-CN/runtime-v011-preview.md",
+      "governance/acceptance-v011.json",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "scripts/roadmap-v011.mjs",
+      "test/ci/release-acceptance-v011.test.py",
+      "test/ci/release-sandbox-v011.test.py",
+      "test/ci/roadmap-v011.test.mjs",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/README.md",
+      "test/e2e-v0/cases/product/lifecycle-v011.json",
+      "test/e2e-v0/product_v011.py",
+      "test/e2e-v0/profiles/acceptance-v011.json",
+      "test/e2e-v0/versions/0.11.0-contract.json",
+      "test/e2e-v0/versions/0.11.0.json",
+      "test/test-common/e2e/runner/acceptance_v011.py",
+      "tools/release/controller/v011.py"
+    ],
+    "decisionSha256": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855"
   }
 }

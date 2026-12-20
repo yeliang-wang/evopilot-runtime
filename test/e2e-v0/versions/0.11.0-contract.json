@@ -234,9 +234,9 @@
     "SELF-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "91c92744c71715a83b9704a255a7ab8cd69f853f8f32f0df3b484d7bf48b397c",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "9a364d64b672f955e5064693c4778b7b58a775d2bd38091eb3ae89833d952cc2",
-    "test/e2e-v0/profiles/acceptance-v011.json": "28a1e1ae1c182ea33d6ca6db7c1a682ba4efd316a2e0d66720a8f3b132c27d25",
+    "governance/acceptance-v011.json": "d95e927709075c399c32cc50552cf3aa9dfef7de04b064f9d5a23db27fe0ab19",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "92cda6219d91ee0b9d95584286b9031cdbec3f0b923f4ae55e14df40b9263a29",
+    "test/e2e-v0/profiles/acceptance-v011.json": "acd1d29c2c1bf246542ac9cb0ab3406254068e564da107f68287837d5c98cee9",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -331,5 +331,17 @@
     "postContinuity": "DEL-04",
     "otherProjects": false,
     "releaseAuthorized": false
+  },
+  "serviceIndependence": {
+    "mode": "background-service",
+    "clients": [
+      "cli",
+      "http-mcp"
+    ],
+    "inventoryRequired": false,
+    "hostCredentialImports": false,
+    "hostDelegationRequired": false,
+    "disconnect": "independent-continues-host-waits",
+    "reconnect": "original-receipt"
   }
 }

@@ -6,7 +6,9 @@
 
 [v0.11.0 发布后目标](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)仅用于核对标签。发布前该页可能返回 404。
 
-Runtime 是独立生命周期服务，管理项目定义、目标、Target、实例、执行门禁、回执和审计。Codex 中的 Runtime Expert 通过 Streamable HTTP MCP 配置项目并读回状态。反馈闭环由 Cursor Cloud 执行编码。
+Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通用 Streamable HTTP MCP 客户端调用时，无需 Codex 会话或凭据。可以保留已安装的 Codex。
+
+Runtime 管理项目定义、目标、Target、实例、执行门禁、回执和审计。Codex 中的 Runtime Expert 通过 Streamable HTTP MCP 配置项目并读回状态。反馈闭环由 Cursor Cloud 执行编码。
 
 [任务编排指南](docs/zh-CN/runtime-v011-preview.md) · [迁移与回退](docs/zh-CN/runtime-v011-migration.md) · [中文文档](docs/zh-CN/README.md) · [固定验收清单](governance/acceptance-v011.json)
 

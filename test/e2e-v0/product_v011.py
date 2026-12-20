@@ -54,6 +54,11 @@ MODEL_ACCESS = dict(runtimeLauncher='opencode', route='api', modelAuthentication
                     credentialSource='scopedReference', ambientCredentials=False, authenticationFallback=False,
                     automaticPaidFallback=False, requiredDistinctModels=2, modelDiversityScope='release-qualification',
                     hostCredentialImport=False, automaticRouteChange=False)
+SERVICE_INDEPENDENCE = dict(mode='background-service', clients=['cli', 'http-mcp'],
+                            inventoryRequired=False, hostCredentialImports=False,
+                            hostDelegationRequired=False, disconnect='independent-continues-host-waits',
+                            reconnect='original-receipt')
+SERVICE_CASES = ('HOST-01', 'HOST-02', 'HOST-03', 'R3-HOST-03')
 PROVIDER_ROLES = {
     'LLM-01': ['developer', 'tester'], 'LLM-03': ['developer', 'tester'], 'LLM-07': ['developer', 'tester'],
     'HOST-03': ['developer'], 'AUTH-01': ['developer'], 'AUTH-02': ['tester'],
@@ -123,6 +128,33 @@ def compare(expression, facts):
         return type(facts[a]) is type(facts[b]) and facts[a] != facts[b]
     require(op in ('<', '<=') and type(facts[a]) is type(facts[b]) is int, 'Invalid comparison')
     return facts[a] < facts[b] if op == '<' else facts[a] <= facts[b]
+
+
+def service_contract(rows):
+    indexed = {row['id']: row for row in rows if row['id'] in SERVICE_CASES}
+    require(set(indexed) == set(SERVICE_CASES), 'Missing independent service checks')
+    for key, row in indexed.items():
+        n, a = row['native'], row['audit']
+        require(row['kind'] == 'live' and row['origin'] == 'runtime-service'
+                and not {'codexExecutables', 'codexConfigs', 'codexIdentities'}.intersection(set(n) | set(a))
+                and n.get('service') == ':id' and a.get('runningService') == '@service'
+                and canonical_sha({k: a.get(k) for k in ('hostCredentialImports', 'hostDelegations')})
+                == canonical_sha(dict(hostCredentialImports=0, hostDelegations=0)),
+                'Require service evidence independent of Codex credentials and delegation')
+    life, mcp = indexed['HOST-01'], indexed['HOST-02']
+    require(life['native'].get('client') == 'cli' and life.get('compare') == ['initialPid != restartedPid']
+            and life['audit'].get('cliReadback') == '@service' and life['audit'].get('stopped') is True
+            and life['audit'].get('launcherExited') is True
+            and mcp['native'].get('client') == 'http-mcp' and mcp['native'].get('owner') == ':id'
+            and all(mcp['native'].get(k) == ':sha' for k in ('draft', 'validationDigest', 'workflowDigest'))
+            and mcp.get('compare') == ['draft != validationDigest', 'draft != workflowDigest',
+                                       'validationDigest != workflowDigest']
+            and mcp['audit'].get('activeDraft') == '@draft'
+            and mcp['audit'].get('activeValidation') == '@validationDigest'
+            and mcp['audit'].get('activeWorkflow') == '@workflowDigest'
+            and mcp['audit'].get('activatedBy') == '@owner' and mcp['audit'].get('ownerDecision') == ':id'
+            and mcp['audit'].get('activeProject') == '@projectId',
+            'Service restart or scoped MCP activation checks missing')
 
 
 def check_facts(case, c, instance, native, audit):
@@ -438,6 +470,8 @@ def verify_local(case, c, folder, *, tool=None):
     result = dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(pins), apiBindings=bindings,
                   operation=canonical_sha(dict(id=native['operationId'])),
                   receipts=[canonical_sha(dict(id=key)) for key in receipts])
+    if case['id'] in ('HOST-01', 'HOST-02'):
+        result['serviceDigest'] = canonical_sha(dict(serviceId=native['facts']['service']))
     if 'parent' in case:
         result['parentDigest'] = 'sha256:' + native['facts']['parentDigest']
     if docs is not None:
