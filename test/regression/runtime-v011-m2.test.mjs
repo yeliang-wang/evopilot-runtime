@@ -505,3 +505,21 @@ test('STREAM-01 rejects unidentified, conflicting, incomplete and unauthorized t
     assert.deepEqual(history,[]);
   }
 });
+
+test('STREAM-01 interleaved tool deltas retain their own arguments and identities',()=>{
+  const {body,args,fragment,raw}=streamCases();
+  const second={...args,oldString:'done',newString:'reviewed'};
+  const split=arg=>{
+    const text=JSON.stringify(arg);
+    return [text.slice(0,-4),text.slice(-4)];
+  };
+  const [firstHead,firstTail]=split(args),[secondHead,secondTail]=split(second);
+  const other=(...values)=>({...fragment(...values),index:1});
+  const heads=[fragment('edit-a',firstHead,'edit'),other('edit-b',secondHead,'edit')];
+  const history=[];
+  readChatStream(fixture,body,raw(...heads,other('',secondTail),fragment('',firstTail),
+    other('',null),fragment('',null)),history);
+  assert.deepEqual(history[0].tools,[{id:'edit-a',name:'edit',args},{id:'edit-b',name:'edit',args:second}]);
+  assert.throws(()=>readChatStream(fixture,body,raw(...heads,other('edit-a',secondTail),
+    fragment('',firstTail))),{code:'MODEL_TOOL'});
+});
