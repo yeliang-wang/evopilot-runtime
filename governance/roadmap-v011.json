@@ -563,5 +563,39 @@
       "tools/release/controller/v011.py"
     ],
     "decisionSha256": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f"
+  },
+  "streamAcceptance": {
+    "caseId": "LLM-01",
+    "firstId": "required",
+    "emptyId": "same-index-only",
+    "nullArguments": "identified-continuation-only",
+    "rewriteStream": false,
+    "redispatch": false
+  },
+  "streamScope": {
+    "source": "63958d288b4acd4194f2d328904f5d668c40410e",
+    "priorTarget": "51ddd4e199c8200c8dc9fac4e830b4cfe52fa85f917f4994ef344a614f411c27",
+    "paths": [
+      "CHANGELOG.md",
+      "README.md",
+      "README_CN.md",
+      "docs/architecture/runtime-v011-host-independence.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-preview.md",
+      "docs/zh-CN/runtime-v011-preview.md",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "scripts/roadmap-v011.mjs",
+      "src/orchestration/executor.ts",
+      "test/ci/release-sandbox-v011.test.py",
+      "test/ci/roadmap-v011.test.mjs",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/versions/0.11.0-contract.json",
+      "test/e2e-v0/versions/0.11.0.json",
+      "test/regression/runtime-v011-m2.test.mjs"
+    ],
+    "decisionSha256": "210c23c6ab219a0df3b4ff89c6891ebd0c026c43ba0883cae2e94fd09c6c0153"
   }
 }

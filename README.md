@@ -14,6 +14,8 @@ Runtime owns project definitions, goals, targets, instances, execution gates, re
 
 Choose `host-subagent` or `opencode` per role. The authorized host starts its own subagent. Runtime launches OpenCode locally. Manage workflows through `/mcp` and follow progress on the read-only `/overview` and `/monitor` pages. Real models and signed-in Desktop still require separate acceptance.
 
+OpenCode workers accept Qwen-style empty continuation IDs only after a valid call ID at the same index. See [tool stream checks](docs/runtime-v011-preview.md#stream-01-tool-stream-checks).
+
 The [Python onboarding guide](docs/architecture/runtime-v011-project-pipeline.md#deterministic-onboarding) covers new and existing project sandboxes. The isolated controller works without a model. Each project supplies its tests, selection policy and adapter.
 
 Before publication, SELF-01 requires evopilot-runtime to be the first production project in the current Mac’s persistent Runtime v0.11 registry and to complete real release preparation with the original CI package. Independent verification and separate authorization are required. The four generated PIPE-01 projects remain isolated. The plan requires 89 cases before publication and 90 in total, including DEL-04 after publication.

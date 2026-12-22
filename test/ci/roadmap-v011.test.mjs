@@ -234,3 +234,28 @@ test('LLM-08 requires two policies and cannot authorize product changes',async()
     assert.throws(()=>checkModelChangeScope(...bad));
   }
 });
+
+test('STREAM-01 binds only the reviewed tool parser, case and decision',async()=>{
+  const {checkStreamScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json'].map(
+    path=>JSON.parse(readFileSync(join(root,path))));
+  checkStreamScope(...docs);
+  const [target,roadmap]=docs;
+  const intent='runtime-v0.11/M12: STREAM-01 verify tool continuations';
+  assert.equal(implementationPaths(target,roadmap,'M12',intent),roadmap.streamScope.paths);
+  assert.deepEqual(implementationPaths(target,roadmap,'M1',intent),[]);
+  for(const bad of [intent+' LLM-08',intent.replace('STREAM-01','stream_01')])
+    assert.deepEqual(implementationPaths(target,roadmap,'M12',bad),[]);
+  for (const change of [
+    v=>v[1].streamScope.paths.push('src/orchestration/service.ts'),
+    v=>v[1].streamScope.source='0'.repeat(40),
+    v=>v[2].streamAcceptance.firstId='optional',
+    v=>v[3].streamAcceptance.rewriteStream=true,
+    v=>v[0].streamDecisionDigest='',
+  ]){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkStreamScope(...bad));
+  }
+});

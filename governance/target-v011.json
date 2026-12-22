@@ -3,18 +3,18 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "33a5796ff02c754548de75d75f2f0cd95ce102fc7f8c3a9f05c8e33ba687c555",
+  "roadmapDigest": "6d3017c49ac447d2add9694d0c0750fc5daff6c228adc71d32fe84f436e95227",
   "pins": {
-    "governance/roadmap-v011.json": "33a5796ff02c754548de75d75f2f0cd95ce102fc7f8c3a9f05c8e33ba687c555",
+    "governance/roadmap-v011.json": "6d3017c49ac447d2add9694d0c0750fc5daff6c228adc71d32fe84f436e95227",
     "governance/acceptance-v011.json": "8fcafeaddfc9849b675467912530ea241d0e18286d30cd721804633cad556eaf",
-    "docs/architecture/runtime-v011-host-independence.md": "30b1b6256d4956c73569de49d6f9b9990da86f5c8a7e838232c0a4c84b9308fe",
+    "docs/architecture/runtime-v011-host-independence.md": "e5ef697c5b999e22843630e499dc5a4ba541b3606123ba49b9219c042a6535d1",
     "docs/runtime-v011-migration.md": "aa71f93537bd53cbe853b9091cfd309369e1dd66461774e87a5b75c50185db09",
     "docs/zh-CN/runtime-v011-migration.md": "1b1b3f6ab85b7168717edabf1bc022887836ec4013504b7780f46f1e7479e46c",
-    "governance/release/roadmap-v011.json": "45342dc435ce709cb7a111bdfff20cf1cf0e150e6fb8db941fca8200217d1bbc",
-    "docs/roadmap.md": "5384439c8b6fcd1823d25bafe4c8674f81f68fadd127d29eb804192093975d30",
+    "governance/release/roadmap-v011.json": "a7081e04dd7374dbf5a92f41bfcef67ecff3da52d627f31434ed4b0bcf80c0c5",
+    "docs/roadmap.md": "1d9f7b46f7680a7fa8c9dbe527c6a8928843ff69f0596d304772a5b7274464ab",
     "docs/architecture/runtime-v011-project-pipeline.md": "3e70816b55ff4df62aa600110cfc93babfa5e2c099e4173b16fe5e3033387937",
     "docs/zh-CN/runtime-v011-project-pipeline.md": "15848456f7df159286aa195f231691a3d9710b018f06abe5c0d4492ce6ea11ef",
-    "governance/release/target-v011.json": "6c0e51b61b4288ccc1dbea804ae1bd3b7782bed9a1646bea85fdb5312926b4d7"
+    "governance/release/target-v011.json": "2c8dfb7e98d7dd0520000f677af4c4453f684d137c5d4f4e675821ebc8acaeb1"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -323,5 +323,6 @@
   "deliveryDecisionDigest": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac",
   "selfDecisionDigest": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0",
   "serviceDecisionDigest": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855",
-  "modelChangeDecisionDigest": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f"
+  "modelChangeDecisionDigest": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f",
+  "streamDecisionDigest": "210c23c6ab219a0df3b4ff89c6891ebd0c026c43ba0883cae2e94fd09c6c0153"
 }

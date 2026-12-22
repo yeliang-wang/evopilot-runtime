@@ -281,5 +281,14 @@
     "automaticSwitch": false,
     "providerAttempts": 2
   },
-  "modelChangeDecisionSha256": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f"
+  "modelChangeDecisionSha256": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f",
+  "streamAcceptance": {
+    "caseId": "LLM-01",
+    "firstId": "required",
+    "emptyId": "same-index-only",
+    "nullArguments": "identified-continuation-only",
+    "rewriteStream": false,
+    "redispatch": false
+  },
+  "streamDecisionSha256": "210c23c6ab219a0df3b4ff89c6891ebd0c026c43ba0883cae2e94fd09c6c0153"
 }

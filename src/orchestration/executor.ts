@@ -400,14 +400,18 @@ export function readChatStream(task:OpenCodeTask,body:string,raw:Buffer,history:
         if (!Array.isArray(delta.tool_calls)) reject('MODEL_TOOL','Invalid tool response');
         for (const item of delta.tool_calls) {
           const t=record(item), f=record(t.function), index=Number(t.index);
+          const part=calls.get(index);
+          // Some providers repeat an empty ID and end arguments with null.
+          // Neither can establish a new call or change an existing identity.
+          const terminator=f.arguments===null && part?.name && !f.name;
           if (!Number.isSafeInteger(t.index) || index<0 || index>=64 ||
               (f.name!==undefined && typeof f.name!=='string') ||
-              (f.arguments!==undefined && typeof f.arguments!=='string'))
+              (!terminator && f.arguments!==undefined && typeof f.arguments!=='string'))
             reject('MODEL_TOOL','Invalid tool response');
-          const part=calls.get(index)??{id:'',name:'',args:''};
-          if ((t.type!=null && t.type!=='function') || (part.id && t.id!=null && part.id!==t.id))
+          if ((t.type!=null && t.type!=='function') ||
+              (part && t.id!=null && t.id!=='' && part.id!==t.id))
             reject('MODEL_TOOL','Conflicting tool identity');
-          calls.set(index,{id:part.id||opaque(t.id),name:part.name+(f.name??''),args:part.args+(f.arguments??'')});
+          calls.set(index,{id:part?.id??opaque(t.id),name:(part?.name??'')+(f.name??''),args:(part?.args??'')+(f.arguments??'')});
         }
       }
       if (c.finish_reason!=null) {

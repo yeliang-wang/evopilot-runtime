@@ -158,3 +158,11 @@ Supply exact observed values under facts. Literal expectations are type-sensitiv
 - EQ-03 记录原始 README 变动和完整 Git 差异。私有场景目录保留原始字节 `base.manifest.json` 和 `generated.manifest.json`，权限 0600，单份上限 512 KiB。通过项目固定生成工具和独立读回校验全部派生变动，原始失败基线单独封存。项目声明的额外作业必须逐项核对，未选择或没有实际执行的项目不计通过。不得把私有文档原文或执行密钥放进发行文件。
 - EQ-15 和 EQ-16 使用受保护的相同项目、授权主体和客户端请求编号，保存双客户端交叠窗口、同回执、重启重放、参数冲突、授权及保护变化的拒绝证据。未知请求仅核对原操作。EQ-18 以同一账本核对五个状态、实跑与复用计数、断流及隔离。浏览器不得提交账本路径或写入。
 - DEL-02 与 DEL-04 各需 `links.json`。由 `documentation_links` 固定文档摘要、完整有序链接和身份，并记录不晚于原始回执的 UTC `capturedAt`、逐 URL 的 `anonymousGET`。每次匿名 GET 必须记录成功状态、退出码、非空字节数、响应 SHA-256 及片段是否存在。发布前仅将明确标识的本次发布后标签目标留到发布后验证，发行列表、可用版本和外部来源仍需实测。发布后另以匿名 GET 读取固定仓库精确标签页面、相同标签下八份双语文档及六份制品，核对下载内容和链接，拒绝超时或版本漂移。
+
+### STREAM-01 within LLM-01
+
+Check the original stream at the Worker boundary. A first tool delta must
+identify its call. Empty continuation IDs and a null argument terminator
+must leave that call unchanged. Reject conflicting or unidentified fragments
+before tool execution. The regression fixture qualifies the parser only.
+LLM-01 still requires two actual role receipts from the same candidate.

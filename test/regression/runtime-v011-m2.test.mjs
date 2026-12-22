@@ -456,3 +456,52 @@ int main() {
     assert.equal(receipt.independentlyVerified,false);
     assert.equal(readFileSync(join(task.directory,'ungranted.txt'),'utf8'),'private');
 });
+
+const streamCases=()=>{
+  const body=checkedChatBody(fixture,buffer(chat),100);
+  const args={filePath:'output.ts',oldString:'base',newString:'done'};
+  const encoded=JSON.stringify(args);
+  const fragment=(id,text,name)=>({index:0,id,type:'function',function:{name,arguments:text}});
+  const start=fragment('call-1',encoded.slice(0,7),'edit');
+  const rest=fragment('',encoded.slice(7));
+  const end=fragment('',null);
+  const raw=(...items)=>{
+    const chunks=items.map(item=>({choices:[{index:0,delta:{tool_calls:[item]},finish_reason:null}]}));
+    chunks.push({choices:[{index:0,delta:{},finish_reason:'tool_calls'}]},
+      {choices:[],usage:{total_tokens:309}});
+    return Buffer.from(chunks.map(v=>'data: '+JSON.stringify({id:'request',model:'example',...v})+'\n\n').join('')+'data: [DONE]\n\n');
+  };
+  return {body,args,fragment,start,rest,end,raw};
+};
+
+test('STREAM-01 empty continuations preserve call identity, arguments and raw digest',()=>{
+  const {body,args,start,rest,end,raw}=streamCases();
+  const bytes=raw(start,rest,end),digest=byteDigest(bytes),history=[],seen=[];
+  const call=readChatStream(fixture,body,bytes,history,item=>seen.push(item));
+  assert.equal(call.tokens,309);
+  assert.equal(call.responseDigest,digest);
+  assert.equal(byteDigest(bytes),digest);
+  assert.deepEqual(seen,[call]);
+  assert.deepEqual(history[0].tools,[{id:'call-1',name:'edit',args}]);
+  assert.throws(()=>readChatStream(fixture,body,bytes,history),{code:'MODEL_TOOL'});
+  assert.equal(history.length,1);
+});
+
+test('STREAM-01 rejects unidentified, conflicting, incomplete and unauthorized tool calls',()=>{
+  const {body,args,fragment,start,rest,end,raw}=streamCases();
+  for(const bytes of [
+    ...['',undefined,null,7,' '].map(id=>raw({...start,id},rest,end)),
+    ...['call-2',' ',23].map(id=>raw(start,{...rest,id},end)),
+    raw(start,{...rest,index:1},end),raw(start,rest,{...end,index:1}),
+    raw(fragment('call-1',null,'edit'),rest),raw(start,fragment('',false),end),
+    raw(start,end),raw(start,rest,fragment('',null,'read')),
+    raw(fragment('call-1',JSON.stringify(args),'shell'),end),
+    raw(fragment('call-1',JSON.stringify({...args,filePath:'input.ts'}),'edit'),end),
+    raw(start,rest,end).subarray(0,-14),
+    Buffer.from(raw(start,rest,end).toString().replace('"example"','"unexpected"')),
+  ]){
+    const history=[];
+    assert.throws(()=>readChatStream(fixture,body,bytes,history));
+    assert.deepEqual(history,[]);
+  }
+});

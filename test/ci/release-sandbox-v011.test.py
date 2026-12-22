@@ -162,6 +162,24 @@ class VersionTest(PrivateTest):
 
 
 class PreparationTest(PrivateTest):
+    def test_stream_compatibility_preserves_real_dual_role_gate(self):
+        import acceptance_v011
+        contract = acceptance_v011.registry()
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        expected = dict(caseId='LLM-01', firstId='required', emptyId='same-index-only',
+                        nullArguments='identified-continuation-only', rewriteStream=False, redispatch=False)
+        for document in (contract, policy, roadmap):
+            self.assertEqual(current.canonical_sha(document['streamAcceptance']), current.canonical_sha(expected))
+        self.assertIn('LLM-01', contract['pre'])
+        self.assertEqual(len(contract['pre']), 89)
+        scope = policy['streamScope']
+        self.assertEqual(scope['decisionSha256'], target['streamDecisionDigest'])
+        self.assertEqual(scope['decisionSha256'], roadmap['streamDecisionSha256'])
+        self.assertEqual([f for f in scope['paths'] if f.startswith('src/')], ['src/orchestration/executor.ts'])
+        self.assertIn('test/regression/runtime-v011-m2.test.mjs', scope['paths'])
+
     def test_both_model_change_policies_are_mandatory(self):
         import acceptance_v011
         contract = acceptance_v011.registry()

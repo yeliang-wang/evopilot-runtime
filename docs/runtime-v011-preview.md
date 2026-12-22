@@ -94,3 +94,13 @@ Local simulations cannot establish real model usage, signed-in Desktop interacti
 The original task freezes its policy. Never switch automatically or replay a timed-out request. With `disabled`, refuse every switch permanently, even with exact approval. With `approval-required`, first reconcile the original attempt to `FAILED` in the same project, instance and task. A successful or unresolved attempt blocks the switch. An independent owner must approve the exact new attempt and a different permitted binding. Preserve the error response and unchanged revision for each refusal and dispatch zero replacement calls.
 
 Require two real service calls through OpenCode with explicitly authorized, scoped API key references. Link the original failure and the approved new attempt to the task and decision. Record the provider, requested and observed model, request ID, total tokens and reported cost for each call. Keep unknowns explicit and estimates separate. No paid fallback is authorized.
+
+### STREAM-01 tool stream checks
+
+When a provider such as Qwen Max streams tool arguments, the first fragment
+at each index must establish a call ID. Later fragments may repeat an empty
+ID. A null argument terminator adds no bytes to an identified, named call.
+Runtime retains the original response digest and validates the complete
+arguments, tool, path, model and stream ending before forwarding a call.
+Reconcile incomplete responses against their request IDs before any further
+action. Do not replay a request to recover a missing receipt.

@@ -352,5 +352,13 @@
     "independentApproval": true,
     "automaticSwitch": false,
     "providerAttempts": 2
+  },
+  "streamAcceptance": {
+    "caseId": "LLM-01",
+    "firstId": "required",
+    "emptyId": "same-index-only",
+    "nullArguments": "identified-continuation-only",
+    "rewriteStream": false,
+    "redispatch": false
   }
 }

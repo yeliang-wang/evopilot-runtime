@@ -129,3 +129,18 @@ Require two real service calls through OpenCode with explicitly authorized, scop
 ### Migration and compatibility for LLM-08
 
 Split the acceptance fixture and assertions. Preserve historical results and require fresh evidence for both branches. No Runtime policy, API or stored task changes are needed. Saving a profile cannot change an existing task’s binding or convert a disabled task into an eligible one.
+
+## STREAM-01 replacement decision for streamed tool identity
+
+The first fragment for an index must supply a valid nonempty call ID.
+On that same call a later empty string carries no new identity. An explicit
+null argument fragment can contribute zero bytes only to an already
+identified call. This replaces comparison of every non-null ID as a new
+identity and unconditional string validation of argument terminators.
+Conflicting identities, invalid fragments, malformed arguments, unauthorized
+tools, model drift and incomplete streams still fail closed.
+
+Keep the original wire data and receipt digest. This affects parsing only.
+No database, credential or installation migration is needed. Rollback
+restores stricter rejection of these providers' continuations. Reconcile
+previously uncertain requests individually without replay or regrading.

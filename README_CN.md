@@ -14,6 +14,8 @@ Runtime 管理项目定义、目标、Target、实例、执行门禁、回执和
 
 按角色选择 `host-subagent` 或 `opencode`。前者由获授权的 Host 启动子代理，后者由 Runtime 在本机执行。通过 `/mcp` 管理工作流，在只读的 `/overview` 和 `/monitor` 查看进度。真实模型和登录态 Desktop 仍需单独验收。
 
+OpenCode Worker 支持千问的工具流分片。只有同一索引已绑定有效工具 ID 后，才接受后续空 ID。详见[工具流校验](docs/zh-CN/runtime-v011-preview.md#stream-01-工具流校验)。
+
 [Python 沙箱接入指南](docs/zh-CN/runtime-v011-project-pipeline.md#无需模型的项目接入)介绍新建和兼容两种模式。隔离控制器无需模型，项目自行提供验收项、选测策略和适配器。
 
 发布前，SELF-01 要求 evopilot-runtime 成为当前 Mac 的 Runtime v0.11 持久正式注册域中的首个生产项目，并用 CI 原包实际完成发布准备。须独立核验并另行授权。PIPE-01 的四个合成项目保持隔离。计划要求发布前通过 89 项，加上发布后的 DEL-04 共 90 项。

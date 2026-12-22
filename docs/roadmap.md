@@ -331,3 +331,11 @@ Before publication require SELF-01 on the current Mac. Only evopilot-runtime may
 Apply the [replacement ADR](architecture/runtime-v011-host-independence.md#m1-replacement-adr-for-llm-08) to one LLM-08 case. Require zero replacement calls under `disabled` even with exact approval and under `approval-required` without approval. Require real evidence of the original failure and the independently approved new attempt with a different binding.
 
 LLM-08 仍为一项，两种策略均须验证。`disabled` 即使精确获批也不得派发替代调用，`approval-required` 未获批时同样不得派发。须核对原调用失败与独立负责人批准更换绑定后新尝试的两次真实调用证据。
+
+### v0.11 M12 STREAM-01
+
+Apply the [stream identity decision](architecture/runtime-v011-host-independence.md#stream-01-replacement-decision-for-streamed-tool-identity)
+to Worker parsing and LLM-01 regression coverage. Pin the change to the
+reviewed source and file list, preserving earlier amendment boundaries.
+A parser check cannot replace live paired evidence. The 89 pre-release
+checks and one post-release check remain required.

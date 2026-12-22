@@ -3,12 +3,12 @@
   "id": "runtime-sandbox-RS1-v011",
   "targetVersion": "0.11.0",
   "engineeringBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "45342dc435ce709cb7a111bdfff20cf1cf0e150e6fb8db941fca8200217d1bbc",
+  "roadmapDigest": "a7081e04dd7374dbf5a92f41bfcef67ecff3da52d627f31434ed4b0bcf80c0c5",
   "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
-  "contractDigest": "6e333e0622b77c42b16d168492c283d5a5b829a7eaf81e8f470345581491bf21",
+  "contractDigest": "d6b39479378d36365ef565fcad759efbe96dc898910ccf32051f8b83d1a09ce2",
   "sharedSourceDigest": "f86e7f13ef6dea8a1b9a531bcec38f503f3a72dfef30ae8dcd71effe54fa3095",
   "versionRegistry": {
-    "0.11.0": "8367c67ff65119f3ce649ee5eb56fa955e15c0529ed375a49349d166714359ff"
+    "0.11.0": "6e0e3e2d23fc354b97c02477c53b384c0b968360d5977aecc3540244a3cd1bfc"
   },
   "workPackets": {
     "RS1": {
@@ -60,5 +60,6 @@
   "deliveryDecisionDigest": "b952b84bad666c31a50508a8f30a69085e2a29a49c0192d47e585c0d654ec9ac",
   "selfDecisionDigest": "265303829ed022efeb7d74104f1dae3e078ff34f6bbccbe868a6d3b79a3d25a0",
   "serviceDecisionDigest": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855",
-  "modelChangeDecisionDigest": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f"
+  "modelChangeDecisionDigest": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f",
+  "streamDecisionDigest": "210c23c6ab219a0df3b4ff89c6891ebd0c026c43ba0883cae2e94fd09c6c0153"
 }

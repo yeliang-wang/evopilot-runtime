@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '51ddd4e199c8200c8dc9fac4e830b4cfe52fa85f917f4994ef344a614f411c27';
+const pin = '698b9e686694e6ce75549005293f19042621ee8a5e76de93c555e94981b8912f';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 
@@ -60,6 +60,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/STREAM[\W_]*01/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent==='runtime-v0.11/M12: STREAM-01 verify tool continuations' ? roadmap.streamScope.paths : [];
   if (/LLM[\W_]*08/i.test(intent.normalize('NFKC')))
     return key==='M12' && /^runtime-v0\.11\/M12: LLM-08 \S/.test(intent) ? roadmap.modelChangeScope.paths : [];
   if (/SERVICE[\W_]*INDEPENDENCE/i.test(intent.normalize('NFKC')))
@@ -264,6 +266,17 @@ export function checkModelChangeScope(target,roadmap,engineering,acceptance) {
   assert(acceptance.cases.some(row=>row.id==='LLM-08' && row.phase==='pre'));
 }
 
+export function checkStreamScope(target,roadmap,engineering,contract) {
+  const expected={caseId:'LLM-01',firstId:'required',emptyId:'same-index-only',
+    nullArguments:'identified-continuation-only',rewriteStream:false,redispatch:false};
+  for(const doc of [roadmap,engineering,contract])assert.deepEqual(doc.streamAcceptance,expected);
+  const scope=roadmap.streamScope;
+  assert.equal(hash(JSON.stringify(scope)),'b213fb9e0d34f86a1cba1721171b917dae395e7f7c31457a62ce1e79e63468dc');
+  assert.equal(scope.decisionSha256,target.streamDecisionDigest);
+  assert.equal(scope.decisionSha256,engineering.streamDecisionSha256);
+  assert(contract.pre.includes('LLM-01'));
+}
+
 function verifyScopedDecision(path,scope,subject) {
   const st=lstatSync(path);
   assert(isAbsolute(path)&&realpathSync(path)===path&&st.isFile()&&st.nlink===1&&
@@ -272,7 +285,7 @@ function verifyScopedDecision(path,scope,subject) {
   assert.equal(hash(raw),scope.decisionSha256);
   const decision=JSON.parse(raw);
   assert.equal(decision.subject,subject);
-  if(subject==='runtime-v0.11/M12: LLM-08'){
+  if(subject==='runtime-v0.11/M12: LLM-08'||subject==='runtime-v0.11/M12: STREAM-01'){
     assert.equal(decision.answer,'Y');
     assert.equal(decision.modelDispatch,false);
   }
@@ -310,6 +323,7 @@ export function evaluateV011(root,request) {
     checkSelfScope(target,roadmap,engineering,acceptance);
     checkServiceScope(target,roadmap,engineering,acceptance);
     checkModelChangeScope(target,roadmap,engineering,acceptance);
+    checkStreamScope(target,roadmap,engineering,JSON.parse(read('test/e2e-v0/versions/0.11.0-contract.json')));
     const {cases,subscenarios}=acceptance;
     assert.equal(acceptance.revision,roadmap.revision);
     assert.deepEqual(acceptance.executionRoutes,roadmap.executionRoutes);
@@ -343,15 +357,21 @@ export function evaluateV011(root,request) {
     const {source,priorTarget,paths}=roadmap.serviceScope;
     git('merge-base','--is-ancestor',source,'HEAD');
     assert.equal(hash(git('show',source+':governance/target-v011.json')),priorTarget);
-    const delta=git('diff','--name-only','-z','--no-renames',source,'--');
-    const extra=outsideServiceScope(paths,delta,diffs[1]);
+    // Close each previous authorization at the reviewed STREAM-01 baseline.
+    const stream=roadmap.streamScope;
+    git('merge-base','--is-ancestor',stream.source,'HEAD');
+    assert.equal(hash(git('show',stream.source+':governance/target-v011.json')),stream.priorTarget);
+    const delta=git('diff','--name-only','-z','--no-renames',source,stream.source,'--');
+    const extra=outsideServiceScope(paths,delta,'');
     if(extra)return result('BOUNDARY_CHANGE','Change outside service scope: '+extra);
     const modelScope=roadmap.modelChangeScope;
     git('merge-base','--is-ancestor',source,modelScope.source);
-    git('merge-base','--is-ancestor',modelScope.source,'HEAD');
+    git('merge-base','--is-ancestor',modelScope.source,stream.source);
     assert.equal(hash(git('show',modelScope.source+':governance/target-v011.json')),modelScope.priorTarget);
-    const outside=outsideServiceScope(modelScope.paths,git('diff','--name-only','-z','--no-renames',modelScope.source,'--'),diffs[1]);
+    const outside=outsideServiceScope(modelScope.paths,git('diff','--name-only','-z','--no-renames',modelScope.source,stream.source,'--'),'');
     if(outside)return result('BOUNDARY_CHANGE','Change outside LLM-08 scope: '+outside);
+    const unexpected=outsideServiceScope(stream.paths,git('diff','--name-only','-z','--no-renames',stream.source,'--'),diffs[1]);
+    if(unexpected)return result('BOUNDARY_CHANGE','Change outside STREAM-01 scope: '+unexpected);
     if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 89 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
@@ -444,7 +464,8 @@ export function evaluateV011(root,request) {
     const files=implementationPaths(target,roadmap,key,request.intent);
     verifyScopedDecision(a.serviceDecisionRef,roadmap.serviceScope,'runtime-v0.11/M12: SERVICE-INDEPENDENCE');
     verifyScopedDecision(a.modelChangeDecisionRef,modelScope,'runtime-v0.11/M12: LLM-08');
-    if(files!==modelScope.paths)return result('BOUNDARY_CHANGE','Require scoped LLM-08 decision');
+    verifyScopedDecision(a.streamDecisionRef,stream,'runtime-v0.11/M12: STREAM-01');
+    if(files!==stream.paths)return result('BOUNDARY_CHANGE','Require scoped STREAM-01 decision');
     if(!files.length || request.files.some(file=>!files.includes(file))) return result('BOUNDARY_CHANGE','File outside '+key);
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
