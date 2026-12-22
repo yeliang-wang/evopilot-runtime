@@ -88,3 +88,9 @@ Runtime can run as a background service on the current Mac. Use the CLI or a gen
 - EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
 
 Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) retain real Desktop cards and disconnect recovery. Pair eight R3 checks with their parent cases. The 89 pre-publication cases include SELF-01 for first production registration and release preparation, and [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.
+
+### LLM-08 fallback checks
+
+The original task freezes its policy. Never switch automatically or replay a timed-out request. With `disabled`, refuse every switch permanently, even with exact approval. With `approval-required`, first reconcile the original attempt to `FAILED` in the same project, instance and task. A successful or unresolved attempt blocks the switch. An independent owner must approve the exact new attempt and a different permitted binding. Preserve the error response and unchanged revision for each refusal and dispatch zero replacement calls.
+
+Require two real service calls through OpenCode with explicitly authorized, scoped API key references. Link the original failure and the approved new attempt to the task and decision. Record the provider, requested and observed model, request ID, total tokens and reported cost for each call. Keep unknowns explicit and estimates separate. No paid fallback is authorized.

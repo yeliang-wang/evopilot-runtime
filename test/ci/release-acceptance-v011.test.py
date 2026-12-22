@@ -361,6 +361,73 @@ class AcceptanceTest(unittest.TestCase):
                 files[name] = sha256(folder / name)
         write(folder / 'audit.json', dict(rows['audit.json'], files=files))
 
+    def model_change_rows(self):
+        # Synthetic verifier inputs only. No model, approval store or remote service.
+        rows = self.api_observations('LLM-08')
+        n, a = rows['native.json']['facts'], rows['audit.json']['facts']
+        n.update(policy='approval-required', taskId='task', roleId='writer', actor='operator', approver='reviewer',
+                 firstOutcome='FAILED', firstProof='a'*64, changeSubject='b'*64, unauthorizedCalls=0,
+                 disabledPolicy='disabled', disabledTask='fixed', disabledDecision='approved-fixed',
+                 disabledSubject='c'*64, disabledRevision=5, disabledApprover='owner', disabledActor='writer',
+                 disabledAttempt='fixed-first', disabledBinding='base', disabledTarget='other', disabledOutcome='FAILED')
+        a.update(crossBudgetDebits=0, disabledResult='MODEL_CHANGE', disabledApproval='APPROVED',
+                 disabledReviewed='approved-fixed', disabledSubjectDigest='c'*64, disabledBy='owner',
+                 disabledAfter=5, disabledFor='fixed', disabledPrior='fixed-first', disabledCalls=0, denials=1,
+                 unauthorizedResult='DENIED', deniedCode='BINDING_REQUIRED', authorizedChange='approved-change',
+                 approval='APPROVED', subjectDigest='b'*64, approvedBy='reviewer', originalTask='task',
+                 originalAttempt='attempt-first', originalProof='a'*64, settled='FAILED', resumedAs='attempt-next',
+                 replacementCalls=1, automaticSwitches=0, settledAt='2026-01-01T11:56:00Z',
+                 deniedAt='2026-01-01T11:57:00Z', approvedAt='2026-01-01T11:58:00Z')
+        a['changeWrite'] = canonical_sha(dict(decisionId=a['authorizedChange'], subjectDigest='sha256:'+n['changeSubject'],
+                                              previousAttemptId='attempt-first', attemptId='attempt-next'))[7:]
+        for slot, model, digest, when in [('first', 'alpha', 'e', '11:55'), ('next', 'beta', 'f', '11:59')]:
+            n[slot+'Attempt'] = 'attempt-'+slot
+            n[slot+'Operation'] = 'operation-'+slot
+            n[slot+'Response'] = a[slot+'Verified'] = digest*64
+            n[slot+'Tokens'] = a[slot+'Total'] = 13
+            n[slot+'Profile'] = 'shared'
+            n[slot+'Model'] = a[slot+'ActualModel'] = model
+            grant, response = rows[slot+'-grant.json'], rows[slot+'.json']
+            for item in (grant, response):
+                item.update(role='writer', taskId='task', attemptId=n[slot+'Attempt'], model=model,
+                            runtimeOperationId=n[slot+'Operation'], capturedAt='2026-01-01T'+when+':00Z')
+            grant['profileId'] = 'shared'
+            del response['toolResultSha256']
+            n[slot+'Provider'] = a[slot+'Service'] = 'provider'
+            n[slot+'Requested'] = a[slot+'RequestedModel'] = model
+            n[slot+'CostMicros'] = a[slot+'Cost'] = None
+            response.update(tokens=13, responseSha256=digest*64, provider='provider', requestedModel=model, costMicros=None)
+        decision = {k: rows['native.json'][k] for k in PRODUCT.SUBJECT}
+        decision.update(schema='runtime-v011-model-change/v1', origin='runtime-decision',
+                        projectId='example', taskId='task', roleId='writer', previousAttemptId='attempt-first',
+                        attemptId='attempt-next', previousBinding='svc-first', nextBinding='svc-next',
+                        principalId='reviewer', subjectDigest='b'*64, decisionId='approved-change',
+                        decision='APPROVED', evidenceDigest='a'*64, capturedAt=a['approvedAt'])
+        rows['change.json'] = decision
+        return rows
+
+    def test_model_change_requires_both_policies_and_ordered_receipts(self):
+        rows = self.model_change_rows()
+        self.assertEqual(len(self.verify_api('LLM-08', rows)['apiBindings']), 2)
+        n, a = rows['native.json']['facts'], rows['audit.json']['facts']
+        for target, changes in [
+            (n, dict(disabledPolicy='approval-required', disabledTarget='base', disabledOutcome='UNKNOWN',
+                     disabledApprover='writer', firstOutcome='SUCCEEDED', nextAttempt='attempt-first',
+                     nextProfile='other', policy='disabled', unauthorizedCalls=False, actor='reviewer')),
+            (a, dict(disabledAfter=6, disabledApproval='REJECTED', disabledResult='BINDING_REQUIRED',
+                     disabledCalls=1, disabledPrior='wrong', deniedAt=a['approvedAt'], automaticSwitches=1,
+                     settled='UNKNOWN', replacementCalls=2, settledAt='2026-01-01T11:54:00Z', changeWrite='9'*64)),
+            (rows['change.json'], dict(principalId='operator', subjectDigest='a'*64, previousAttemptId='wrong',
+                                       nextBinding='wrong', evidenceDigest='c'*64, taskId='wrong')),
+            (rows['next-grant.json'], dict(capturedAt=a['deniedAt'], attemptId='attempt-first', role='other')),
+            (rows['first.json'], dict(tokens=0, costMicros=0, responseSha256=n['firstProof'], runtimeOperationId='wrong')),
+        ]:
+            for name, value in changes.items():
+                with self.subTest(name=name), patch.dict(target, {name: value}), self.assertRaises(ValueError):
+                    self.verify_api('LLM-08', rows)
+        with patch.dict(n, firstOutcome='UNKNOWN'), patch.dict(a, settled='UNKNOWN'), self.assertRaises(ValueError):
+            self.verify_api('LLM-08', rows)
+
     def test_real_provider_requires_correlated_receipts(self):
         key = 'AUTH-01'
         rows = self.api_observations(key)

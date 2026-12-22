@@ -209,5 +209,14 @@
     "hostDelegationRequired": false,
     "disconnect": "independent-continues-host-waits",
     "reconnect": "original-receipt"
+  },
+  "modelChangeAcceptance": {
+    "caseId": "LLM-08",
+    "disabled": "reject-even-if-approved",
+    "controlled": "approval-required",
+    "priorOutcome": "FAILED",
+    "independentApproval": true,
+    "automaticSwitch": false,
+    "providerAttempts": 2
   }
 }

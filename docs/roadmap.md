@@ -325,3 +325,9 @@ Require all five Expert guides, including `correction.md`, in the archive, manif
 Before publication require SELF-01 on the current Mac. Only evopilot-runtime may qualify as the first production project in the persistent Runtime v0.11 registry. Require independent proof of successful registration number 1 and actual release preparation with the original source CI package through project-pipeline/v1. Preserve the existing 88 cases including PIPE-01. Missing or stale SELF-01 blocks S3 and the first public write. DEL-04 verifies the same registration and package after publication. Production writes and release each require separate authority.
 
 发布前须以 evopilot-runtime 为当前 Mac 上 Runtime v0.11 正式注册域的首个生产项目。SELF-01 独立核实首条成功登记序号 1，以及通过统一协议使用源码 CI 原包实际完成的发布准备。保留含 PIPE-01 在内的原 88 项，共 89 项发布前验收。SELF-01 缺失或失效即阻断 S3 和首次公开写入。发布后 DEL-04 复核同一登记和原包，共 90 项。生产写入与发布分别授权。
+
+### M1 fallback acceptance
+
+Apply the [replacement ADR](architecture/runtime-v011-host-independence.md#m1-replacement-adr-for-llm-08) to one LLM-08 case. Require zero replacement calls under `disabled` even with exact approval and under `approval-required` without approval. Require real evidence of the original failure and the independently approved new attempt with a different binding.
+
+LLM-08 仍为一项，两种策略均须验证。`disabled` 即使精确获批也不得派发替代调用，`approval-required` 未获批时同样不得派发。须核对原调用失败与独立负责人批准更换绑定后新尝试的两次真实调用证据。

@@ -117,3 +117,15 @@ These two decisions replace only the incomplete plugin inventory and the termina
 2. A transient read can leave a public Preview unverified. Allow recovery only after an anonymous GET connection timeout, disconnect, HTTP 502, 503 or 504, or an interruption provably confined to GET. Preserve fixed HTTPS destinations, TLS verification and redirect restrictions without importing credentials. Serialize concurrent observers and persist immutable attempts under the original operation ID. Count at most three complete rounds including the initial attempt across restarts. Charge an interrupted round. Each round revalidates eligibility, S3, CI, tool and execution versions, decision, frozen inputs, installation, public release and six asset identities. Require all checks in one round.
 
 Block on uncertain classification, authentication failure, expired authority or CI, replacement, digest mismatch, missing evidence or cleanup, unknown writes or exhaustion. Preserve legacy failures and unknowns. Recovery cannot recreate tags, drafts, uploads or publication, repeat installation, Expert interaction or model calls, or advance main. Require stable anonymous connectivity before public writes and successful DEL-04 before separately authorized main synchronization.
+
+## M1 replacement ADR for LLM-08
+
+This decision supersedes only the LLM-08 sequence that expected approval to override a disabled policy. Require both frozen policies in separate fixtures within one case. Test exact approval under `disabled` and an unauthorized switch before approval under `approval-required`.
+
+The original task freezes its policy. Never switch automatically or replay a timed-out request. With `disabled`, refuse every switch permanently, even with exact approval. With `approval-required`, first reconcile the original attempt to `FAILED` in the same project, instance and task. A successful or unresolved attempt blocks the switch. An independent owner must approve the exact new attempt and a different permitted binding. Preserve the error response and unchanged revision for each refusal and dispatch zero replacement calls.
+
+Require two real service calls through OpenCode with explicitly authorized, scoped API key references. Link the original failure and the approved new attempt to the task and decision. Record the provider, requested and observed model, request ID, total tokens and reported cost for each call. Keep unknowns explicit and estimates separate. No paid fallback is authorized.
+
+### Migration and compatibility for LLM-08
+
+Split the acceptance fixture and assertions. Preserve historical results and require fresh evidence for both branches. No Runtime policy, API or stored task changes are needed. Saving a profile cannot change an existing task’s binding or convert a disabled task into an eligible one.

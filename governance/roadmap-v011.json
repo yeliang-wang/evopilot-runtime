@@ -525,5 +525,43 @@
       "tools/release/controller/v011.py"
     ],
     "decisionSha256": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855"
+  },
+  "modelChangeAcceptance": {
+    "caseId": "LLM-08",
+    "disabled": "reject-even-if-approved",
+    "controlled": "approval-required",
+    "priorOutcome": "FAILED",
+    "independentApproval": true,
+    "automaticSwitch": false,
+    "providerAttempts": 2
+  },
+  "modelChangeScope": {
+    "source": "b25ba5f0c3bcd2877fe6c8b68447651d655496fd",
+    "priorTarget": "a5ed4a4c9d931567f71f59e71ceaf918776990a9920085740d6d429d9c9235a2",
+    "paths": [
+      "CHANGELOG.md",
+      "docs/architecture/runtime-v011-host-independence.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-preview.md",
+      "docs/zh-CN/runtime-v011-preview.md",
+      "governance/acceptance-v011.json",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "scripts/roadmap-v011.mjs",
+      "test/ci/release-acceptance-v011.test.py",
+      "test/ci/release-sandbox-v011.test.py",
+      "test/ci/roadmap-v011.test.mjs",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/cases/product/lifecycle-v011.json",
+      "test/e2e-v0/product_v011.py",
+      "test/e2e-v0/profiles/acceptance-v011.json",
+      "test/e2e-v0/versions/0.11.0-contract.json",
+      "test/e2e-v0/versions/0.11.0.json",
+      "test/test-common/e2e/runner/acceptance_v011.py",
+      "tools/release/controller/v011.py"
+    ],
+    "decisionSha256": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f"
   }
 }

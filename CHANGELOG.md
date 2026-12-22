@@ -4,6 +4,7 @@
 
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
+- Require both LLM-08 checks for permanent refusal and independently approved fallback after a confirmed failure. Keep the original task policy unchanged.
 - Verify background service independence through CLI and generic HTTP MCP on the current Mac. Codex may remain installed. Repeat the affected checks and retain real Desktop exit and reconnect, OpenCode GLM and distinct-model coverage.
 - Require SELF-01 before publication for independent verification of Runtime’s first production registration and real candidate preparation. Keep PIPE-01 isolated across four generated projects. Require 89 pre-release cases and DEL-04 for 90 total.
 - Add per-role host delegation and local OpenCode execution with scoped permissions, task worktrees, budget reservations and operation readback.

@@ -271,5 +271,15 @@
     "disconnect": "independent-continues-host-waits",
     "reconnect": "original-receipt"
   },
-  "serviceDecisionSha256": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855"
+  "serviceDecisionSha256": "ac6313c61fb5496607c9deafae5a28c3455160dd1c37fb2c82fd2e68ad8ee855",
+  "modelChangeAcceptance": {
+    "caseId": "LLM-08",
+    "disabled": "reject-even-if-approved",
+    "controlled": "approval-required",
+    "priorOutcome": "FAILED",
+    "independentApproval": true,
+    "automaticSwitch": false,
+    "providerAttempts": 2
+  },
+  "modelChangeDecisionSha256": "e8f08b2bcef01b490c99b7bdffe1d10b493482bef3f7c685cab9f111dd8f911f"
 }

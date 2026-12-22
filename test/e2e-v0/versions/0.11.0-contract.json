@@ -234,9 +234,9 @@
     "SELF-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "d95e927709075c399c32cc50552cf3aa9dfef7de04b064f9d5a23db27fe0ab19",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "92cda6219d91ee0b9d95584286b9031cdbec3f0b923f4ae55e14df40b9263a29",
-    "test/e2e-v0/profiles/acceptance-v011.json": "acd1d29c2c1bf246542ac9cb0ab3406254068e564da107f68287837d5c98cee9",
+    "governance/acceptance-v011.json": "8fcafeaddfc9849b675467912530ea241d0e18286d30cd721804633cad556eaf",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "689544fe1aae0fe5c8c8546133c2268dc2c28869dbc5627a7711d2b4426afa65",
+    "test/e2e-v0/profiles/acceptance-v011.json": "a96035de4bd29954cc7cd62d06ce6bb47f70eb9c1251e920df7de1aed3ee37d2",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -343,5 +343,14 @@
     "hostDelegationRequired": false,
     "disconnect": "independent-continues-host-waits",
     "reconnect": "original-receipt"
+  },
+  "modelChangeAcceptance": {
+    "caseId": "LLM-08",
+    "disabled": "reject-even-if-approved",
+    "controlled": "approval-required",
+    "priorOutcome": "FAILED",
+    "independentApproval": true,
+    "automaticSwitch": false,
+    "providerAttempts": 2
   }
 }

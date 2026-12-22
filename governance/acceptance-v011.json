@@ -289,7 +289,7 @@
     {
       "id": "LLM-08",
       "phase": "pre",
-      "observe": "未经授权禁止降级，获批切换后形成新证据"
+      "observe": "永久禁用时即使获批也拒绝切换。受控模式仅在原尝试确认失败且独立审批后切换绑定，核对两次真实调用及用量"
     },
     {
       "id": "LLM-09",
@@ -602,5 +602,14 @@
     "hostDelegationRequired": false,
     "disconnect": "independent-continues-host-waits",
     "reconnect": "original-receipt"
+  },
+  "modelChangeAcceptance": {
+    "caseId": "LLM-08",
+    "disabled": "reject-even-if-approved",
+    "controlled": "approval-required",
+    "priorOutcome": "FAILED",
+    "independentApproval": true,
+    "automaticSwitch": false,
+    "providerAttempts": 2
   }
 }

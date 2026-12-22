@@ -24,6 +24,15 @@ Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通�
 - HOST-03 通过 OpenCode 实调 GLM，仅使用显式授权且限定范围的 API Key 引用，不使用宿主委托。HOST-03 覆盖代码修改、本地测试和专用发布沙箱准备。R3-HOST-03 验证两个角色共享同一 OpenCode 配置时，任务、权限、工作区、请求和计量均可区分。双模型用例仍须验证两个真实模型身份和独立凭据。
 - EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
 
+## LLM-08 模型切换
+
+两条分支必须在同一候选下分别取证。始终禁止自动降级、借用宿主身份和重发未结请求。禁止导出密钥或可复用授权。
+
+1. 用独立任务验证永久禁用。原尝试结算失败后，为不同绑定提供精确的独立决定，仍须收到 `MODEL_CHANGE`。记录原响应、决定、主体摘要、前后相同的项目修订号以及零新增派发。缺少决定返回的 `BINDING_REQUIRED` 不能证明此项。
+2. 受控任务的原绑定必须是 `approval-required`。第一笔真实调用须有服务方回执、计量和已结算的 `FAILED`。先观察无决定的拒绝，再由独立负责人批准同一项目、实例、任务、角色和 Profile 下的新绑定与新尝试。仅派发一次替代调用。用受保护注册和审批记录核对，保存 Profile 不等于更改已冻结的策略。
+3. 在用例目录保留 native.json、audit.json、first.json、first-grant.json、next.json、next-grant.json 和 change.json。first 与 next 是两次尝试，role 都填原角色。公共 operationId 标识验收操作，runtimeOperationId 分别对应两次服务操作。两份 responseSha256 来自提供方回执，firstProof 来自原任务独立对账。时间为 UTC，摘要字段填去掉前缀的十六进制值。
+4. change.json 为受保护决定和切换对象的脱敏关联导出，核对原始主体、两次尝试、实际审批人与生效时序。changeWrite 取 task-prepared 事件中该新尝试的 orchestration-model-change 对象值摘要，计算对象摘要时保留 subjectDigest 的 sha256 前缀。拒绝事务可回滚，另存错误响应与版本快照，不能虚构提交事件。
+
 ## SELF-01 首个生产项目
 
 在本轮私有证据目录的 `acceptance-v011/pre/SELF-01/` 仅保存 `native.json` 与 `audit.json`。独立宿主还须从正式域读回原始账本和项目运行。

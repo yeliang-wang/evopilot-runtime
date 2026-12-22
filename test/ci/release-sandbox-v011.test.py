@@ -162,6 +162,20 @@ class VersionTest(PrivateTest):
 
 
 class PreparationTest(PrivateTest):
+    def test_both_model_change_policies_are_mandatory(self):
+        import acceptance_v011
+        contract = acceptance_v011.registry()
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        current.check_model_change(policy, roadmap, target, contract)
+        for doc in (policy, roadmap, contract):
+            for field, value in [('disabled', 'allow'), ('priorOutcome', 'UNKNOWN'), ('automaticSwitch', 0),
+                                 ('independentApproval', False), ('providerAttempts', 1)]:
+                with self.subTest(field=field), patch.dict(doc['modelChangeAcceptance'], {field: value}), \
+                        self.assertRaises(ValueError):
+                    current.check_model_change(policy, roadmap, target, contract)
+
     def test_service_guides_reject_stale_duplicated_or_incomplete_current_inventory(self):
         import acceptance_v011
         contract = acceptance_v011.registry()

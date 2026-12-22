@@ -59,7 +59,10 @@ SERVICE_INDEPENDENCE = dict(mode='background-service', clients=['cli', 'http-mcp
                             hostDelegationRequired=False, disconnect='independent-continues-host-waits',
                             reconnect='original-receipt')
 SERVICE_CASES = ('HOST-01', 'HOST-02', 'HOST-03', 'R3-HOST-03')
+MODEL_CHANGE = dict(caseId='LLM-08', disabled='reject-even-if-approved', controlled='approval-required',
+                    priorOutcome='FAILED', independentApproval=True, automaticSwitch=False, providerAttempts=2)
 PROVIDER_ROLES = {
+    'LLM-08': ['first', 'next'],
     'LLM-01': ['developer', 'tester'], 'LLM-03': ['developer', 'tester'], 'LLM-07': ['developer', 'tester'],
     'HOST-03': ['developer'], 'AUTH-01': ['developer'], 'AUTH-02': ['tester'],
     'AUTH-03': ['developer'], 'AUTH-06': ['developer'],
@@ -105,6 +108,9 @@ def matches(value, spec, context):
     if isinstance(spec, str):
         if spec.startswith('@'):
             spec = context[spec[1:]]
+        elif spec == ':utc':
+            timestamp(value)
+            return True
         elif spec == ':positive':
             return type(value) is int and value > 0
         elif spec in PATTERNS:
@@ -267,7 +273,8 @@ def _verify_api_call(folder, role, native, audit, receipts):
     model, request = facts[role + 'Model'], facts[role + 'Request']
     # A route label cannot identify the credential used. Bind the explicit authorization
     # event and independent service response to the same role, identity and request.
-    common = dict(role=role, authentication='apiKey', route='api', model=model,
+    change = native['caseId'] == 'LLM-08'
+    common = dict(role=facts['roleId'] if change else role, authentication='apiKey', route='api', model=model,
                   requestId=request, identityId=identity)
     grant_fields = dict(common, schema='runtime-v011-api-key-grant/v1', origin='credential-store',
                         executor='opencode', credentialSource='scopedReference', state='ACTIVE',
@@ -279,8 +286,16 @@ def _verify_api_call(folder, role, native, audit, receipts):
     provider_fields = dict(common, schema='runtime-v011-provider/v2', origin='model-service')
     if role + 'Tokens' in facts:
         provider_fields['tokens'] = facts[role + 'Tokens']
-    require(matches(provider.get('toolResultSha256'), ':sha', {}), 'Missing provider tool result')
-    provider_fields['toolResultSha256'] = provider['toolResultSha256']
+    if change:
+        for fields in (grant_fields, provider_fields):
+            fields.update(taskId=facts['taskId'], attemptId=facts[role + 'Attempt'],
+                          runtimeOperationId=facts[role + 'Operation'])
+    if change:
+        provider_fields.update(responseSha256=facts[role + 'Response'], provider=facts[role + 'Provider'],
+                               requestedModel=facts[role + 'Requested'], costMicros=facts[role + 'CostMicros'])
+    else:
+        require(matches(provider.get('toolResultSha256'), ':sha', {}), 'Missing provider tool result')
+        provider_fields['toolResultSha256'] = provider['toolResultSha256']
     envelope = {k: native[k] for k in SUBJECT}
     for row, fields in ((grant, grant_fields), (provider, provider_fields)):
         require(set(row) == set(fields) | set(SUBJECT) | {'receiptId', 'capturedAt'}
@@ -289,9 +304,41 @@ def _verify_api_call(folder, role, native, audit, receipts):
                 'Unbound API key grant or model receipt')
     require(timestamp(grant['capturedAt']) <= timestamp(provider['capturedAt']) <= timestamp(audit['capturedAt']),
             'API key grant or response outside the observed execution')
+    if change:
+        decision_at = timestamp(audit['facts']['approvedAt'])
+        if role == 'first':
+            require(timestamp(provider['capturedAt']) <= timestamp(audit['facts']['settledAt']),
+                    'First response must precede settlement')
+        else:
+            require(decision_at <= timestamp(grant['capturedAt']), 'Replacement predates approval')
     receipts.extend((grant['receiptId'], provider['receiptId'], request))
     return dict(project=canonical_sha(dict(id=facts['projectId'])),
                 **{k: canonical_sha(dict(id=facts[role + k].casefold())) for k in BINDING_FIELDS})
+
+
+def _verify_model_change(folder, native, audit, receipts):
+    # The two provider observations are sequential attempts by the same role.
+    # A model switch can reuse a profile or API identity, unlike LLM-07.
+    f, a = native['facts'], audit['facts']
+    decision = read_json(folder / 'change.json')
+    expected = {k: native[k] for k in SUBJECT}
+    expected.update(schema='runtime-v011-model-change/v1', origin='runtime-decision',
+                    projectId=f['projectId'], taskId=f['taskId'], roleId=f['roleId'],
+                    previousAttemptId=f['firstAttempt'], attemptId=f['nextAttempt'],
+                    previousBinding=f['firstBinding'], nextBinding=f['nextBinding'],
+                    principalId=f['approver'], subjectDigest=f['changeSubject'],
+                    decisionId=a['authorizedChange'], decision='APPROVED', evidenceDigest=f['firstProof'],
+                    capturedAt=a['approvedAt'])
+    link = dict(decisionId=a['authorizedChange'], subjectDigest='sha256:' + f['changeSubject'],
+                previousAttemptId=f['firstAttempt'], attemptId=f['nextAttempt'])
+    require(canonical_sha(link) == 'sha256:' + a['changeWrite']
+            and canonical_sha(decision) == canonical_sha(expected)
+            and f['disabledApprover'].casefold() != f['disabledActor'].casefold()
+            and f['actor'].casefold() != f['approver'].casefold()
+            and f['firstBinding'].casefold() != f['nextBinding'].casefold()
+            and timestamp(a['settledAt']) <= timestamp(a['deniedAt']) < timestamp(a['approvedAt'])
+            <= timestamp(audit['capturedAt']), 'Unbound or out-of-order model change')
+    receipts.extend([a['authorizedChange'], f['disabledDecision']])
 
 
 DOC_PAIRS = (
@@ -462,6 +509,8 @@ def verify_local(case, c, folder, *, tool=None):
         require(first['Request'] != second['Request'] and
                 all(first[k] == second[k] for k in BINDING_FIELDS if k != 'Request'),
                 'Expected separate requests on one shared API profile')
+    elif case['id'] == 'LLM-08':
+        _verify_model_change(folder, native, audit, receipts)
     elif len(bindings) == 2:
         distinct(*bindings)
     require(all(matches(key, ':id', {}) for key in receipts)

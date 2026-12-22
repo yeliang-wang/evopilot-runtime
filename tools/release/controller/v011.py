@@ -215,8 +215,18 @@ def gate(rs):
             'R3 requires all eight additional scenario receipts')
     require(canonical_sha(c['serviceIndependence']) == canonical_sha(roadmap['serviceIndependence'])
             == canonical_sha(policy['serviceIndependence']), 'Service independence policy mismatch')
+    check_model_change(policy, roadmap, target, c)
     check_service_guides(c, ROOT)
     return c, tool
+
+
+def check_model_change(policy, roadmap, target, contract):
+    expected = dict(caseId='LLM-08', disabled='reject-even-if-approved', controlled='approval-required',
+                    priorOutcome='FAILED', independentApproval=True, automaticSwitch=False, providerAttempts=2)
+    require(all(canonical_sha(doc.get('modelChangeAcceptance', {})) == canonical_sha(expected)
+                for doc in (policy, roadmap, contract)) and 'LLM-08' in contract['pre']
+            and policy['modelChangeScope']['decisionSha256'] == target['modelChangeDecisionDigest']
+            == roadmap['modelChangeDecisionSha256'], 'LLM-08 branch or decision mismatch')
 
 
 def check_service_guides(contract, root):

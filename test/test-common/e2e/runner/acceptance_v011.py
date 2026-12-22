@@ -85,6 +85,8 @@ def registry():
     require(all(canonical_sha(v.get('serviceIndependence')) == canonical_sha(product.SERVICE_INDEPENDENCE)
                 for v in (c, profiles, official)), 'Service independence policy drift')
     product.service_contract(rows + extra)
+    require(all(canonical_sha(v.get('modelChangeAcceptance', {})) == canonical_sha(product.MODEL_CHANGE)
+                for v in (c, profiles, official)), 'LLM-08 policy drift')
     require([x['parent'] for x in extra] == list(product.SUBSCENARIOS)
             and official['subscenarios'] == [dict(id='R3-' + x['parent'], parent=x['parent'],
                 paired=product.SUBSCENARIOS[x['parent']], phase='pre', observe=x['expected']) for x in extra]
@@ -108,10 +110,13 @@ def registry():
         roles = product.PROVIDER_ROLES.get(row['id'], [])
         require(row.get('providers', []) == roles, 'Incorrect model roles')
         if roles:
+            files = [r + s for r in roles for s in ('.json', '-grant.json')]
+            if row['id'] == 'LLM-08':
+                files.append('change.json')
             require(row['kind'] == 'live' and row['native']['executor'] == 'opencode'
                     and row['native']['route'] == 'api' and row['audit']['authentication'] == 'apiKey'
                     and row['audit']['credentialSource'] == 'scopedReference'
-                    and row['evidence'][2:] == [r + s for r in roles for s in ('.json', '-grant.json')],
+                    and row['evidence'][2:] == files,
                     'Missing real service or API key grant evidence')
         require(all(row[k] for k in ('setup', 'steps', 'expected', 'origin', 'native', 'audit', 'cleanup'))
                 and row['kind'] in ('live', 'fault', 'static')

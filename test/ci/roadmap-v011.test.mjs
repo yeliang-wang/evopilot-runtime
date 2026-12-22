@@ -212,3 +212,25 @@ test('M12 service independence requires scoped CLI and MCP with no machine inven
     assert.throws(()=>checkServiceScope(...bad));
   }
 });
+
+test('LLM-08 requires two policies and cannot authorize product changes',async()=>{
+  const {checkModelChangeScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const docs=['target','roadmap','release/roadmap','acceptance'].map(name=>
+    JSON.parse(readFileSync(join(root,'governance',name+'-v011.json'))));
+  checkModelChangeScope(...docs);
+  const [target,roadmap]=docs;
+  const intent='runtime-v0.11/M12: LLM-08 verify model change';
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent),roadmap.modelChangeScope.paths);
+  assert.deepEqual(implementationPaths(target,roadmap,'M1',intent),[]);
+  for (const change of [
+    v=>v[1].modelChangeScope.paths.push('src/orchestration/service.ts'),
+    v=>v[2].modelChangeAcceptance.priorOutcome='UNKNOWN',
+    v=>v[1].modelChangeAcceptance.providerAttempts=1,
+    v=>v[3].modelChangeAcceptance.automaticSwitch=true,
+    v=>v[0].modelChangeDecisionDigest='',
+  ]){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkModelChangeScope(...bad));
+  }
+});
