@@ -1,5 +1,5 @@
 import {parseDocument,visit,isAlias,isNode} from 'yaml';
-import type {Base,Field,GraphNode,ObservedAttempt,PipelineRun,ProjectPipeline} from './types';
+import type {Base,Field,GraphNode,ObservedAttempt,PipelineRun,ProjectPipeline,MemoryProjection} from './types';
 
 // Readback can settle an operation after the host disconnects. A host event
 // describes that earlier observation, never the current verification decision.
@@ -65,6 +65,38 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 export const pipelineStates:Record<PipelineRun['state'],string>={
  waiting:'等待中',running:'运行中',failed:'失败',recovering:'恢复中',completed:'已完成',
 };
+// This projection contains only display codes, counts and task identifiers.
+// Reject unexpected fields rather than passing through logs, prompts or grants.
+export function isMemoryProjection(value:unknown):value is MemoryProjection {
+ const keys=['at','stale','blocked','unknown','completed','failures','lessons','waitMs','workMs','diagnosis',
+   'adjustment','effect','previousPriority','priority','history'];
+ const count=(v:unknown)=>Number.isSafeInteger(v)&&Number(v)>=0;
+ const time=(v:unknown)=>count(v)&&Number(v)<=8640000000000000;
+ const code=(v:unknown)=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(v);
+ const codes=(v:unknown)=>Array.isArray(v)&&v.length<=256&&v.every(code);
+ return record(value)&&Object.keys(value).every(k=>keys.includes(k))&&time(value.at)&&typeof value.stale==='boolean'&&
+   codes(value.blocked)&&codes(value.unknown)&&[value.completed,value.failures,value.lessons].every(count)&&
+   [value.waitMs,value.workMs].every(n=>n===null||count(n))&&code(value.diagnosis)&&
+   [value.adjustment,value.effect].every(v=>v===null||code(v))&&
+   [value.previousPriority,value.priority].every(v=>v===undefined||codes(v))&&
+   (value.history===undefined||Array.isArray(value.history)&&value.history.length<=256&&value.history.every(row=>
+      record(row)&&Object.keys(row).sort().join(',')==='action,at,effect'&&time(row.at)&&code(row.action)&&
+      (row.effect===null||code(row.effect))));
+}
+
+const memoryLabels:Record<string,string>={
+ PRIORITIZE_INDEPENDENT:'优先处理独立任务',CHANGE_ACCEPTANCE:'变更验收要求',INCREASE_COST:'增加费用',
+ CHANGE_ROLE:'变更角色',CHANGE_BASE:'修改 Base',RELEASE:'发布',PENDING_DECISION:'待决定',
+ ACCEPTED:'已接受',REJECTED:'已驳回',PENDING_EVALUATION:'效果待核验',COMPLETED:'已完成',
+ ROLLED_BACK:'已回退',RECONCILE:'待对账',UNKNOWN:'无法判定',IMPROVED:'有改善',REGRESSION:'出现回归',
+ PENDING:'等待中',PAUSED:'已暂停',TAKEN_OVER:'人工接管',CANCELLED:'已取消',RUNNING:'执行中',
+ FAILED:'失败',COMPLETE:'已完成',WAITING_DEPENDENCY:'依赖未完成',AWAITING_HOST:'等待宿主',
+ AWAITING_VERIFICATION:'等待核验',NO_PROGRESS:'未观察到新进展',REPEATED_FAILURE:'重复失败',
+ BUDGET_THRESHOLD:'达到预算阈值',REVOKED:'已撤销',INEFFECTIVE:'未改善',HOST_DISCONNECTED:'宿主已断开',WAITING_APPROVAL:'等待人工决定',
+};
+export const memoryLabel=(code:string)=>Object.hasOwn(memoryLabels,code)?memoryLabels[code]:code;
+export const memoryDuration=(ms:number|null)=>ms===null?'未知':ms.toLocaleString()+' 毫秒';
+
 export function isProjectPipeline(value:unknown):value is ProjectPipeline {
  if(!record(value)||Object.keys(value).sort().join(',')!=='runs,stale'||typeof value.stale!=='boolean'||
     !Array.isArray(value.runs)||value.runs.length>20||value.stale&&value.runs.length)return false;
@@ -212,7 +244,7 @@ export function summarizeInstance(instance:import('./types').MonitoredInstance) 
   ['PAUSED','TAKEN_OVER'].includes(instance.orchestration?.control??'')?'已暂停':active?'进行中':
   passed>0&&passed===stages.length&&tasks.every(t=>t.phase==='VERIFIED')?'已完成':'等待中';
  return {id:instance.id,createdAt:instance.createdAt,state,passed,total:stages.length,
-  tasks:tasks.length,roles:[...new Set(tasks.map(t=>t.roleId))]};
+  memory:instance.memory,tasks:tasks.length,roles:[...new Set(tasks.map(t=>t.roleId))]};
 }
 export function taskLayout(tasks:import('./types').ObservedTask[]){
  const positions=new Map<string,{x:number;y:number;column:number}>();

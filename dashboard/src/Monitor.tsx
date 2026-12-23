@@ -1,8 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {ApiError,feedbackMonitor,readMonitorPages} from './api';
 import {FeedbackMonitorGraph,Graph,TaskGraph} from './Graph';
-import {feedbackStageLabels,feedbackStatusLabels,pipelineStates,stageLabels,lastHostReport,type FeedbackCase,type FeedbackMonitorPage} from './model';
-import type {MonitorPage,Session,ExecutionRoute,RunProjection,ProjectPipeline} from './types';
+import {memoryDuration,memoryLabel,feedbackStageLabels,feedbackStatusLabels,pipelineStates,stageLabels,lastHostReport,type FeedbackCase,type FeedbackMonitorPage} from './model';
+import type {MonitorPage,Session,ExecutionRoute,RunProjection,ProjectPipeline,MemoryProjection} from './types';
 
 const labels:Record<string,string>={PENDING:'待进行',RUNNING:'进行中',UNKNOWN:'结果待核对',FAILED:'未通过',PASSED:'已通过'};
 const attemptPhases:Record<string,string>={DISPATCHING:'等待派发',WAITING_AGENT:'等待编码 Agent',CI_PENDING:'CI 排队中',CI_RUNNING:'CI 运行中',RUNNING:'进行中',UNKNOWN:'结果待核对',COMPLETE:'已通过',FAILED:'未通过'};
@@ -71,6 +71,42 @@ function PipelinePanel({snapshot,connected}:{snapshot:ProjectPipeline;connected:
     <td data-sequence={run.sequence}>{run.sequence}</td>
    </tr>)}</tbody>
   </table></div>:!stale?<p className="muted">暂无可核对的运行。</p>:null}
+ </section>;
+}
+
+function MemoryPanel({memory:m,connected}:{memory:MemoryProjection;connected:boolean}){
+ const stale=m.stale||!connected;
+ const observed=new Date(m.at);
+ return <section className="panel memory-panel" data-testid="instance-memory" data-stale={stale}
+  aria-labelledby="memory-heading">
+  <div className="section-heading"><h2 id="memory-heading">执行复盘</h2>
+   <span className="muted">观察截止 <time dateTime={observed.toISOString()}>{observed.toLocaleString()}</time></span>
+  </div>
+  {stale?<p className="notice warning" role="status">数据可能滞后，请先核对原始回执。</p>:null}
+  <dl className="memory-counts">
+   <div><dt>完成</dt><dd>{m.completed}</dd></div>
+   <div><dt>失败</dt><dd>{m.failures}</dd></div>
+   <div><dt>等待</dt><dd>{memoryDuration(m.waitMs)}</dd></div>
+   <div><dt>执行</dt><dd>{memoryDuration(m.workMs)}</dd></div>
+   <div><dt>项目经验</dt><dd>{m.lessons} 条</dd></div>
+  </dl>
+  <div className="memory-details">
+  <dl className="details">
+   <dt>阻塞</dt><dd>{m.blocked.join('、')||'未记录'}</dd>
+   <dt>证据缺口</dt><dd>{m.unknown.join('、')||'未记录'}</dd>
+   <dt>诊断</dt><dd>{memoryLabel(m.diagnosis)}</dd>
+  </dl>
+  <dl className="details">
+   <dt>调整</dt><dd>{m.adjustment?memoryLabel(m.adjustment):'无调整记录'}</dd>
+   {m.previousPriority||m.priority?<><dt>原顺序</dt><dd>{m.previousPriority?.join(' → ')||'未记录'}</dd>
+    <dt>调整方案</dt><dd>{m.priority?.join(' → ')||'无优先任务'}</dd></>:null}
+   <dt>效果</dt><dd>{m.effect?memoryLabel(m.effect):'尚无结论'}</dd>
+  </dl>
+  </div>
+  {m.history?.length?<details><summary>调整记录（{m.history.length}）</summary>
+   <ol>{m.history.map((row,i)=><li key={i}><time dateTime={new Date(row.at).toISOString()}>{new Date(row.at).toLocaleString()}</time>
+    {' · '}{memoryLabel(row.action)} · {row.effect?memoryLabel(row.effect):'尚无结论'}</li>)}</ol>
+  </details>:null}
  </section>;
 }
 
@@ -191,6 +227,7 @@ export function Monitor({session,onAuthLost}:{session:Session;onAuthLost:()=>voi
    </div>:loading?<div className="panel" role="status">正在读取生命周期实例…</div>:!page?.instances.length?<section className="panel empty"><h2>暂无生命周期实例</h2><p>项目定义启用后，仍需通过 Expert 显式绑定目标并建立实例。监控不会启动任务。</p></section>:<>
    <section className="panel instance-select"><label htmlFor="instance">生命周期实例</label><select id="instance" value={selected} onChange={e=>{setSelected(e.target.value);setNode('');}}>{page.instances.map(i=><option key={i.id} value={i.id}>{i.id}</option>)}</select>{page.nextAfter?<button type="button" onClick={()=>setPages(n=>n+1)}>加载更多实例</button>:null}<span className="muted">已读取 {page.instances.length} 个实例</span></section>
    {target&&!instance?<div className="notice" role="alert">未找到所选实例，请核对当前项目。</div>:null}
+   {instance?.memory?<MemoryPanel memory={instance.memory} connected={connected&&!error}/>:null}
    {instance?.orchestration?<RunDetails run={instance.orchestration}/>:null}
    {instance?<><div className="instance-pins" ><div><span>固定定义修订</span><code title={instance.definitionRevisionId}>{instance.definitionRevisionId}</code></div><div><span>Goal / Target / Loop</span><code>{instance.goalRef} / {instance.targetRef} / {instance.loopRef}</code></div><div><span>Base 版本</span><strong>{instance.base.id} @{instance.base.version}</strong></div></div>
     <Graph nodes={instance.graph} states={instance.stages} selected={node} onSelect={setNode}/>

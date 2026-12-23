@@ -4,7 +4,7 @@
 
 ## v0.11.0 Preview 候选验收
 
-按 [R3 沙箱方案](../../governance/release/roadmap-v011.json)和 [v0.11 操作说明](../../test/e2e-v0/README-v011.md)执行。保留原始 CI ZIP、对应制品及干净的候选提交。发布前验证含 SELF-01 的 89 项，保留原有 8 个 R3 子场景，另要求 [PIPE-01](runtime-v011-project-pipeline.md) 内部 18 项检查全部通过。加上发布后的 DEL-04 共 90 个主项。缺真实候选、公共接口、可运行适配器或独立核实的证据时阻断 S3。项目回读不能抵扣 DEL-04。历史回执独立保留，按当前工具摘要重新核验 R12 资格。真实私有 R12 单独留证。发布须对审阅过的准确候选另行决定。
+按 [R3 沙箱方案](../../governance/release/roadmap-v011.json)和 [v0.11 操作说明](../../test/e2e-v0/README-v011.md)执行。保留原始 CI ZIP、对应制品及干净的候选提交。发布前验证含 SELF-01 的 113 项，保留原有 8 个 R3 子场景，另要求 [PIPE-01](runtime-v011-project-pipeline.md) 内部 18 项检查全部通过。加上发布后的 DEL-04 共 114 个主项。缺真实候选、公共接口、可运行适配器或独立核实的证据时阻断 S3。项目回读不能抵扣 DEL-04。历史回执独立保留，按当前工具摘要重新核验 R12 资格。真实私有 R12 单独留证。发布须对审阅过的准确候选另行决定。
 
 实施前先通过沙箱自检。逐项保留脱敏观测及摘要，在项目侧复现并补负例。资源分组、选测和配对从项目契约载入。SELF-01 的 CI、独立审阅与晋级均在候选作业之外。S3 和首次公开写入前须独立读回真实准备作业、实际效果、清理及首条生产登记。作业内不得等待自身验收或发布。保留 CI 原包，在 DEL-04 复核登记连续性。
 
@@ -118,3 +118,9 @@ result = controller.execute("resume", state_directory, run_id, host=host)
 路径使用规范化的绝对 `Path`，设置 `umask 077`。绑定经审批计划的 `common.store.canonical_sha` 和真实演练的 `journalDigest`。私有验证程序接收绑定与审阅摘要，每次核对原始授权，返回 `scripts/release-gate-v010.mjs` 中 `verifyV010ReleaseDecision` 签发的有效票据。授权程序检查每次操作的精确范围与参数，主干更新需要单独授权。通过内存提供已认证的 GitHub 连接。标准连接在原子更新主干前要求 GitHub 已有经审阅的文档提交，禁止强推。
 
 清理观察程序应实际核查隔离进程树、目录与租约，分别返回 `processes`、`directories`、`leases` 中的剩余项。结果不明确时停止，恢复时沿用同一尝试目录。身份绑定、凭据、票据和日志保留在私有环境。
+
+## 证据选择与回执
+
+用 `python3 -B tools/release/controller/index.py e2e select --version 0.11.0 --binding "$BINDING" --evidence-dir "$EVIDENCE"` 只读检查原包与选测。15 项低风险历史材料仍需逐项复查，无可信来源时全量执行。报告分列实际执行、经复核继承和总覆盖。新增 24 项首次必须实跑。DEL-04 还要求从已下载包跨会话回查报告。原始分母和独立配对均保留。
+
+本地 `node test/regression/runtime-v011-m11.test.mjs --card-smoke` 用 Chromium 和本机 MCP 检查组件。正式浏览器用例使用 `--card-plan` 和受保护的隔离计划。保留五个 Desktop 卡片场景、七个原包浏览器场景和三个指定截图。模拟连接或合成迁移不计入真实证据。

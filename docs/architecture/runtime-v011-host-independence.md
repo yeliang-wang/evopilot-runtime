@@ -67,7 +67,7 @@ For OpenCode, track each verified model and its API key binding separately. Veri
 
 Follow [RS1](runtime-release-sandbox.md) with the Python sandbox first, then the single v0 suite and recovery negatives before product implementation. Require real GLM work through independent OpenCode execution, two distinct models with independent API key bindings, rejection of all other authentication modes, disconnect and restart reconciliation, and actual Mac card interaction. Only preliminary Desktop validation may use simulation. Keep text fallback evidence separate. During development unresolved Flash access blocks only the distinct-model path. Require all [eight R3 subscenarios](../roadmap.md#r3-required-subscenarios) with separate evidence before publication. Keep v0.10 deferred results unchanged.
 
-Report the 89 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
+Report the 113 pre-publication cases separately from regression, source CI, sandbox checks and current-digest private R12 qualification. Require separate exact-candidate authorization before Python promotion. Reserve DEL-04 for anonymous public readback, download digests, fresh isolated installation, plugin and service identity, real Expert use and bilingual documentation checks. A failed post-release check leaves acceptance open. Daily installation is separate.
 
 No execution route beyond host delegation and OpenCode, general model gateway, distributed worker, scheduled dispatch, new chat surface, other named client certification, coordinated owner release or external production project access is included.
 
@@ -82,7 +82,7 @@ This decision supersedes the M12 requirement for a machine without Codex. Instal
 
 ### Migration and compatibility
 
-Keep service identity, protected state, route bindings and authorization boundaries unchanged. Archive prior evidence under its original binding. Repeat the affected cases on the current candidate. Previous results cannot satisfy the revised checks. Preserve 89 pre-publication cases including eight paired R3 checks and EQ-01 through EQ-18 within PIPE-01. DEL-04 remains the sole post-publication case.
+Keep service identity, protected state, route bindings and authorization boundaries unchanged. Archive prior evidence under its original binding. Repeat the affected cases on the current candidate. Previous results cannot satisfy the revised checks. Preserve 113 pre-publication cases including eight paired R3 checks and EQ-01 through EQ-18 within PIPE-01. DEL-04 remains the sole post-publication case.
 
 ## M12 replacement decision for version checks
 
@@ -198,3 +198,56 @@ card can still reject a valid reply after rollback. Preserve unsaved edits
 and use the read-only source operation to inspect the original revision.
 No save or activation should be replayed to repair a read failure. Recheck
 the updated card on Desktop before crediting the new candidate.
+
+## UI-10-DRAFT replacement ADR
+
+This decision supersedes only the UI-10 requirement to obtain an effective
+digest from a draft containing an unknown field. The compiler rejects that
+field and produces no effective definition. The [editing rule](#service-and-human-authority)
+and UI-02-SOURCE readback checks remain in force.
+
+Require both groups in one real Mac Codex Desktop session. Pin the candidate,
+project, original active revision and starting YAML. Independently review a
+new value for `config.implementation.defaultBranch` before editing. Use the
+same branch change in both groups. Record distinct operations and receipts
+for each group. Verify the original host calls and redacted screenshot.
+Recompute the comparisons from the original bytes.
+
+- **Valid definition.** Compile the graph edit, the actual natural language
+  edit and the reparsed YAML export independently with the candidate compiler.
+  All three semantic digests must match the reviewed target.
+- **Unknown field.** Extend the original input with an unknown key and a
+  nonempty nested value. Repeat all three paths. Compare each entire parsed
+  draft with the expected edit and verify the original subtree at its original
+  path. For each result require `UNKNOWN_FIELD`, `effective = null` and
+  `ready = false`. Verify the service blocked activation and read back the
+  unchanged active revision. Never substitute a hash of null or a digest
+  from the valid group.
+
+### Migration and compatibility for UI-10-DRAFT
+
+Only the local acceptance contract, checks and documentation change.
+Runtime source, cards, APIs, Base, storage and authority remain unchanged.
+Keep old candidates and all outcomes under their original contracts.
+Recollect both groups together for the exact new candidate. Roll back the
+verifier and its matching contract together for historical review only.
+
+Follow [RS1](runtime-release-sandbox.md). Check the Python sandbox and scope
+first, then the single v0 suite, negative tests and local regression.
+Require source CI and S3 on its original artifact. UI-10 counts once among
+113 pre-publication cases. Retain all eight R3 pairs, the 18 PIPE-01 checks
+and independent SELF-01 verification. Require live
+private R12 qualification for the current tool digest and a separate release
+decision before promotion. After publication, complete DEL-04 with anonymous
+readback, a fresh isolated installation, real Expert use and bilingual
+checks. This brings the total to 90. Keep main synchronization subject to
+its own approval.
+This amendment grants no Desktop access, activation attempt, spending, CI
+run or release.
+
+
+## PROJECT-MEMORY-01
+
+This decision supersedes the earlier fixed inventory, uniform Desktop collection and per-candidate evidence policy. Require all 113 obligations plus eight paired observations, followed by DEL-04. Keep actual Desktop for UI-01/02/09/10/11, screenshots for 01/02/10 and host traces for 09/11. The other seven use the packaged widget with browser automation, live MCP and independent readback. Preserve full original evidence for identity, model, delivery, production and paired checks. Only the enumerated 15 low-risk cases may use independently anchored original evidence after revalidation. Missing trust or unknown impact requires fresh work.
+
+Service and controller journals retain authority. A protected workspace memory store indexes redacted facts by project and source. Rebuild projections from original observations, keep human decisions as independent records and treat missing originals as unknown. Old clients retain existing reads. Before migration quiesce writers and back up all stores and retained evidence. Restore matching snapshots in isolation, reconcile external effects before resuming, and never grant access via recovered credentials or inherited scores. Project-approved reversible scheduling may proceed within existing limits. Changes to goals, dependencies, budgets, authorities and acceptance need separate decisions. No model, project onboarding, production or release authority follows from this revision.

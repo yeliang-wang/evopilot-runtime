@@ -87,5 +87,13 @@
     "recovery": "same-request-only",
     "isolatedEvidence": false,
     "releaseAuthorized": false
+  },
+  "memory": {
+    "operation": "memory",
+    "schema": "runtime-project-observation/v1",
+    "readOnly": true,
+    "authorizes": false,
+    "unknown": "reconcile-only",
+    "eventLimit": 100
   }
 }

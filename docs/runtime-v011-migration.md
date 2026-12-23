@@ -77,3 +77,23 @@ Keep legacy ledgers read-only. Only a new DEL-04 operation with durable anonymou
 Keep isolated v1 registrations and journals under their original semantics. Never relabel them as production. Preserve original binaries, backups, audit, service, daily plugin and other projects. Require a distinct production designation, protected service and owner binding, verified history and current authority. Exercise destructive failures only with synthetic inputs in isolation.
 
 Recheck qualification after candidate or tool changes. If registration already succeeded, preserve the immutable first event and explicitly bind a new request and distinct workspace to the prior admission and rebind the same project to the new candidate under current authority. Repeat acceptance. On rollback pause dispatch, revoke affected grants and reconcile pending effects against original requests. Preserve all records and block while registry state remains uncertain. Never reset the root, reorder history or replay writes.
+
+## UI-10-DRAFT evidence and rollback
+
+The [UI-10 decision](architecture/runtime-v011-host-independence.md#ui-10-draft-replacement-adr)
+changes local acceptance only. No Runtime source, card, Base, database or
+permission migration is needed. Retain every earlier package, failure and
+receipt with its original source, contract and verifier. Never backfill
+missing observations or transfer credit to a replacement candidate.
+
+After separate authorization, collect both groups in one new Desktop session.
+Keep the valid definition's semantic digests separate from the complete
+draft and unknown subtree digests. If either group is incomplete, hold UI-10
+open. For rollback, preserve the revised records and use the matching prior
+contract and verifier to inspect historical evidence. Do not replay writes.
+
+## Project memory storage
+
+A service without a binding uses a private local `memory.sqlite` index. To preserve an explicit project identity across installations, use an owner-only `memory.json` file in the data root. Bind schema `runtime-memory/v1`, workspaceId, a pre-created absolute private root (0700), and projects containing projectId, registrationId, optional priorRoots (at most eight stopped service roots), retentionDays (1–3650, default 30) and hold. Old sources must have matching protected registrations. A directory name alone grants no access. Only disposable log projections expire. The index retains a cleanup receipt. Protected originals under `evidence/<projectId>/<sha256 hex>` are verified separately up to 8 MiB.
+
+The first report or adjustment write raises the service database marker from 6 to 7 in the same transaction. Queries alone do not upgrade it. Preserve immutable snapshots of the original service, Python registry and journal, evidence, approvals and configuration. Rebuild only the projection from available sources. A missing original decision needs restoration. Roll back using the matching pre-upgrade snapshot and binary, never by lowering the marker. Reconcile effects before unfreezing dispatch.

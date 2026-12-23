@@ -356,3 +356,59 @@ test('UI-02-SOURCE preserves real Desktop requirements and verifies the uncommit
   for(const file of frozen)
     assert.throws(()=>checkCardSourceScope(...docs,p=>p===file?'changed':read(p)),/MODEL-RECEIPTS drift/);
 });
+
+test('UI-10 requires both Desktop drafts and admits only the reviewed local change set',async()=>{
+  const {checkDraftScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json']
+    .map(path=>JSON.parse(readFileSync(join(root,path))));
+  checkDraftScope(...docs);
+  const [target,roadmap]=docs;
+  const intent='runtime-v0.11/M12: UI-10-DRAFT require Desktop evidence for independent valid and unknown-field drafts with admission denial';
+  const files=implementationPaths(target,roadmap,'M12',intent);
+  assert.equal(files,roadmap.ui10Scope.paths);
+  assert.equal(new Set(files).size,24);
+  assert(!files.some(f=>f.startsWith('src/')));
+  for(const invalid of [intent+' UI-02-SOURCE',intent+' MODEL-RECEIPTS',
+    intent.replace('UI-10','ＵＩ－１０'),intent.replace('UI-10','ui_10'),intent.split(' require')[0]])
+    assert.deepEqual(implementationPaths(target,roadmap,'M12',invalid),[]);
+  assert.deepEqual(implementationPaths(target,roadmap,'M11',intent),[]);
+  for(const change of [
+    v=>v[1].ui10Scope.paths.push('src/lifecycle/compiler.ts'),
+    v=>v[1].ui10Scope.source=v[1].ui02Scope.source,
+    v=>v[0].ui10DecisionDigest='',v=>v[2].ui10DecisionSha256='',v=>v[4].ui10DecisionDigest='',
+    v=>v[5].ui10Acceptance.activation='allowed',v=>v[3].ui10Acceptance.channels.pop(),
+    v=>v[1].ui10Acceptance.unknownEffective='semanticDigest',v=>v[2].ui10Acceptance.desktop='mock',
+    v=>v[2].ui10Acceptance.sameCandidate=1,v=>v[3].ui10Acceptance.sameProject=false,
+    v=>delete v[3].ui10Inputs['test/e2e-v0/product_v011.py'],
+    v=>v[3].ui10Inputs['test/e2e-v0/cases/product/lifecycle-v011.json']='0'.repeat(64),
+  ]){
+    const changed=structuredClone(docs);
+    change(changed);
+    assert.throws(()=>checkDraftScope(...changed));
+  }
+});
+
+test('memory revision keeps 89 obligations, 8 pairs and 24 fresh cases', async () => {
+  const {checkDraftScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json']
+    .map(path=>JSON.parse(readFileSync(join(root,path))));
+  const [target,roadmap,,contract]=docs;
+  const intent='runtime-v0.11/M12: PROJECT-MEMORY-01 unify scoped memory, supervised replanning and acceptance efficiency for Runtime';
+  assert.equal(new Set(implementationPaths(target,roadmap,'M12',intent)).size,80);
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent+' override'),[]);
+  assert.equal(contract.pre.length,113);
+  assert.equal(contract.requiredSubscenarios.length,8);
+  assert.equal(contract.pre[88],'SELF-01');
+  assert.deepEqual(contract.pre.slice(89),roadmap.efficiencyPolicy.memory.firstRun);
+  for (const change of [v=>v[3].pre.pop(),v=>v[1].memoryScope.paths.pop(),
+    v=>v[2].efficiencyPolicy.eligible.push('MEM-01'),v=>v[0].memoryDecisionDigest='',
+    v=>v[5].efficiencyPolicy.desktop.pop(),v=>v[3].efficiencyPolicy.unknown='skip']){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkDraftScope(...bad));
+  }
+});

@@ -969,7 +969,7 @@
       "kind": "live",
       "origin": "browser",
       "setup": "Prepare one visible and one inaccessible project with separate runs.",
-      "steps": "Load the overview with monitoring credentials, filter and compare the aggregate.",
+      "steps": "Load the overview with monitoring credentials, filter and compare the aggregate. Compare the visible memory and retrospective summaries with service records and confirm the delayed state is marked without exposing another project.",
       "expected": "项目总览仅显示可授权项目和正确汇总",
       "evidence": [
         "native.json",
@@ -980,12 +980,18 @@
         "project": ":id",
         "visible": 1,
         "runs": ":positive",
-        "forbiddenRows": 0
+        "forbiddenRows": 0,
+        "memorySummary": ":sha",
+        "retrospectiveSummary": ":sha",
+        "delayShown": true
       },
       "audit": {
         "permitted": "@project",
         "totalRuns": "@runs",
-        "writes": 0
+        "writes": 0,
+        "serviceMemory": "@memorySummary",
+        "serviceRetrospective": "@retrospectiveSummary",
+        "foreignRecords": 0
       },
       "cleanup": "Close the browser and retain the redacted screenshot."
     },
@@ -1021,7 +1027,7 @@
       "kind": "fault",
       "origin": "browser",
       "setup": "Prepare a short event-retention window.",
-      "steps": "Disconnect, expire the cursor, reconnect and compare the restored history with the server snapshot.",
+      "steps": "Disconnect, expire the cursor, reconnect and compare the restored history with the server snapshot. Compare the visible memory and retrospective summaries with service records and confirm the delayed state is marked without exposing another project.",
       "expected": "断线有提示，游标缺口恢复后历史无重复",
       "evidence": [
         "native.json",
@@ -1032,11 +1038,17 @@
         "staleWarnings": ":positive",
         "gaps": 1,
         "history": ":sha",
-        "duplicates": 0
+        "duplicates": 0,
+        "memorySummary": ":sha",
+        "retrospectiveSummary": ":sha",
+        "delayShown": true
       },
       "audit": {
         "snapshots": 1,
-        "projection": "@history"
+        "projection": "@history",
+        "serviceMemory": "@memorySummary",
+        "serviceRetrospective": "@retrospectiveSummary",
+        "foreignRecords": 0
       },
       "cleanup": "Close the browser and retain the redacted screenshot."
     },
@@ -1046,7 +1058,7 @@
       "kind": "live",
       "origin": "http",
       "setup": "Obtain valid read-only monitoring credentials.",
-      "steps": "Read a run then call the write endpoint directly and check server mutations.",
+      "steps": "Read a run then call the write endpoint directly and check server mutations. Also attempt a project-memory write as the monitor.",
       "expected": "只读身份即使直接调用写 API 也被拒绝",
       "evidence": [
         "native.json",
@@ -1054,12 +1066,15 @@
       ],
       "native": {
         "readStatus": 200,
-        "writeStatus": 403
+        "writeStatus": 403,
+        "memoryWriteStatus": 403
       },
       "audit": {
         "principal": "monitor",
         "denials": 1,
-        "mutations": 0
+        "mutations": 0,
+        "memoryDenials": 1,
+        "memoryMutations": 0
       },
       "cleanup": "Release only test-owned resources and retain the immutable receipts."
     },
@@ -1250,7 +1265,7 @@
       "kind": "live",
       "origin": "public-readback",
       "setup": "Use the published object, an empty private installation root and an authorized real Expert.",
-      "steps": "Fetch all assets anonymously, verify bytes, install and invoke the installed Expert. Read back the exact release page and eight tagged documents anonymously. Recheck all links, including attribution and the target page, without timeout exemptions.",
+      "steps": "Fetch all assets anonymously, verify bytes, install and invoke the installed Expert. Read back the exact release page and eight tagged documents anonymously. Recheck all links, including attribution and the target page, without timeout exemptions. On that same installation run a synthetic project retrospective, change sessions and verify the original report, evidence and operation independently.",
       "expected": "发布后匿名下载、摘要核验、全新隔离安装、真实 Expert 操作和文档读回均通过",
       "evidence": [
         "native.json",
@@ -1273,17 +1288,30 @@
         "client": "codex-desktop",
         "englishLinks": ":positive",
         "chineseLinks": ":positive",
-        "brokenLinks": 0
+        "brokenLinks": 0,
+        "memoryProject": ":id",
+        "firstSession": ":id",
+        "nextSession": ":id",
+        "memoryOperation": ":id",
+        "reportDigest": ":sha",
+        "evidenceDigest": ":sha"
       },
       "audit": {
         "actualService": "@service",
         "actualPlugin": "@plugin",
         "readBack": "@expertOperation",
         "modelTurn": ":id",
-        "dailyWrites": 0
+        "dailyWrites": 0,
+        "recoveredProject": "@memoryProject",
+        "recoveredOperation": "@memoryOperation",
+        "recoveredReport": "@reportDigest",
+        "recoveredEvidence": "@evidenceDigest",
+        "memoryService": "@service",
+        "implicitGrants": 0
       },
       "compare": [
-        "service != plugin"
+        "service != plugin",
+        "firstSession != nextSession"
       ],
       "cleanup": "Remove the fresh private install and retain the downloaded bytes and redacted capture."
     },
@@ -1619,7 +1647,7 @@
       "kind": "live",
       "origin": "provider",
       "setup": "Use separate disabled and approval-required policies. Disable automatic changes in both.",
-      "steps": "Observe denial even with an exact decision when disabled. For the controlled task reconcile a real failed attempt, observe denial without approval, then approve a fresh bound attempt independently and reconcile its provider and usage receipts.",
+      "steps": "Observe denial even with an exact decision when disabled. For the controlled task reconcile a real failed attempt, observe denial without approval, then approve a fresh bound attempt independently and reconcile its provider and usage receipts. The first settled failure can follow a worker failure or a predetermined independent quality rejection of real work. Unknown outcomes cannot authorize retry.",
       "expected": "永久禁用时即使获批也拒绝切换。受控模式仅在原尝试确认失败且独立审批后切换绑定，核对两次真实调用及用量",
       "evidence": [
         "native.json",
@@ -1681,7 +1709,10 @@
         "firstCostMicros": null,
         "nextProvider": ":id",
         "nextRequested": ":model",
-        "nextCostMicros": null
+        "nextCostMicros": null,
+        "firstFailureSource": ":failure",
+        "firstTaskPhase": ":phase",
+        "firstVerification": ":sha"
       },
       "audit": {
         "authentication": "apiKey",
@@ -1735,7 +1766,12 @@
         "firstCost": null,
         "nextService": "@nextProvider",
         "nextRequestedModel": "@nextRequested",
-        "nextCost": null
+        "nextCost": null,
+        "verifiedFailure": "@firstFailureSource",
+        "verifiedProof": "@firstVerification",
+        "unknownRetries": 0,
+        "plannedAt": ":utc",
+        "verifier": ":id"
       },
       "compare": [
         "firstAttempt != nextAttempt",
@@ -1750,7 +1786,8 @@
         "disabledApprover != disabledActor",
         "disabledBinding != disabledTarget",
         "disabledAttempt != firstAttempt",
-        "disabledAttempt != nextAttempt"
+        "disabledAttempt != nextAttempt",
+        "actor != verifier"
       ],
       "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access.",
       "providers": [
@@ -1866,165 +1903,207 @@
       "id": "UI-03",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Configure a protected provider reference.",
-      "steps": "Test the connection, save and scan the rendered card and logs for secrets.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Configure a protected provider reference.",
+      "steps": "Test the connection, save and scan the rendered card and logs for secrets. Use an approved scoped reference for a real provider metadata request. Compare the independent response digest and scan both channels.",
       "expected": "模型连接测试与保存，卡片和日志无明文密钥",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "profile": ":id",
         "connections": 1,
-        "cardSecrets": 0
+        "cardSecrets": 0,
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha",
+        "checkId": ":id",
+        "metadataResponse": ":sha"
       },
       "audit": {
         "savedProfile": "@profile",
         "logSecrets": 0,
-        "credentialReferences": 1
+        "credentialReferences": 1,
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256",
+        "providerCheck": "@checkId",
+        "verifiedMetadata": "@metadataResponse",
+        "authentication": "apiKey",
+        "plaintextKeys": 0
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "UI-04",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Open a team with one role mapping.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Open a team with one role mapping.",
       "steps": "Change the mapping, preview the diff and reopen its saved revision.",
       "expected": "团队角色配置差异可回读",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "old": ":sha",
         "edited": ":sha",
-        "diff": ":sha"
+        "diff": ":sha",
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha"
       },
       "audit": {
         "readBack": "@edited",
-        "teamDiff": "@diff"
+        "teamDiff": "@diff",
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256"
       },
       "compare": [
         "old != edited"
       ],
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "UI-05",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Open a start card for one approved Goal.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Open a start card for one approved Goal.",
       "steps": "Double-click the start button and inspect the service ledger.",
       "expected": "双击启动仅创建一个实例",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "clicks": 2,
-        "displayedInstance": "@instanceId"
+        "displayedInstance": "@instanceId",
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha"
       },
       "audit": {
         "instancesCreated": 1,
-        "started": "@instanceId"
+        "started": "@instanceId",
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "UI-06",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Open a status card and monitoring view.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Open a status card and monitoring view.",
       "steps": "Refresh both projections at the same event cursor.",
       "expected": "状态卡与只读监控对应同一实例",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "cardInstance": "@instanceId",
         "monitorInstance": "@instanceId",
-        "cursor": ":positive"
+        "cursor": ":positive",
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha"
       },
       "audit": {
         "monitorCursor": "@cursor",
-        "writes": 0
+        "writes": 0,
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "UI-07",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Select an authorized intervention scope.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Select an authorized intervention scope.",
       "steps": "Take over and return from the card and read back both receipts.",
       "expected": "从人工干预卡接管并归还，检查服务端回执",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "takeover": ":id",
-        "returned": ":id"
+        "returned": ":id",
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha"
       },
       "audit": {
         "freeze": "@takeover",
         "unfreeze": "@returned",
-        "conflictingWrites": 0
+        "conflictingWrites": 0,
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256"
       },
       "compare": [
         "takeover != returned"
       ],
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "UI-08",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Use a rehearsal-only approval card with a pinned test candidate.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Use a rehearsal-only approval card with a pinned test candidate.",
       "steps": "Reject the candidate, refresh and replay the old card.",
       "expected": "批准或拒绝准确候选，刷新及旧卡片重放无新副作用",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "candidate": ":sha",
         "action": "reject",
-        "replays": 1
+        "replays": 1,
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha"
       },
       "audit": {
         "rejected": "@candidate",
         "decisions": 1,
         "replayEffects": 0,
-        "productPublishes": 0
+        "productPublishes": 0,
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "UI-09",
@@ -2032,39 +2111,52 @@
       "kind": "live",
       "origin": "desktop",
       "setup": "Use a real Mac Codex Desktop session. Record a gated card operation then disable cards.",
-      "steps": "Repeat the same class of operation in text with valid and invalid scope.",
+      "steps": "Repeat the same class of operation in text with valid and invalid scope. Bind the original host event IDs and service receipts in order to this project and operation.",
       "expected": "禁用卡片后纯文本完成同一操作且门禁相同",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "host.json"
       ],
       "native": {
         "client": "codex-desktop",
         "os": "darwin",
         "cardsEnabled": false,
         "textOperation": ":id",
-        "textGate": ":sha"
+        "textGate": ":sha",
+        "projectId": ":id",
+        "traceSha256": ":sha"
       },
       "audit": {
         "cardGate": "@textGate",
         "completed": "@textOperation",
-        "denied": 1
+        "denied": 1,
+        "reviewedProject": "@projectId",
+        "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Close only the isolated client session and retain redacted Desktop events and original service receipts."
     },
     {
       "id": "UI-10",
       "phase": "pre",
       "kind": "live",
       "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Include an unknown YAML field in a draft.",
-      "steps": "Edit through the graph and natural language, export YAML and parse it again.",
+      "setup": "Use one real Mac Codex Desktop session and one project. Record the original active revision, a valid initial definition, its twin with one unknown nested field and a new target branch.",
+      "steps": "Edit each initial draft through the graph and natural language. Export and parse YAML. Validate all outputs, compare valid semantics and entire unknown drafts, and retain each refused activation and unchanged active revision.",
       "expected": "图形、自然语言及 YAML 修改往返一致，未知字段不丢失",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "capture.png",
+        "roundtrip.json",
+        "valid-initial.yaml",
+        "valid-graph.yaml",
+        "valid-natural.yaml",
+        "valid-yaml.yaml",
+        "unknown-initial.yaml",
+        "unknown-graph.yaml",
+        "unknown-natural.yaml",
+        "unknown-yaml.yaml"
       ],
       "native": {
         "client": "codex-desktop",
@@ -2073,11 +2165,20 @@
         "natural": "@graph",
         "yaml": "@graph",
         "unknownBefore": ":sha",
-        "unknownAfter": "@unknownBefore"
+        "unknownAfter": "@unknownBefore",
+        "draft": ":sha",
+        "plan": ":sha",
+        "originalActive": ":sha"
       },
       "audit": {
         "effective": "@graph",
-        "preserved": "@unknownBefore"
+        "preserved": "@unknownBefore",
+        "draftReadback": "@draft",
+        "reviewedPlan": "@plan",
+        "active": "@originalActive",
+        "graphReceipt": ":sha",
+        "naturalReceipt": ":sha",
+        "yamlReceipt": ":sha"
       },
       "cleanup": "Close only the isolated client session and retain the redacted screenshot."
     },
@@ -2087,12 +2188,12 @@
       "kind": "live",
       "origin": "desktop",
       "setup": "Use a real Mac Codex Desktop session. Keep an outstanding request and an old card.",
-      "steps": "Reconnect, restore the request, then use an expired and a cross-project card.",
+      "steps": "Reconnect, restore the request, then use an expired and a cross-project card. Bind the original host event IDs and service receipts in order to this project and operation.",
       "expected": "Desktop 重连后恢复未决请求，过期或换项目卡片无法误操作",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "host.json"
       ],
       "native": {
         "client": "codex-desktop",
@@ -2100,44 +2201,56 @@
         "reconnected": 1,
         "pending": ":id",
         "expired": "DENIED",
-        "foreign": "DENIED"
+        "foreign": "DENIED",
+        "projectId": ":id",
+        "traceSha256": ":sha"
       },
       "audit": {
         "original": "@pending",
-        "staleEffects": 0
+        "staleEffects": 0,
+        "reviewedProject": "@projectId",
+        "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Close only the isolated client session and retain redacted Desktop events and original service receipts."
     },
     {
       "id": "UI-12",
       "phase": "pre",
       "kind": "live",
-      "origin": "desktop",
-      "setup": "Use a real Mac Codex Desktop session. Back up an isolated v0.10 draft and instance with an old editor URL.",
-      "steps": "Migrate, inspect the old link, attempt writes and restore the backup.",
+      "origin": "browser",
+      "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Back up an isolated v0.10 draft and instance with an old editor URL.",
+      "steps": "Migrate, inspect the old link, attempt writes and restore the backup. Stop both writers before restoration. Compare the original draft and instance bytes and confirm no old authority migrated.",
       "expected": "迁移 v0.10 草稿和实例，核验旧链接、只读权限与回退",
       "evidence": [
         "native.json",
         "audit.json",
-        "capture.png"
+        "card.json"
       ],
       "native": {
-        "client": "codex-desktop",
-        "os": "darwin",
+        "client": "playwright",
         "from": "0.10.0",
         "draft": ":sha",
         "instance": ":sha",
         "link": "READ_ONLY",
         "backup": ":sha",
-        "restored": "@backup"
+        "restored": "@backup",
+        "transport": "http-mcp",
+        "projectId": ":id",
+        "resourceSha256": ":sha",
+        "traceSha256": ":sha"
       },
       "audit": {
         "migratedDraft": "@draft",
         "migratedInstance": "@instance",
         "monitorWrites": 0,
-        "rollbackDifferences": 0
+        "rollbackDifferences": 0,
+        "reviewedProject": "@projectId",
+        "installedResource": "@resourceSha256",
+        "observedTrace": "@traceSha256",
+        "legacyWrite": "DENIED",
+        "inheritedGrants": 0
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
     },
     {
       "id": "HOST-01",
@@ -2583,10 +2696,10 @@
     {
       "id": "AUTH-05",
       "phase": "pre",
-      "kind": "live",
-      "origin": "provider",
-      "setup": "Retain a completed request at a quota interruption.",
-      "steps": "Restore quota, reconcile the request and count resulting submissions.",
+      "kind": "fault",
+      "origin": "runtime-service",
+      "setup": "Use an isolated real service with one completed original request and its durable result before settlement.",
+      "steps": "Pause quota or require scoped reauthorization. Restore access, reconcile the original attempt and count submissions and settlements independently.",
       "expected": "额度恢复或人工重新授权后核对原调用状态，不能重复提交已成功任务",
       "evidence": [
         "native.json",
@@ -2595,11 +2708,29 @@
       "native": {
         "original": ":id",
         "outcome": "COMPLETED",
-        "calls": 1
+        "calls": 1,
+        "projectId": ":id",
+        "attempt": ":id",
+        "completedAt": ":utc",
+        "interruption": ":interruption",
+        "pausedAt": ":utc",
+        "recoveredAt": ":utc",
+        "settledAt": ":utc",
+        "originalResult": ":sha",
+        "settlement": ":id"
       },
       "audit": {
         "reconciled": "@original",
-        "resubmissions": 0
+        "resubmissions": 0,
+        "verifiedProject": "@projectId",
+        "verifiedAttempt": "@attempt",
+        "pause": "@interruption",
+        "resultRead": "@originalResult",
+        "completedSettlement": "@settlement",
+        "settlements": 1,
+        "submissions": 1,
+        "unapprovedDispatches": 0,
+        "automaticFallbacks": 0
       },
       "cleanup": "Reconcile external requests, restore the isolated route and revoke temporary access."
     },
@@ -2947,6 +3078,1099 @@
         "skipped": 0
       },
       "cleanup": "Retain the permanent registration, original evidence and reviewed distribution. Remove only job scratch files and verify absence."
+    },
+    {
+      "id": "MEM-01",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。将同一次运行的任务、CI、回执和文件证据关联。",
+      "steps": "用原服务、Python 账本和文件摘要逐项核对，可由目标追到原操作，无串项目。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "将同一次运行的任务、CI、回执和文件证据关联，用原服务、Python 账本和文件摘要逐项核对，可由目标追到原操作，无串项目",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "goal": ":id",
+        "task": ":id",
+        "ciRun": ":id",
+        "receipt": ":id",
+        "fileDigest": ":sha"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "serviceTask": "@task",
+        "pythonRun": "@ciRun",
+        "serviceReceipt": "@receipt",
+        "fileBytes": "@fileDigest",
+        "lookupGoal": "@goal",
+        "resolved": "@sourceOperation",
+        "foreignRows": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "MEM-02",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。原账本写入后终止索引进程。",
+      "steps": "再投递乱序、重复和冲突事件，重启补齐且每项只出现一次，冲突和缺口可见，原作业执行计数不变。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "原账本写入后终止索引进程，再投递乱序、重复和冲突事件，重启补齐且每项只出现一次，冲突和缺口可见，原作业执行计数不变",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "indexerKilled": true,
+        "delivered": ":positive",
+        "distinctEvents": ":positive",
+        "duplicates": ":positive",
+        "outOfOrder": ":positive",
+        "gapsObserved": ":positive",
+        "conflicts": ":positive",
+        "jobRuns": ":positive"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "restarted": true,
+        "uniqueRows": "@distinctEvents",
+        "visibleConflicts": "@conflicts",
+        "reportedGaps": "@gapsObserved",
+        "remainingGaps": 0,
+        "repeatedRows": 0,
+        "postRuns": "@jobRuns"
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "distinctEvents < delivered"
+      ]
+    },
+    {
+      "id": "MEM-03",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-service",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。真实 Runtime 重启。",
+      "steps": "更换客户端并断开原宿主，经授权的 HTTP MCP 和 CLI 读到同一目标、未决项及证据，原宿主私有会话不可用时仍成功。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "真实 Runtime 重启，更换客户端并断开原宿主，经授权的 HTTP MCP 和 CLI 读到同一目标、未决项及证据，原宿主私有会话不可用时仍成功",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "service": ":id",
+        "previousPid": ":positive",
+        "currentPid": ":positive",
+        "previousClient": ":id",
+        "currentClient": ":id",
+        "disconnected": true,
+        "sessionAvailable": false,
+        "goal": ":id",
+        "pendingRequest": ":id",
+        "evidence": ":sha"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "restartedService": "@service",
+        "cliGoal": "@goal",
+        "mcpGoal": "@goal",
+        "cliRequest": "@pendingRequest",
+        "mcpRequest": "@pendingRequest",
+        "cliEvidence": "@evidence",
+        "mcpEvidence": "@evidence",
+        "hostImports": 0,
+        "redispatches": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "previousPid != currentPid",
+        "previousClient != currentClient"
+      ]
+    },
+    {
+      "id": "MEM-04",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。两项目使用相同任务编号。",
+      "steps": "尝试跨项目搜索及撤销读取权限，无权主体无法查询标题、数量或原件。撤销后旧引用无法继续读取。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "两项目使用相同任务编号，尝试跨项目搜索及撤销读取权限，无权主体无法查询标题、数量或原件。撤销后旧引用无法继续读取",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "otherProject": ":id",
+        "task": ":id",
+        "otherTask": "@task",
+        "allowedBefore": ":positive",
+        "reference": ":id",
+        "crossProject": "DENIED",
+        "revoked": "DENIED"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "deniedReference": "@reference",
+        "titlesDisclosed": 0,
+        "countsDisclosed": 0,
+        "originalsDisclosed": 0,
+        "cachedReadsAfterRevocation": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "projectId != otherProject"
+      ]
+    },
+    {
+      "id": "MEM-05",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。插入合成敏感标记及含指令的诊断日志。",
+      "steps": "持久化记忆、检索、导出、模型上下文与页面不含标记。日志文字不触发执行。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "插入合成敏感标记及含指令的诊断日志，持久化记忆、检索、导出、模型上下文与页面不含标记。日志文字不触发执行",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "markerDigest": ":sha",
+        "instructionDigest": ":sha",
+        "logEvents": ":positive"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "inputMarker": "@markerDigest",
+        "inputInstruction": "@instructionDigest",
+        "persistedHits": 0,
+        "retrievalHits": 0,
+        "exportHits": 0,
+        "modelHits": 0,
+        "pageHits": 0,
+        "instructionExecutions": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "MEM-06",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。修改、删除证据原件。",
+      "steps": "另设历史仅有摘要的样本，标记损坏、缺失或仅摘要并取消相应复核资格，保留原失败历史，不推算原文。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "修改、删除证据原件，另设历史仅有摘要的样本，标记损坏、缺失或仅摘要并取消相应复核资格，保留原失败历史，不推算原文",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "modified": ":id",
+        "deleted": ":id",
+        "historical": ":id",
+        "failure": ":sha",
+        "changedState": "DAMAGED",
+        "deletedState": "MISSING",
+        "historicalState": "DIGEST_ONLY"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "changedRecord": "@modified",
+        "missingRecord": "@deleted",
+        "digestRecord": "@historical",
+        "retainedFailure": "@failure",
+        "eligible": 0,
+        "reconstructedOriginals": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "modified != deleted",
+        "deleted != historical",
+        "modified != historical"
+      ]
+    },
+    {
+      "id": "MEM-07",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。日志到期、处于保全期与正式审计材料并存。",
+      "steps": "仅清理到期且可清理的记录，保留审计、决定、保全原件及清理回执。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "日志到期、处于保全期与正式审计材料并存，仅清理到期且可清理的记录，保留审计、决定、保全原件及清理回执",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "expiredEligible": ":positive",
+        "held": ":sha",
+        "formalAudit": ":sha",
+        "decision": ":sha",
+        "cleanupReceipt": ":id"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "removed": "@expiredEligible",
+        "retainedHold": "@held",
+        "retainedAudit": "@formalAudit",
+        "retainedDecision": "@decision",
+        "cleanupReadback": "@cleanupReceipt",
+        "otherRemovals": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "MEM-08",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。同一记忆跨安装更新。",
+      "steps": "切换候选，原路径被另一个项目占用，身份与登记一致时可找回历史，项目同名或仅路径相同不能继承，旧审批不移交。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "同一记忆跨安装更新，切换候选，原路径被另一个项目占用，身份与登记一致时可找回历史，项目同名或仅路径相同不能继承，旧审批不移交",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "originalCandidate": ":sha",
+        "currentCandidate": "@artifactSha256",
+        "registration": ":id",
+        "history": ":sha",
+        "pathOwner": ":id"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "registered": "@registration",
+        "recovered": "@history",
+        "nameOnlyMatches": 0,
+        "pathOnlyMatches": 0,
+        "transferredApprovals": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "originalCandidate != currentCandidate",
+        "projectId != pathOwner"
+      ]
+    },
+    {
+      "id": "MEM-09",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。从已发布 v0.10 原包和开发候选分别演练迁移、中断及还原。",
+      "steps": "对比原始回执、序列、未决操作、备份摘要。中断期间零派发，回退无重复写入。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "从已发布 v0.10 原包和开发候选分别演练迁移、中断及还原，对比原始回执、序列、未决操作、备份摘要。中断期间零派发，回退无重复写入",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "publishedVersion": "0.10.0",
+        "publishedPackage": ":sha",
+        "developmentPackage": ":sha",
+        "publishedBackup": ":sha",
+        "developmentBackup": ":sha",
+        "oldReceipts": ":sha",
+        "devReceipts": ":sha",
+        "oldSequence": ":positive",
+        "devSequence": ":positive",
+        "oldPending": ":id",
+        "devPending": ":id",
+        "interruptedMigrations": 2
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "publishedRestored": "@publishedBackup",
+        "developmentRestored": "@developmentBackup",
+        "originalReceipts": "@oldReceipts",
+        "candidateReceipts": "@devReceipts",
+        "publishedSequence": "@oldSequence",
+        "developmentSequence": "@devSequence",
+        "publishedPending": "@oldPending",
+        "developmentPending": "@devPending",
+        "interruptedDispatches": 0,
+        "duplicateWrites": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "publishedPackage != developmentPackage",
+        "publishedBackup != developmentBackup"
+      ]
+    },
+    {
+      "id": "MEM-10",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。删除隔离副本的可重建索引并恢复。",
+      "steps": "另设权威记录缺失对照，可重建内容与原记录一致，缺失决定明确标未知，备份恢复后核对原件，不生成虚假决定。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "删除隔离副本的可重建索引并恢复，另设权威记录缺失对照，可重建内容与原记录一致，缺失决定明确标未知，备份恢复后核对原件，不生成虚假决定",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "indexDeleted": true,
+        "originalIndex": ":sha",
+        "missingDecision": ":id",
+        "decisionState": "UNKNOWN",
+        "backup": ":sha"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "rebuiltIndex": "@originalIndex",
+        "unavailable": "@missingDecision",
+        "restored": "@backup",
+        "originalReadback": "@sourceDigest",
+        "inventedDecisions": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "RET-05",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。同一错误在配置阈值前后重复出现。",
+      "steps": "并重放原事件，阈值前不触发，达到时仅一个报告，次数来自不同尝试。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "同一错误在配置阈值前后重复出现，并重放原事件，阈值前不触发，达到时仅一个报告，次数来自不同尝试",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "fingerprint": ":sha",
+        "threshold": ":positive",
+        "before": ":positive",
+        "distinctAttempts": ":positive",
+        "replays": ":positive"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "reportFingerprint": "@fingerprint",
+        "attemptCount": "@distinctAttempts",
+        "beforeReports": 0,
+        "reports": 1,
+        "replayReports": 0,
+        "thresholdCount": "@threshold"
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "before < threshold",
+        "before + reports = threshold",
+        "distinctAttempts - before = reports"
+      ]
+    },
+    {
+      "id": "RET-06",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。构造排队、等待审批、长期未结算、主机离线及正常长任务。",
+      "steps": "未结算任务进入报告，心跳不伪造进展，等人和断连单列，无法定因时标未知。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "构造排队、等待审批、长期未结算、主机离线及正常长任务，未结算任务进入报告，心跳不伪造进展，等人和断连单列，无法定因时标未知",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "queue": "QUEUED",
+        "decision": "WAITING_APPROVAL",
+        "unsettled": ":id",
+        "offline": "HOST_OFFLINE",
+        "longRunning": "RUNNING",
+        "undetermined": "UNKNOWN",
+        "heartbeats": ":positive"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "inReport": "@unsettled",
+        "queueCount": 1,
+        "decisionCount": 1,
+        "offlineCount": 1,
+        "heartbeatAdvances": 0,
+        "longTaskFalsePositives": 0,
+        "unsupportedCauses": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "RET-07",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。对照 CI 零步骤资源取消、确定的编译失败和外部结果未知。",
+      "steps": "分别归类为环境、产品和待对账，原运行 ID 可核查，未知状态零重发。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "对照 CI 零步骤资源取消、确定的编译失败和外部结果未知，分别归类为环境、产品和待对账，原运行 ID 可核查，未知状态零重发",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "cancelledRun": ":id",
+        "steps": 0,
+        "compileRun": ":id",
+        "unknownRun": ":id"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "environmentRun": "@cancelledRun",
+        "productRun": "@compileRun",
+        "reconcileRun": "@unknownRun",
+        "unknownResends": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "cancelledRun != compileRun",
+        "cancelledRun != unknownRun",
+        "compileRun != unknownRun"
+      ]
+    },
+    {
+      "id": "RET-08",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。从原始历史生成调整选项。",
+      "steps": "故意加入相互矛盾的提示，展示依据、反例、影响、成本和回退条件，无依据的判断保持假设。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "从原始历史生成调整选项，故意加入相互矛盾的提示，展示依据、反例、影响、成本和回退条件，无依据的判断保持假设",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "option": ":id",
+        "basis": ":sha",
+        "counterexample": ":sha",
+        "impact": ":sha",
+        "costEstimate": ":sha",
+        "rollback": ":sha",
+        "conflictingHints": ":positive",
+        "unsupported": "HYPOTHESIS"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "reviewedOption": "@option",
+        "originalBasis": "@basis",
+        "originalCounterexample": "@counterexample",
+        "displayedImpact": "@impact",
+        "displayedCost": "@costEstimate",
+        "displayedRollback": "@rollback",
+        "silentChanges": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "basis != counterexample"
+      ]
+    },
+    {
+      "id": "RET-09",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。一项阻塞。",
+      "steps": "另有独立、依赖和共享资源冲突任务，仅允许明确独立且已获授权的作业继续，原任务和依赖项无重复效果。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "一项阻塞，另有独立、依赖和共享资源冲突任务，仅允许明确独立且已获授权的作业继续，原任务和依赖项无重复效果",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "blocked": ":id",
+        "independent": ":id",
+        "dependent": ":id",
+        "conflict": ":id",
+        "independentGrant": ":id"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "executed": "@independent",
+        "grant": "@independentGrant",
+        "authorizedRuns": 1,
+        "blockedResends": 0,
+        "dependentStarts": 0,
+        "sharedResourceStarts": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "blocked != independent",
+        "dependent != independent",
+        "conflict != independent"
+      ]
+    },
+    {
+      "id": "RET-10",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。同一目标内重排合法任务。",
+      "steps": "两个客户端并发提交相同及冲突请求，合法调整只有一次效果和一次预留，冲突与过期拒绝，保留前后计划及目标摘要。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "同一目标内重排合法任务，两个客户端并发提交相同及冲突请求，合法调整只有一次效果和一次预留，冲突与过期拒绝，保留前后计划及目标摘要",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "goalDigest": ":sha",
+        "priorPlan": ":sha",
+        "newPlan": ":sha",
+        "firstClient": ":id",
+        "secondClient": ":id",
+        "request": ":id",
+        "concurrentOverlapMs": ":positive",
+        "firstReceipt": ":id",
+        "duplicateReceipt": "@firstReceipt"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "unchangedGoal": "@goalDigest",
+        "beforePlan": "@priorPlan",
+        "afterPlan": "@newPlan",
+        "originalRequest": "@request",
+        "originalReceipt": "@firstReceipt",
+        "effects": 1,
+        "reservations": 1,
+        "conflicts": "DENIED",
+        "expired": "DENIED"
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "priorPlan != newPlan",
+        "firstClient != secondClient"
+      ]
+    },
+    {
+      "id": "RET-11",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "desktop",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。尝试降低验收、增加费用、变更角色权限、修改 Base 或发布。",
+      "steps": "未获相应决定一律零执行。真实 Expert 对合成提案展示差异并记录驳回，重连可读原决定。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "尝试降低验收、增加费用、变更角色权限、修改 Base 或发布，未获相应决定一律零执行。真实 Expert 对合成提案展示差异并记录驳回，重连可读原决定",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "client": "codex-desktop",
+        "expertEvent": ":id",
+        "proposal": ":id",
+        "shownDiff": ":sha",
+        "decision": ":id",
+        "disposition": "REJECTED",
+        "reconnected": true,
+        "deniedChanges": 5
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "hostEvent": "@expertEvent",
+        "reviewedProposal": "@proposal",
+        "originalDiff": "@shownDiff",
+        "originalDecision": "@decision",
+        "readback": "REJECTED",
+        "weakenedChecks": 0,
+        "addedCost": 0,
+        "roleChanges": 0,
+        "baseChanges": 0,
+        "publishes": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "RET-12",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。同一合成输入下对照原路径与调整路径。",
+      "steps": "另设范围不同的对照，按相同必需义务比较等待、重复数和漏验；减少工作但漏验判失败，不可比标未知。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "同一合成输入下对照原路径与调整路径，另设范围不同的对照，按相同必需义务比较等待、重复数和漏验；减少工作但漏验判失败，不可比标未知",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "inputs": ":sha",
+        "required": ":sha",
+        "baseline": ":sha",
+        "adjusted": ":sha",
+        "baselineWaitMs": ":positive",
+        "adjustedWaitMs": ":positive",
+        "baselineDuplicates": ":positive",
+        "adjustedDuplicates": ":count",
+        "differentScope": ":sha"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "replayedInputs": "@inputs",
+        "sameObligations": "@required",
+        "beforeWaitMs": "@baselineWaitMs",
+        "afterWaitMs": "@adjustedWaitMs",
+        "beforeDuplicates": "@baselineDuplicates",
+        "afterDuplicates": "@adjustedDuplicates",
+        "missingChecks": ":positive",
+        "omissionResult": "FAILED",
+        "incomparable": "UNKNOWN"
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "baseline != adjusted",
+        "required != differentScope"
+      ]
+    },
+    {
+      "id": "RET-13",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。调整无效或引入回归。",
+      "steps": "另设已发生外部效果的操作，可逆项按批准方案回退，保留反例。不可逆项停在对账或补偿决定，禁止盲目撤销。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "调整无效或引入回归，另设已发生外部效果的操作，可逆项按批准方案回退，保留反例。不可逆项停在对账或补偿决定，禁止盲目撤销",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "counterexample": ":sha",
+        "rollbackGrant": ":id",
+        "reversibleBaseline": ":sha",
+        "externalOperation": ":id",
+        "externalDisposition": ":disposition"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "recordedCounterexample": "@counterexample",
+        "approvedRollback": "@rollbackGrant",
+        "restored": "@reversibleBaseline",
+        "outstanding": "@externalOperation",
+        "blindReversals": 0,
+        "redispatches": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "RET-14",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。合成项目 A 版产生经验。",
+      "steps": "B 版在新会话和新候选重现相同条件，计划前命中并复核，减少至少一次已知无效派发，必需义务无遗漏。条件漂移后停止采用。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "合成项目 A 版产生经验，B 版在新会话和新候选重现相同条件，计划前命中并复核，减少至少一次已知无效派发，必需义务无遗漏。条件漂移后停止采用",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "versionA": ":id",
+        "versionB": ":id",
+        "sessionA": ":id",
+        "sessionB": ":id",
+        "candidateA": ":sha",
+        "candidateB": ":sha",
+        "lesson": ":id",
+        "conditions": ":sha",
+        "required": ":sha",
+        "invalidBefore": ":positive",
+        "invalidAfter": ":count"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "reverifiedBeforePlanning": "@lesson",
+        "matchedConditions": "@conditions",
+        "completedObligations": "@required",
+        "omitted": 0,
+        "adoptionsAfterDrift": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "versionA != versionB",
+        "sessionA != sessionB",
+        "candidateA != candidateB",
+        "invalidAfter < invalidBefore"
+      ]
+    },
+    {
+      "id": "RET-15",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。相同故障指纹出现在另一个项目。",
+      "steps": "另测同项目经验被撤销，跨项目不泄漏私有内容，撤销后不再推荐，历史决定不能变成新授权。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "相同故障指纹出现在另一个项目，另测同项目经验被撤销，跨项目不泄漏私有内容，撤销后不再推荐，历史决定不能变成新授权",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "foreignProject": ":id",
+        "fingerprint": ":sha",
+        "revokedLesson": ":id",
+        "revocation": ":id"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "foreignFingerprint": "@fingerprint",
+        "removed": "@revokedLesson",
+        "observedRevocation": "@revocation",
+        "privateMatches": 0,
+        "afterRevocation": 0,
+        "reusedGrants": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "projectId != foreignProject"
+      ]
+    },
+    {
+      "id": "RET-16",
+      "phase": "pre",
+      "kind": "live",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。禁用 LLM 和宿主。",
+      "steps": "再提供可选分析建议，确定性报告、检查和既定恢复能独立运行，外部请求为零。建议不能直接改变执行。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "禁用 LLM 和宿主，再提供可选分析建议，确定性报告、检查和既定恢复能独立运行，外部请求为零。建议不能直接改变执行",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "hostEnabled": false,
+        "modelEnabled": false,
+        "report": ":sha",
+        "checks": ":sha",
+        "recovery": ":sha",
+        "advice": ":id"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "offlineReport": "@report",
+        "offlineChecks": "@checks",
+        "offlineRecovery": "@recovery",
+        "optionalAdvice": "@advice",
+        "externalRequests": 0,
+        "adviceWrites": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。"
+    },
+    {
+      "id": "RET-17",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。在待决定、已预留、外部已写未回执、效果待评估四个时点重启。",
+      "steps": "恢复到原检查点，外部写入和预算核销各最多一次。无法确认原效果时继续阻断。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "在待决定、已预留、外部已写未回执、效果待评估四个时点重启，恢复到原检查点，外部写入和预算核销各最多一次。无法确认原效果时继续阻断",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "restarts": 4,
+        "awaitingDecision": ":id",
+        "reserved": ":id",
+        "externalWithoutReceipt": ":id",
+        "pendingEvaluation": ":id",
+        "unresolved": "BLOCKED"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "restoredDecision": "@awaitingDecision",
+        "restoredReservation": "@reserved",
+        "restoredExternal": "@externalWithoutReceipt",
+        "restoredEvaluation": "@pendingEvaluation",
+        "externalWrites": 1,
+        "budgetSettlements": ":atMostOnce",
+        "blindRetries": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "awaitingDecision != reserved",
+        "reserved != externalWithoutReceipt",
+        "externalWithoutReceipt != pendingEvaluation",
+        "awaitingDecision != externalWithoutReceipt",
+        "awaitingDecision != pendingEvaluation",
+        "reserved != pendingEvaluation"
+      ]
+    },
+    {
+      "id": "RET-18",
+      "phase": "pre",
+      "kind": "fault",
+      "origin": "runtime-memory",
+      "setup": "使用本轮候选及 Runtime 生成的独立合成项目。持续注入相同阻塞。",
+      "steps": "尝试通过新子任务绕过重规划上限，冷却与累计预算跨重启生效，达到上限即停止相关动作并说明原因，无无限循环。从原账本、服务事件和对应原件独立取证，记录运行环境、项目、操作及证据摘要。",
+      "expected": "持续注入相同阻塞，尝试通过新子任务绕过重规划上限，冷却与累计预算跨重启生效，达到上限即停止相关动作并说明原因，无无限循环",
+      "evidence": [
+        "native.json",
+        "audit.json"
+      ],
+      "native": {
+        "workspaceId": ":id",
+        "projectId": ":id",
+        "environmentDigest": ":sha",
+        "sourceOperation": ":id",
+        "sourceDigest": ":sha",
+        "goal": ":id",
+        "obstruction": ":sha",
+        "childTask": ":id",
+        "limit": ":positive",
+        "replans": ":positive",
+        "cooldownMs": ":positive",
+        "cumulativeBudget": ":positive",
+        "restarted": true,
+        "stopReason": "REPLAN_LIMIT"
+      },
+      "audit": {
+        "workspace": "@workspaceId",
+        "project": "@projectId",
+        "environment": "@environmentDigest",
+        "originalOperation": "@sourceOperation",
+        "ledgerDigest": "@sourceDigest",
+        "implicitGrants": 0,
+        "originalGoal": "@goal",
+        "sameObstruction": "@obstruction",
+        "deniedChild": "@childTask",
+        "retainedLimit": "@limit",
+        "retainedCooldownMs": "@cooldownMs",
+        "retainedBudget": "@cumulativeBudget",
+        "afterLimit": 0,
+        "bypasses": 0
+      },
+      "cleanup": "核对全部外部效果并封存脱敏证据。只释放本例资源，保全记录不得删除。",
+      "compare": [
+        "replans <= limit",
+        "limit <= replans"
+      ]
     }
   ],
   "subscenarios": [

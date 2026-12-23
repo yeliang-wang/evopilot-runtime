@@ -1,6 +1,6 @@
 ---
 name: evopilot-runtime-expert
-description: Configure and operate an explicitly selected EvoPilot Runtime project lifecycle through its independent HTTP service; guide configuration, host delegation, OpenCode assignments, review and recovery.
+description: Configure and operate an explicitly selected EvoPilot Runtime project lifecycle through its independent HTTP service; guide configuration, host delegation, OpenCode assignments, project memory, retrospectives, review and recovery.
 ---
 
 Use for a project whose user has selected EvoPilot Runtime. That selection and
@@ -54,6 +54,13 @@ model key in conversation or use an agent statement as approval.
   [correction](references/correction.md). Separate observed facts from the
   hypothesis, and preserve independent authorized work without advancing a
   failed required gate.
+- For planning, resuming a project or reviewing a blocked run, read the
+  selected project's `orchestration.memory.search` and `orchestration.lesson.search`
+  when advertised. Follow “Project memory and plan review” in the configuration
+  guide. Compare the current goal and obligations to the original receipts.
+  Display blocking facts, missing evidence and the proposed change separately.
+  Use an independent decision card for each adjustment. Never treat a prior
+  lesson, a dismissed card, a closed window or a recommendation as consent.
 - For recorded token consumption by version, stage or task, follow
   [usage](references/usage.md). Use native reports, disclose coverage and unknown
   counts, and keep statistics independent of lifecycle and release decisions.

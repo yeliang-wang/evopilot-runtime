@@ -1,3 +1,5 @@
+import { createMemoryService } from './memory-service.js';
+import { MEMORY_READS, MEMORY_WRITES } from './operations.js';
 import { validateRole, modelBilling, authorizeModelChange, type ModelBinding, type ModelScope } from './profiles.js';
 import { buildRetrospective } from './retrospective.js';
 import { profileMetadataEndpoint, checkProfileConnection, runOpenCode, openCodeProcessDigest, type WorkerReceipt } from './worker.js';
@@ -30,7 +32,9 @@ const obj=(kind:string,id:string,value:unknown):StoredObject=>({kind,id,value});
 const runObject=(r:Run)=>obj(runs,r.instanceId,r);
 const mutation=(type:string,data:Record<string,unknown>,objects:StoredObject[]):MutationResult=>
   ({objects,value:{...data,releaseAuthorized:false},event:{type,data}});
-const permission=(op:string):Permission=>op==='orchestration.budget.extend'||op==='orchestration.profile.reconcile'?'decision.record':op==='orchestration.workflow.save'?'draft.write':
+const permission=(op:string):Permission=>
+  ['orchestration.adjustment.decide','orchestration.adjustment.evaluate','orchestration.adjustment.invalidate'].includes(op)?'decision.record':
+  op==='orchestration.budget.extend'||op==='orchestration.profile.reconcile'?'decision.record':op==='orchestration.workflow.save'?'draft.write':
   op==='orchestration.workflow.activate'?'definition.activate':'execution.request';
 function taskById(run:Run,id:string){
   return run.tasks.find(t=>t.pin.id===id)??reject('NOT_FOUND','Task not found in this instance',404);
@@ -101,6 +105,7 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
   }
   function read(actor:Principal,p:string,op:string,input:Record<string,unknown>,sessionProof?:string|string[]):unknown{
     authorize(actor,p,'read');
+    if(MEMORY_READS.some(x=>x===op))return memory.read(actor,p,op,input);
     if(op==='orchestration.profile.inspect'){
       exact(input,['role','scope']);
       const role=validateRole(input.role);
@@ -467,6 +472,7 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     // A caller must never reserve a revision that has not happened yet.
     if(expectedRevision!==store.revision(p))reject('REVISION_CONFLICT','Read current project revision',409);
     if(containsInlineSecret(canonical(input)))reject('INLINE_SECRET','Use protected bindings');
+    if(MEMORY_WRITES.some(x=>x===op))return save(()=>memory.write(actor,p,op,input));
     if(op==='orchestration.profile.reconcile'){
       exact(input,['checkId','bindingDigest']);
       const checkId=slug(input.checkId),key=requireDigest(input.bindingDigest),kind='orchestration-profile-check';
@@ -677,6 +683,7 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
   const inflight=new Map<string,Promise<void>>();
   let closed=false;
   const issues=new Map<string,string>();
+  const memory=createMemoryService(store,read);
   function current(p:string,run:Run){
     const who=currentPrincipal(store.root,ws,run.principalId)??reject('AUTHORITY_CHANGED','Principal unavailable',403);
     checkOwner(run,who);authorize(who,p,'execution.request');return who;
@@ -783,7 +790,16 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     const r=loadRun(store,p,instanceId);
     if(closed||r.control.state!=='ACTIVE')return;
     const actor=current(p,r);
-    for(const t of r.tasks){
+    const trigger=memory.trigger(actor,r);
+    if(trigger)await write(actor,p,'orchestration.retrospective.create',{instanceId},trigger,store.revision(p),()=>current(p,r));
+    // A reviewed policy may propose and reserve a scheduling-only change.
+    // Each transition uses its own durable request and rechecks the live facts.
+    for(let i=0;i<2&&!closed;i++){
+      const plan=memory.automatic(actor,r);
+      if(!plan)break;
+      await write(actor,p,plan.operation,plan.input,plan.requestId,store.revision(p),()=>current(p,r));
+    }
+    for(const t of memory.order(r)){
       if(closed)return;
       if(t.progress.phase==='OFFERED'&&t.pin.route==='opencode'){
         const id=slug(record(store.object(p,'orchestration-link',t.progress.attemptId!)).operationId);
@@ -826,5 +842,5 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
     })().catch(()=>{issues.set('scanner','RECOVERY_UNKNOWN');}).finally(()=>{scan=null;});
   },1500);
   timer.unref();
-  return {read,write,checkDelivery,async close(){closed=true;clearInterval(timer);await scan;await Promise.allSettled(inflight.values());}};
+  return {read,write,checkDelivery,async close(){closed=true;clearInterval(timer);await scan;await Promise.allSettled(inflight.values());memory.close();}};
 }

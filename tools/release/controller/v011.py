@@ -182,7 +182,7 @@ def gate(rs):
     pipeline = ['EQ-%02d' % n for n in range(1, 19)]
     require(roadmap.get('pipelineScenarios') == policy.get('pipelineScenarios') == pipeline
             and roadmap.get('pipelineReviewSha256') == policy['pipelineScope']['reviewSha256']
-            and policy.get('pre') == 89, 'Project pipeline scope mismatch')
+            and policy.get('pre') == 113, 'Project pipeline scope mismatch')
     self_policy = dict(caseId='SELF-01', phase='pre', projectId='evopilot-runtime', mode='COMPATIBLE',
                        distribution='immutable-source-ci', domain='persistent-owner', successSequence=1,
                        independentReadback=True, postContinuity='DEL-04', otherProjects=False, releaseAuthorized=False)
@@ -202,7 +202,7 @@ def gate(rs):
                     reuseWrites=False, prePublishProbe=True, expertGuides=list(EXPERT_GUIDES)),
             'Delivery repair scope drift')
     _expect(roadmap['qualification'], dict(**original['qualification'], requireCurrentToolDigest=True,
-                                          requireIndependentDecision=True, pre=89, post=['DEL-04'], deferred=[]),
+                                          requireIndependentDecision=True, pre=113, post=['DEL-04'], deferred=[]),
             'RS1 R3 qualification')
     inventory = read(GOV / 'acceptance.json')
     require(list(inventory['required']) == packet['acceptance'] == ['R%02d' % n for n in range(1, 13)]
@@ -210,13 +210,13 @@ def gate(rs):
             and inventory['required']['R12']['requiresLive'] is True, 'Engineering inventory mismatch')
     import acceptance_v011
     c = acceptance_v011.registry()
-    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 89
+    require(c['version'] == VERSION and len(set(c['pre'])) == len(c['pre']) == 113
             and canonical_sha(c['adapterOnlyPolicy']) == canonical_sha(adapter_policy)
             and c.get('projectMatrix') == matrix and c.get('crossProjectIsolation') is True
             and 'SELF-01' in c['pre'] and c['selfProduction'] == self_policy
             and 'PIPE-01' in c['pre'] and c.get('pipelineScenarios') == pipeline
             and 'DEL-04' not in c['pre'] and c['post'] == ['DEL-04'] and c['deferred'] == [],
-            'Require 89 pre-release cases and DEL-04 after publication')
+            'Require 113 pre-release cases and DEL-04 after publication')
     require(c.get('revision') == 'R3' and c.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'R3 requires all eight additional scenario receipts')
     require(canonical_sha(c['serviceIndependence']) == canonical_sha(roadmap['serviceIndependence'])
@@ -234,6 +234,45 @@ def check_model_change(policy, roadmap, target, contract):
                 for doc in (policy, roadmap, contract)) and 'LLM-08' in contract['pre']
             and policy['modelChangeScope']['decisionSha256'] == target['modelChangeDecisionDigest']
             == roadmap['modelChangeDecisionSha256'], 'LLM-08 branch or decision mismatch')
+
+
+def check_ui10(policy, roadmap, target, contract):
+    """Bind both Desktop paths and the two superseding evidence inputs."""
+    official = read(ROOT / 'governance/acceptance-v011.json')
+    product = read(ROOT / 'governance/target-v011.json')
+    scope = policy.get('ui10Scope', {})
+    expected = dict(caseId='UI-10', desktop='required', sameCandidate=True, sameProject=True,
+                    channels=['graph', 'natural', 'yaml'], validEffective='semanticDigest',
+                    unknownDraft='full-parsed-object', unknownField='preserved', unknownError='UNKNOWN_FIELD',
+                    unknownEffective='null', activation='denied-unchanged', replay='reject', serviceChange=False)
+    catalog = 'test/e2e-v0/cases/product/lifecycle-v011.json'
+    paths = {catalog, 'test/e2e-v0/product_v011.py'}
+    require(canonical_sha(scope) == 'sha256:c2f3252b5efca2ae2a659576469bdeaf02010a3cf9c6a7d8e8fe6bafb5956e63'
+            and scope['decisionSha256'] == roadmap.get('ui10DecisionSha256')
+            == target.get('ui10DecisionDigest') == product.get('ui10DecisionDigest')
+            and all(canonical_sha(doc.get('ui10Acceptance', {})) == canonical_sha(expected)
+                    for doc in (policy, roadmap, contract, official))
+            and {case['id'] for case in official['cases'] if case['phase'] == 'pre'} == set(contract['pre'])
+            and 'UI-10' in contract['pre'] and contract['post'] == ['DEL-04']
+            and len(contract['pre']) == 113 and len(official['subscenarios']) == 8,
+            'UI-10 Desktop draft qualification drift')
+    # Superseding evidence rules keep the reviewed UI-10 baseline immutable.
+    scope = policy['memoryScope']
+    require(canonical_sha(scope) == 'sha256:9fef872d05803a79c43b342004f6788f5d0febb73564d0120df66ba15c9eee88'
+            and scope['decisionSha256'] == roadmap['memoryDecisionSha256']
+            == target['memoryDecisionDigest'] == product['memoryDecisionDigest']
+            and all(canonical_sha(v['efficiencyPolicy']) == 'sha256:99939db9a2961f5f04cb52551a952e79943f7d07b4655fc5537b9573852ac91c'
+                    for v in (policy, roadmap, contract, official)), 'Memory scope or policy drift')
+    require(set(contract['memoryInputs']) == paths | {'test/ci/release-acceptance-v011.test.py',
+            'test/test-common/e2e/runner/acceptance_v011.py'}
+            and all(_pin(ROOT / name) == value for name, value in contract['memoryInputs'].items()),
+            'Memory verifier snapshot drift')
+    require(set(contract.get('ui10Inputs', {})) == paths
+            and contract['inputs'][catalog] == contract['memoryInputs'][catalog]
+            and canonical_sha(contract['ui10Inputs']) == 'sha256:b8ff69b4df0d84f7c8f53366f82379f0437ab78b5db22c2e20284e7ceae885ed'
+            and all(contract['ui10Inputs'][name] != policy['receiptSnapshot'][name]
+                    for name in paths),
+            'UI-10 verifier snapshot drift')
 
 
 def check_card_source(policy, roadmap, target, contract):
@@ -254,14 +293,17 @@ def check_card_source(policy, roadmap, target, contract):
                     and case in product['workPackets']['M11']['acceptance'] for case in ('UI-02', 'UI-10')),
             'UI-02 card or Desktop qualification drift')
     # The previous local amendment shares a Git baseline with the card repair.
-    # Bind its full manifest and retain its four out-of-scope inputs byte for byte.
+    # Keep the original manifest intact. Two files have later UI-10 pins.
+    check_ui10(policy, roadmap, target, contract)
+    current = contract['memoryInputs']
     pins = policy['receiptSnapshot']
     manifest = ''.join(f'{digest} {name}\n' for name, digest in pins.items()).encode()
     require(sha256(manifest).hexdigest() == scope['previousPins']
             and list(pins) == policy['receiptScope']['paths']
             and scope['source'] == policy['receiptScope']['source']
             and pins['governance/target-v011.json'] == scope['priorTarget']
-            and all(_pin(ROOT / name) == pins[name] for name in pins.keys() - set(scope['paths'])),
+            and all(_pin(ROOT / name) == current.get(name, pins[name])
+                    for name in pins.keys() - set(scope['paths'])),
             'MODEL-RECEIPTS snapshot drift')
 
 
@@ -270,7 +312,8 @@ def check_service_guides(contract, root):
     count = len(contract['pre'])
     guides = (('docs/runtime-v011-preview.md', r'(\d+) pre-publication cases'),
               ('docs/zh-CN/runtime-v011-preview.md', r'发布前(?:共)?\s*(\d+)\s*项'),
-              ('test/e2e-v0/README.md', r'发布前(?:共)?\s*(\d+)\s*项'))
+              ('test/e2e-v0/README.md', r'发布前(?:共)?\s*(\d+)\s*项'),
+              ('test/e2e-v0/README-v011.md', r'\| candidate \| (\d+) \|'))
     for name, pattern in guides:
         path = root / name
         require(path.is_file() and path.resolve() == path, 'Missing service guide')
@@ -337,6 +380,62 @@ def runtime_project_review(project, protocol):
     return dict(projectId=project['projectId'], mode=project['mode'], schema=wire.SCHEMA,
                 scope='offline-plan-only', onboarding='REQUIRED_BEFORE_S3', registration='NOT_EVALUATED',
                 planDigest=wire.digest(plan), releaseAuthorized=False)
+
+
+def reserved_local_review(directory, resolve, subject, request_id, checkpoint, tool):
+    """Bounded synthetic checkpoint review. The owner supplies the grant resolver, never the job."""
+    import sqlite3
+    import time
+    _private(directory, directory=True)
+    fields = {'workspace', 'project', 'actor', 'revision', 'policyDigest', 'toolDigest', 'action', 'synthetic'}
+    require(set(subject) == fields and subject['action'] == 'review-synthetic-checkpoint'
+            and subject['synthetic'] is True and subject['project'] in ('relay', 'parcel', 'catalog', 'rules')
+            and type(subject['revision']) is int and subject['revision'] > 0
+            and all(re.fullmatch('[a-z][a-z0-9-]{0,63}', v) for v in (request_id, subject['workspace'], subject['actor']))
+            and subject['toolDigest'] == tool and re.fullmatch('sha256:[a-f0-9]{64}', tool)
+            and subject['policyDigest'] == canonical_sha(read(GOV / 'roadmap-v011.json')['efficiencyPolicy']),
+            'Unsupported local operation')
+    def decision():
+        row = resolve(dict(subject))
+        require(isinstance(row, dict) and set(row) == {'grantId', 'scope', 'root', 'expires', 'limit'}
+                and row['root'] == str(directory) and row['scope'] == canonical_sha(subject)
+                and re.fullmatch('[a-z][a-z0-9-]{0,63}', row['grantId'])
+                and type(row['expires']) is int and row['expires'] > time.time()
+                and type(row['limit']) is int and 0 < row['limit'] <= 100, 'Missing or expired reusable grant')
+        return row
+    grant = decision()
+    path = directory / 'local-review.sqlite'
+    try:
+        os.close(os.open(path, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600))
+    except FileExistsError:
+        pass
+    _private(path)
+    key = canonical_sha(dict(subject=subject, checkpoint=checkpoint, decision=grant))
+    with closing(sqlite3.connect(path, timeout=2)) as db:
+        db.execute('PRAGMA trusted_schema=OFF')
+        db.execute('PRAGMA synchronous=FULL')
+        db.execute('CREATE TABLE IF NOT EXISTS uses(grantId TEXT, requestId TEXT, pin TEXT, authority TEXT, result TEXT, PRIMARY KEY(grantId,requestId))')
+        with db:
+            db.execute('BEGIN IMMEDIATE')
+            require(canonical_sha(decision()) == canonical_sha(grant), 'Grant changed')
+            args = (grant['grantId'], request_id)
+            prior = db.execute('SELECT pin,result FROM uses WHERE grantId=? AND requestId=?', args).fetchone()
+            if prior:
+                require(prior[0] == key, 'Request conflict')
+                require(prior[1] is not None, 'Unresolved review')
+                return json.loads(prior[1])
+            rows = db.execute('SELECT authority,result FROM uses WHERE grantId=?', args[:1]).fetchall()
+            require(all(v == canonical_sha(grant) and r is not None for v, r in rows), 'Unresolved or changed grant')
+            require(len(rows) < grant['limit'], 'Review limit reached')
+            db.execute('INSERT INTO uses VALUES(?,?,?,?,NULL)', (*args, key, canonical_sha(grant)))
+        # An interruption after this point leaves a reservation. Never repeat it implicitly.
+        import acceptance_v011
+        result = review_checkpoint(acceptance_v011.registry(), read(GOV / 'roadmap-v011.json')['preparationGroups'],
+                                   checkpoint['expected'], checkpoint['observed'])
+        with db:
+            require(canonical_sha(decision()) == canonical_sha(grant), 'Grant changed')
+            db.execute('UPDATE uses SET result=? WHERE grantId=? AND requestId=?', (json.dumps(result), *args))
+        return result
 
 
 def preparation(contract, groups, *, observed=(), paired=()):

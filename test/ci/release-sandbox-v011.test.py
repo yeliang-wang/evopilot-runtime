@@ -162,6 +162,154 @@ class VersionTest(PrivateTest):
 
 
 class PreparationTest(PrivateTest):
+    def test_scoped_local_review_quota_and_unknown(self):
+        from common.store import canonical_sha
+        tool = 'sha256:'+'a'*64
+        subject = dict(workspace='isolated', project='relay', actor='tester', revision=1,
+                       policyDigest=canonical_sha(current.read(current.GOV/'roadmap-v011.json')['efficiencyPolicy']),
+                       action='review-synthetic-checkpoint', synthetic=True, toolDigest=tool)
+        grant = dict(grantId='sample', scope=canonical_sha(subject), root=str(self.root),
+                     expires=int(time.time())+120, limit=1)
+        def invoke(key='first', args=subject, value=1):
+            return current.reserved_local_review(self.root, lambda _: grant, args, key,
+                                                 dict(expected={}, observed={'test':value}), tool)
+        with patch.object(current, 'review_checkpoint', return_value={'formalAcceptance':False}) as review:
+            self.assertEqual(invoke(), invoke())
+            self.assertEqual(review.call_count, 1)
+            for kw in (dict(key='second'), dict(value=2), dict(args=dict(subject, revision=2)),
+                       dict(args=dict(subject, action='publish')),dict(args=dict(subject, synthetic=False))):
+                with self.assertRaises(ValueError):
+                    invoke(**kw)
+            with patch.dict(grant, expires=1), self.assertRaises(ValueError):
+                invoke()
+            grant.update(grantId='interrupted',limit=2)
+            review.side_effect = ValueError('interrupt')
+            with self.assertRaisesRegex(ValueError, 'interrupt'):
+                invoke()
+            for key in ('first','second'):
+                with self.assertRaisesRegex(ValueError, 'Unresolved'):
+                    invoke(key)
+            self.assertEqual(review.call_count, 2)
+
+    def test_memory_membership_and_scope(self):
+        import acceptance_v011
+        contract = acceptance_v011.registry()
+        policy = contract['efficiencyPolicy']
+        added = ['MEM-%02d'%i for i in range(1,11)] + ['RET-%02d'%i for i in range(5,19)]
+        self.assertEqual(added, contract['pre'][89:])
+        self.assertFalse(set(added).intersection(policy['eligible']))
+        self.assertEqual(set(added).intersection(policy['layers']['L3']), {'MEM-03','RET-11'})
+        self.assertEqual(sorted(k for layer,ids in policy['layers'].items() if layer!='L0' for k in ids),
+                         sorted(contract['pre']+contract['post']+['R3-'+k for k in contract['requiredSubscenarios']]))
+
+    def test_ui10_policy_rejects_scope_and_observation_drift(self):
+        import acceptance_v011
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        contract = acceptance_v011.registry()
+        check = lambda: current.check_ui10(policy, roadmap, target, contract)
+        check()
+        for doc, patch_data in (
+                (policy['ui10Scope'], dict(paths=[])),
+                (policy['ui10Acceptance'], dict(unknownEffective='digest')),
+                (roadmap['ui10Acceptance'], dict(desktop='mock')),
+                (target, dict(ui10DecisionDigest='')),
+                (contract['ui10Acceptance'], dict(sameCandidate=1)),
+                (contract['ui10Inputs'], {'test/e2e-v0/product_v011.py': '0' * 64})):
+            with self.subTest(change=patch_data), patch.dict(doc, patch_data), self.assertRaises(ValueError):
+                check()
+
+    def test_ui10_replays_original_bytes_and_requires_independent_denials(self):
+        import acceptance_v011
+        ui = acceptance_v011.product
+        # Local compiler controls cannot produce Desktop or publication evidence.
+        setup = """
+import {lifecycle,yaml} from './test/fixtures/lifecycle-v090.mjs';
+import {editWorkflowBranch} from './dist/orchestration/widgets.js';
+import {parse} from 'yaml';
+const result={};
+for(const name of ['valid','unknown']){
+  const data=lifecycle();
+  if(name==='unknown')data['x-extra']={nested:{label:'保留',enabled:false}};
+  const initial=yaml(data), graph=editWorkflowBranch(initial,'feature/ui10');
+  const natural=initial.replace('defaultBranch: synthetic-fixture','defaultBranch: feature/ui10');
+  result[name]={initial,graph,natural,yaml:yaml(parse(graph))};
+}
+console.log(JSON.stringify(result));
+"""
+        sources = json.loads(subprocess.check_output(['node', '--no-warnings', '--input-type=module', '-e', setup],
+                                                     cwd=current.ROOT, env={'PATH': os.environ['PATH']}))
+        replay = ui._ui10_replay('alpha', 'feature/ui10', 'x-extra', sources)
+        for group, items in sources.items():
+            for channel, source in items.items():
+                (self.root / f'{group}-{channel}.yaml').write_bytes(source.encode())
+        subject = {k: 'test-' + k for k in ui.SUBJECT}
+        plan = ui.canonical_sha(dict(project='alpha', branch='feature/ui10', key='x-extra', active='a'*64,
+            valid=replay['rows']['valid-initial']['source'], unknown=replay['rows']['unknown-initial']['source']))[7:]
+        semantic = replay['rows']['valid-graph']['semantic'][7:]
+        unknown = replay['unknown'][7:]
+        draft = replay['rows']['unknown-yaml']['draft'][7:]
+        native = dict(subject, capturedAt='2026-01-02T00:00:00Z', facts=dict(
+                                          plan=plan, originalActive='a'*64, graph=semantic, natural=semantic, yaml=semantic, draft=draft,
+                                          unknownBefore=unknown, unknownAfter=unknown))
+        audit = dict(facts=dict(active='a'*64, reviewedPlan=plan, preserved=unknown, effective=semantic, draftReadback=draft))
+        rows = {}
+        trace = dict(schema='runtime-ui10-roundtrip/v1', subject=subject, project='alpha', branch='feature/ui10',
+                     unknownKey='x-extra', activeBefore='a'*64, activeAfter='a'*64, rows=rows)
+        for group in ('valid', 'unknown'):
+            valid = group == 'valid'
+            for channel, action in [('graph', 'card.branch'), ('natural', 'expert.edit'), ('yaml', 'yaml.export')]:
+                name = group + '-' + channel
+                obs = replay['rows'][name]
+                denial = None
+                issues = []
+                if not valid:
+                    ref = replay['denials'][channel]
+                    issues = ref['issues']
+                    result = dict(status='BLOCKED', revisionId=ref['revisionId'], activeRevisionId='sha256:'+'a'*64,
+                                  semanticDigest=None, issues=issues, executionAuthorized=False, releaseAuthorized=False)
+                    denial = dict(projectId='alpha', requestId=name+'-blocked', revision=len(rows)+1,
+                                  operation='lifecycle.definition.save-and-activate', principalId='test-owner',
+                                  requestDigest=ref['requestDigest'], result=result, at='2026-01-01T00:00:00Z')
+                    audit['facts'][channel+'Receipt'] = ui.canonical_sha(denial)[7:]
+                check = dict(receiptId=name+'-check', source=obs['source'], ready=valid,
+                             effective=obs['semantic'], issues=issues, validationDigest='b'*64 if valid else None)
+                source = group + ('-graph' if channel == 'yaml' else '-initial')
+                rows[name] = dict(subject=subject, project='alpha', action=action, **obs,
+                                  input=replay['rows'][source]['source'], hostEvent=name+'-host',
+                                  validation=check, denial=denial)
+        def verify():
+            (self.root / 'roundtrip.json').write_text(json.dumps(trace))
+            receipts = []
+            ui._verify_ui10(self.root, native, audit, receipts)
+            self.assertEqual(len(receipts), 15)
+        verify()
+        row = rows['unknown-natural']
+        for obj, change in (
+                (trace, dict(rows={k:v for k,v in rows.items() if k!='unknown-yaml'})),
+                (trace, dict(activeAfter='b'*64)),
+                (trace, dict(subject=dict(subject, sourceCommit='different'))),
+                (row, dict(project='other')), (row, dict(action='card.branch')),
+                (row, dict(semantic=semantic)), (row, dict(draft=rows['valid-natural']['draft'])),
+                (row['denial']['result'], dict(status='ACTIVE')), (row['denial']['result'], dict(issues=[])),
+                (row['denial'], dict(requestDigest='0'*64)), (row['denial'], dict(projectId='other')),
+                (row['denial'], dict(revision=rows['unknown-graph']['denial']['revision'])),
+                (audit['facts'], dict(graphReceipt='0'*64)), (audit['facts'], dict(reviewedPlan='0'*64)),
+                (row['validation'], dict(effective='0'*64)), (row['validation'], dict(ready=0)),
+                (row, dict(hostEvent=rows['valid-natural']['hostEvent'])),
+                (audit['facts'], dict(effective='0'*64))):
+            with self.subTest(keys=list(change)), patch.dict(obj, change), self.assertRaises(ValueError):
+                verify()
+        path = self.root / 'unknown-natural.yaml'
+        text = sources['unknown']['natural']
+        for bad in (sources['unknown']['initial'], sources['valid']['natural'],
+                    text.replace('保留', 'changed'), text.replace('x-extra:', 'x-altered:'),
+                    text.replace('enabled: false', 'enabled: true'), text+'x-extra: {}\n'):
+            with self.subTest(length=len(bad)), self.assertRaises(ValueError):
+                path.write_bytes(bad.encode())
+                verify()
+
     def test_card_source_retains_desktop_and_the_local_receipt_baseline(self):
         import acceptance_v011
         policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
@@ -200,7 +348,7 @@ class PreparationTest(PrivateTest):
         self.assertEqual(scope['decisionSha256'], current.read(current.GOV / 'target-v011.json')['receiptDecisionDigest'])
         self.assertFalse(any(name.startswith('src/') for name in scope['paths']))
         self.assertEqual((len(contract['pre']), len(contract['requiredSubscenarios']), contract['post']),
-                         (89, 8, ['DEL-04']))
+                         (113, 8, ['DEL-04']))
 
     def test_stream_compatibility_preserves_real_dual_role_gate(self):
         import acceptance_v011
@@ -213,7 +361,7 @@ class PreparationTest(PrivateTest):
         for document in (contract, policy, roadmap):
             self.assertEqual(current.canonical_sha(document['streamAcceptance']), current.canonical_sha(expected))
         self.assertIn('LLM-01', contract['pre'])
-        self.assertEqual(len(contract['pre']), 89)
+        self.assertEqual(len(contract['pre']), 113)
         scope = policy['streamScope']
         self.assertEqual(scope['decisionSha256'], target['streamDecisionDigest'])
         self.assertEqual(scope['decisionSha256'], roadmap['streamDecisionSha256'])
@@ -237,14 +385,14 @@ class PreparationTest(PrivateTest):
     def test_service_guides_reject_stale_duplicated_or_incomplete_current_inventory(self):
         import acceptance_v011
         contract = acceptance_v011.registry()
-        for name in ('docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md', 'test/e2e-v0/README.md'):
+        for name in ('docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md', 'test/e2e-v0/README.md', 'test/e2e-v0/README-v011.md'):
             dst = self.root / name
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(current.ROOT / name, dst)
         current.check_service_guides(contract, self.root)
         for path in self.root.rglob('*.md'):
             old = path.read_text()
-            for changed in (old.replace('89', '88'), old + '\n' + old, old.replace('SELF-01', '')):
+            for changed in (old.replace('113', '112').replace('89', '88'), old + '\n' + old, old.replace('SELF-01', '')):
                 path.write_text(changed)
                 with self.subTest(path=path.name), self.assertRaises(ValueError):
                     current.check_service_guides(contract, self.root)
@@ -256,7 +404,7 @@ class PreparationTest(PrivateTest):
         groups = current.read(current.GOV / 'roadmap-v011.json')['preparationGroups']
         result = current.preparation(contract, groups)
         self.assertEqual({k: len(v) for k, v in result['byResource'].items()},
-                         dict(desktop=14, model=13, serviceBindings=1, humanDecision=2, selfProduction=1, other=58))
+                         dict(desktop=8, browser=7, model=13, serviceBindings=1, humanDecision=2, selfProduction=1, other=81))
         self.assertEqual(result['missing'], len(contract['pre']))
         self.assertFalse(result['releaseAuthorized'] or result['formalAcceptance'])
         for key in ['HOST-02', 'DEL-04']:
@@ -876,6 +1024,118 @@ class R2DeliveryTests(PrivateTest):
             digest.return_value.hexdigest.return_value = 'stale'
             with self.assertRaisesRegex(ValueError, 'Unbound post-release'):
                 resume()
+
+
+class ProjectEvidenceTest(PrivateTest):
+    """Synthetic replay controls only. No physical client, provider or release effects."""
+
+    def setUp(self):
+        super().setUp()
+        import acceptance_v011
+        self.product = acceptance_v011.product
+        self.rows = current.read(acceptance_v011.SCENARIOS)['cases']
+        self.cases = {row['id']: row for row in self.rows}
+
+    def test_qualification_scope(self):
+        validate = self.product.qualification_contract
+        validate(self.rows)
+        for key, changes in [
+                ('UI-01', dict(evidence=['native.json', 'audit.json'])),
+                ('UI-05', dict(origin='desktop')),
+                ('UI-11', dict(evidence=['native.json', 'audit.json', 'capture.png'])),
+                ('MEM-03', dict(kind='fault')), ('RET-11', dict(origin='browser')),
+                ('AUTH-05', dict(kind='live')), ('LLM-08', dict(kind='fault')),
+                ('DEL-04', dict(compare=[]))]:
+            with self.subTest(case=key), patch.dict(self.cases[key], changes), self.assertRaises(ValueError):
+                validate(self.rows)
+        with self.assertRaises(ValueError):
+            validate(self.rows[:-1])
+
+    def test_card_and_host_events_are_bound_and_ordered(self):
+        product = self.product
+        time = '2026-01-01T12:00:00Z'
+        for key in (*product.CARD_ROUTES, *product.HOST_ROUTES):
+            subject = {k: 'case-' + k for k in product.SUBJECT}
+            subject['caseId'] = key
+            events = []
+            facts = dict(projectId='demo')
+            if key in product.CARD_ROUTES:
+                name = 'card.json'
+                facts.update(client='playwright', resourceSha256='a'*64)
+                trace = dict(schema='runtime-card-journey/v1', transport='http-mcp', resourceSha256='a'*64)
+                sequence = ['select/runtime.card.select', 'select/runtime.status', 'select/lifecycle.instance.list']
+                for action in product.CARD_ROUTES[key]:
+                    sequence.append(action)
+                    if action.startswith('confirm/'):
+                        sequence.extend(['confirm/runtime.receipt.read', 'confirm/runtime.status'])
+                for index, item in enumerate(sequence):
+                    action, operation = item.split('/')
+                    events.append(dict(action=action, operation=operation, at=time,
+                                       requestSha256=f'{index:064x}', responseSha256=f'{index+100:064x}'))
+            else:
+                name = 'host.json'
+                facts.update(client='codex-desktop', textOperation='op2', pending='op1')
+                trace = dict(schema='runtime-desktop-journey/v1', os='darwin')
+                for index, action in enumerate(product.HOST_ROUTES[key]):
+                    events.append(dict(action=action, hostEventId='event'+str(index), receiptId='receipt'+str(index),
+                                       operation='op'+str(index), at=time))
+            trace.update(events=events, subject=subject, projectId='demo', client=facts['client'])
+            native = dict(subject, facts=facts, capturedAt=time)
+            path = self.root / name
+            def verify():
+                path.write_text(json.dumps(trace))
+                path.chmod(0o600)
+                digest = product.sha256(path)
+                facts['traceSha256'] = digest[7:]
+                product._verify_journey(self.root, native, {name: digest}, [])
+            with self.subTest(case=key):
+                verify()
+                for obj, change in [(trace, dict(projectId='other')), (events[-1], dict(at='2026-01-01T12:01:00Z')),
+                                    (events[-1], dict(action='unrelated')), (trace, dict(events=events[:-1]))]:
+                    with patch.dict(obj, change), self.assertRaises(ValueError):
+                        verify()
+
+    def test_memory_source_matching_and_no_implicit_grants(self):
+        product = self.product
+        candidate = dict(artifactSha256='a'*64)
+        for key in product.MEMORY_CASES:
+            row = self.cases[key]
+            native, audit = {}, {}
+            values = dict(candidate)
+            for group, facts in [('native', native), ('audit', audit)]:
+                for field, spec in row[group].items():
+                    if isinstance(spec, str) and spec.startswith('@'):
+                        value = values[spec[1:]]
+                    else:
+                        value = {':id': 'test-' + field, ':sha': product.canonical_sha({'name': field})[7:],
+                                 ':positive': len(values) + 1, ':count': 0, ':atMostOnce': 1,
+                                 ':disposition': 'RECONCILE'}.get(spec, spec)
+                    facts[field] = values[field] = value
+            if key == 'MEM-02':
+                native['delivered'] = native['distinctEvents'] + native['duplicates']
+            if key == 'RET-05':
+                native.update(before=2, threshold=3, distinctAttempts=3)
+                audit.update(attemptCount=3, thresholdCount=3)
+            if key == 'RET-18':
+                native['replans'] = native['limit']
+            with self.subTest(case=key):
+                product.check_facts(row, candidate, 'run', native, audit)
+                for change in (dict(ledgerDigest='0'*64), dict(implicitGrants=False), dict(project='other')):
+                    with patch.dict(audit, change), self.assertRaises(ValueError):
+                        product.check_facts(row, candidate, 'run', native, audit)
+
+    def test_interruption_needs_a_single_prior_completion(self):
+        facts = dict(completedAt='2026-01-01T12:00:00Z', pausedAt='2026-01-01T12:01:00Z',
+                     recoveredAt='2026-01-01T12:02:00Z', settledAt='2026-01-01T12:03:00Z')
+        native = dict(facts=facts, capturedAt=facts['settledAt'])
+        self.product._verify_interruption(native)
+        for change in [dict(completedAt=facts['settledAt']), dict(recoveredAt=facts['pausedAt']),
+                       dict(settledAt=facts['pausedAt'])]:
+            with patch.dict(facts, change), self.assertRaises(ValueError):
+                self.product._verify_interruption(native)
+
+
+
 
 
 if __name__ == '__main__':

@@ -186,7 +186,7 @@ async function setup(t,concurrency=1,routes){
   const restart=async fn=>{await server.close();server=null;const s=new RuntimeStore(root,workspaceId);
     try{fn?.(s);}finally{s.close();}await start();};
   return {root,post,read,write,envelope,sessionProof,protect,activate,restart,bindings,workflow,git,repository,baseCommit,agent,config,
-    origin:server.url,headers:headers('operator'),
+    get origin(){return server.url;},headers:headers('operator'),
     async client(){
       const c=new Client({name:'test-neutral-client',version:'1'},{capabilities:{}});
       await c.connect(new StreamableHTTPClientTransport(new URL(server.url+'/mcp'),{requestInit:{headers:headers('operator')}}));
@@ -899,4 +899,117 @@ test('RET-01 selects only the first accepted start in the original project, inst
   const finished=append('task-reconciled',{state:'VERIFIED'});
   assert.deepEqual(inspect(),{attemptId,route:'opencode',queuedMs:Date.parse(queue.at),
     startMs:Date.parse(started.at),endMs:Date.parse(finished.at)});
+});
+
+test('Memory resumes an unsettled host observation through CLI and MCP without replaying the offer',async t=>{
+  const f=await setup(t);
+  await f.activate();
+  const {operationId}=await f.write('orchestration.task.prepare',{instanceId,taskId:'task'});
+  const request=await f.envelope('orchestration.retrospective.create',{instanceId});
+  const original=await f.post(request);
+  const {report}=original.result;
+  assert.deepEqual(report.blocked,['task']);
+  assert.equal(report.observations[0].operationId,operationId);
+  assert.equal(report.diagnosis,'AWAITING_HOST');
+  assert.equal(report.attempts,0);
+  assert.equal(report.tokens,null);
+  assert.equal(report.workMs,null);
+  await f.restart();
+  assert.deepEqual(await f.post(request),original);
+  const c=await f.client();
+  try{
+    const query={projectId,operation:'orchestration.memory.search',input:{reportId:report.id}};
+    const reply=await c.callTool({name:'runtime_read',arguments:query});
+    assert.ok(!reply.isError,reply.content[0].text);
+    const page=JSON.parse(reply.content[0].text).result;
+    assert.equal(page.records.length,1);
+    assert.equal(page.records[0].receiptDigest,hash(original));
+    assert.equal(page.records[0].instanceId,instanceId);
+    const {promisify}=await import('node:util'),{execFile}=await import('node:child_process');
+    const ref=join(f.root,'test-client.json'),body=join(f.root,'test-request.json');
+    writeFileSync(ref,JSON.stringify({schema:'runtime-client-credential/v1',workspaceId,projectId,
+      principalId:actor.id,token:f.headers.authorization.slice(7)}),{mode:0o600});
+    writeFileSync(body,JSON.stringify(query),{mode:0o600});
+    const {stdout}=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../../dist/server/cli.js',import.meta.url)),
+      'request','--url',f.origin,'--project',projectId,'--token-ref',ref,'--request-ref',body],{timeout:15000});
+    assert.deepEqual(JSON.parse(stdout).result.records,page.records);
+    assert.deepEqual(await f.read('orchestration.memory.read',{id:page.records[0].id}),page.records[0]);
+    assert.equal((await f.read('orchestration.run.inspect',{instanceId})).status[0].operationId,operationId);
+    assert.equal((await f.read('runtime.status')).revision,original.revision);
+  }finally{await c.close();}
+});
+
+test('A change of acceptance is advisory only, independent rejection is revision-bound across restart',async t=>{
+  const f=await setup(t);
+  await f.activate();
+  const {reportId}=await f.write('orchestration.retrospective.create',{instanceId});
+  const action='CHANGE_ACCEPTANCE';
+  const preview=await f.read('orchestration.adjustment.preview',{instanceId,action});
+  assert.equal(preview.applicable,false);
+  assert.equal(preview.dispatches,0);
+  const {proposalId,digest}=await f.write('orchestration.adjustment.propose',{instanceId,reportId,action});
+  const input={instanceId,proposalId,expectedDigest:digest,decision:'APPROVE'};
+  const approval=await f.envelope('orchestration.adjustment.decide',input);
+  await f.post(approval,'operator',403);
+  assert.equal((await f.post(approval,'reviewer',403)).code,'ADJUSTMENT_SCOPE');
+  const denied=await f.envelope(approval.operation,{...input,decision:'REJECT'});
+  await f.post({...denied,input:{...denied.input,expectedDigest:hash('other')}},'reviewer',409);
+  const [a,b]=await Promise.all([f.post(denied,'reviewer'),f.post(denied,'reviewer')]);
+  assert.deepEqual(a,b);
+  assert.equal(a.result.state,'REJECTED');
+  assert.equal((await f.post(approval,'reviewer',409)).code,'REVISION_CONFLICT');
+  await f.restart();
+  const view=await f.read('orchestration.adjustment.preview',{instanceId,proposalId});
+  assert.equal(view.status,'REJECTED');
+  assert.equal(view.digest,a.result.digest);
+  assert.deepEqual(await f.post(denied,'reviewer'),a);
+  assert.equal(await f.read('orchestration.budget.inspect'),null);
+  assert.deepEqual((await f.read('orchestration.lesson.search')).lessons,[]);
+  assert.deepEqual((await f.read('orchestration.retrospective.read',{instanceId})).adjustment,a.result.adjustment);
+});
+
+test('Memory rejects stale proposal inputs and client-supplied execution facts without issuing a second task',async t=>{
+  const f=await setup(t);
+  await f.activate();
+  const {reportId}=await f.write('orchestration.retrospective.create',{instanceId});
+  const {operationId}=await f.write('orchestration.task.prepare',{instanceId,taskId:'task'});
+  const request=await f.envelope('orchestration.adjustment.propose',{instanceId,reportId});
+  assert.equal((await f.post(request,'operator',409)).code,'STALE_ADJUSTMENT');
+  await f.post({...request,input:{...request.input,automatic:true}},'operator',400);
+  assert.equal((await f.read('orchestration.run.inspect',{instanceId})).status[0].operationId,operationId);
+  assert.equal((await f.read('runtime.status')).revision,request.expectedRevision);
+});
+
+test('RET-06 observations survive idle polling and restart with one trigger and no external dispatch',{timeout:20000},async t=>{
+  const f=await setup(t);
+  writeFileSync(join(f.root,'improvement-'+projectId+'.json'),JSON.stringify({
+    schema:'runtime-improvement/v1',workspaceId,projectId,automatic:false,expiresAt:Date.now()+60000,
+    repeat:3,stallMs:1,cooldownMs:50,maxReplans:1}),{mode:0o600});
+  await f.activate(false);
+  let report;
+  for(let i=0;!report&&i<80;i++){
+    await new Promise(resolve=>setTimeout(resolve,100));
+    ({report}=await f.read('orchestration.retrospective.read',{instanceId}));
+  }
+  assert.equal(report.diagnosis,'NO_PROGRESS');
+  assert.equal(report.attempts,0);
+  assert.deepEqual(report.unknown,[]);
+  await f.restart();
+  await new Promise(resolve=>setTimeout(resolve,1800));
+  const page=await f.read('orchestration.memory.search',{type:'retrospective-created'});
+  assert.equal(page.records.length,1);
+  assert.equal(page.records[0].reportId,report.id);
+  assert.equal(await f.read('orchestration.budget.inspect'),null);
+  assert.equal((await f.read('orchestration.run.inspect',{instanceId})).run.tasks[0].progress.phase,'PENDING');
+  assert.equal((await f.read('orchestration.retrospective.read',{instanceId})).adjustment,null);
+});
+
+test('RET-07 CI classification requires an observed cause, unknown external effects force readback',async()=>{
+  const {ciDiagnosis}=await import('../../dist/orchestration/monitor.js');
+  assert.equal(ciDiagnosis('FAILED','RUNNER_CAPACITY_CANCELLED',0),'ENVIRONMENT');
+  assert.equal(ciDiagnosis('FAILED','COMPILATION_FAILED',1),'PRODUCT');
+  assert.equal(ciDiagnosis('UNKNOWN','COMPILATION_FAILED',1),'RECONCILE');
+  assert.equal(ciDiagnosis('FAILED','CANCELLED',0),'UNCLASSIFIED');
+  assert.equal(ciDiagnosis('FAILED','COMPILATION_FAILED',0),'UNCLASSIFIED');
+  assert.equal(ciDiagnosis('CI_RUNNING',null,0),null);
 });

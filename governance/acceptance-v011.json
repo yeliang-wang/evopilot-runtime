@@ -450,6 +450,126 @@
       "id": "SELF-01",
       "phase": "pre",
       "observe": "以源码 CI 原包将 Runtime 自身作为首个生产项目接入，独立核对正式域、真实发布准备、重启对账与清理，发布后沿用原登记"
+    },
+    {
+      "id": "MEM-01",
+      "phase": "pre",
+      "observe": "将同一次运行的任务、CI、回执和文件证据关联，用原服务、Python 账本和文件摘要逐项核对，可由目标追到原操作，无串项目"
+    },
+    {
+      "id": "MEM-02",
+      "phase": "pre",
+      "observe": "原账本写入后终止索引进程，再投递乱序、重复和冲突事件，重启补齐且每项只出现一次，冲突和缺口可见，原作业执行计数不变"
+    },
+    {
+      "id": "MEM-03",
+      "phase": "pre",
+      "observe": "真实 Runtime 重启，更换客户端并断开原宿主，经授权的 HTTP MCP 和 CLI 读到同一目标、未决项及证据，原宿主私有会话不可用时仍成功"
+    },
+    {
+      "id": "MEM-04",
+      "phase": "pre",
+      "observe": "两项目使用相同任务编号，尝试跨项目搜索及撤销读取权限，无权主体无法查询标题、数量或原件。撤销后旧引用无法继续读取"
+    },
+    {
+      "id": "MEM-05",
+      "phase": "pre",
+      "observe": "插入合成敏感标记及含指令的诊断日志，持久化记忆、检索、导出、模型上下文与页面不含标记。日志文字不触发执行"
+    },
+    {
+      "id": "MEM-06",
+      "phase": "pre",
+      "observe": "修改、删除证据原件，另设历史仅有摘要的样本，标记损坏、缺失或仅摘要并取消相应复核资格，保留原失败历史，不推算原文"
+    },
+    {
+      "id": "MEM-07",
+      "phase": "pre",
+      "observe": "日志到期、处于保全期与正式审计材料并存，仅清理到期且可清理的记录，保留审计、决定、保全原件及清理回执"
+    },
+    {
+      "id": "MEM-08",
+      "phase": "pre",
+      "observe": "同一记忆跨安装更新，切换候选，原路径被另一个项目占用，身份与登记一致时可找回历史，项目同名或仅路径相同不能继承，旧审批不移交"
+    },
+    {
+      "id": "MEM-09",
+      "phase": "pre",
+      "observe": "从已发布 v0.10 原包和开发候选分别演练迁移、中断及还原，对比原始回执、序列、未决操作、备份摘要。中断期间零派发，回退无重复写入"
+    },
+    {
+      "id": "MEM-10",
+      "phase": "pre",
+      "observe": "删除隔离副本的可重建索引并恢复，另设权威记录缺失对照，可重建内容与原记录一致，缺失决定明确标未知，备份恢复后核对原件，不生成虚假决定"
+    },
+    {
+      "id": "RET-05",
+      "phase": "pre",
+      "observe": "同一错误在配置阈值前后重复出现，并重放原事件，阈值前不触发，达到时仅一个报告，次数来自不同尝试"
+    },
+    {
+      "id": "RET-06",
+      "phase": "pre",
+      "observe": "构造排队、等待审批、长期未结算、主机离线及正常长任务，未结算任务进入报告，心跳不伪造进展，等人和断连单列，无法定因时标未知"
+    },
+    {
+      "id": "RET-07",
+      "phase": "pre",
+      "observe": "对照 CI 零步骤资源取消、确定的编译失败和外部结果未知，分别归类为环境、产品和待对账，原运行 ID 可核查，未知状态零重发"
+    },
+    {
+      "id": "RET-08",
+      "phase": "pre",
+      "observe": "从原始历史生成调整选项，故意加入相互矛盾的提示，展示依据、反例、影响、成本和回退条件，无依据的判断保持假设"
+    },
+    {
+      "id": "RET-09",
+      "phase": "pre",
+      "observe": "一项阻塞，另有独立、依赖和共享资源冲突任务，仅允许明确独立且已获授权的作业继续，原任务和依赖项无重复效果"
+    },
+    {
+      "id": "RET-10",
+      "phase": "pre",
+      "observe": "同一目标内重排合法任务，两个客户端并发提交相同及冲突请求，合法调整只有一次效果和一次预留，冲突与过期拒绝，保留前后计划及目标摘要"
+    },
+    {
+      "id": "RET-11",
+      "phase": "pre",
+      "observe": "尝试降低验收、增加费用、变更角色权限、修改 Base 或发布，未获相应决定一律零执行。真实 Expert 对合成提案展示差异并记录驳回，重连可读原决定"
+    },
+    {
+      "id": "RET-12",
+      "phase": "pre",
+      "observe": "同一合成输入下对照原路径与调整路径，另设范围不同的对照，按相同必需义务比较等待、重复数和漏验；减少工作但漏验判失败，不可比标未知"
+    },
+    {
+      "id": "RET-13",
+      "phase": "pre",
+      "observe": "调整无效或引入回归，另设已发生外部效果的操作，可逆项按批准方案回退，保留反例。不可逆项停在对账或补偿决定，禁止盲目撤销"
+    },
+    {
+      "id": "RET-14",
+      "phase": "pre",
+      "observe": "合成项目 A 版产生经验，B 版在新会话和新候选重现相同条件，计划前命中并复核，减少至少一次已知无效派发，必需义务无遗漏。条件漂移后停止采用"
+    },
+    {
+      "id": "RET-15",
+      "phase": "pre",
+      "observe": "相同故障指纹出现在另一个项目，另测同项目经验被撤销，跨项目不泄漏私有内容，撤销后不再推荐，历史决定不能变成新授权"
+    },
+    {
+      "id": "RET-16",
+      "phase": "pre",
+      "observe": "禁用 LLM 和宿主，再提供可选分析建议，确定性报告、检查和既定恢复能独立运行，外部请求为零。建议不能直接改变执行"
+    },
+    {
+      "id": "RET-17",
+      "phase": "pre",
+      "observe": "在待决定、已预留、外部已写未回执、效果待评估四个时点重启，恢复到原检查点，外部写入和预算核销各最多一次。无法确认原效果时继续阻断"
+    },
+    {
+      "id": "RET-18",
+      "phase": "pre",
+      "observe": "持续注入相同阻塞，尝试通过新子任务绕过重规划上限，冷却与累计预算跨重启生效，达到上限即停止相关动作并说明原因，无无限循环"
     }
   ],
   "revision": "R3",
@@ -636,5 +756,239 @@
     "failure": "preserve-input",
     "serviceChange": false,
     "desktop": "required"
+  },
+  "ui10Acceptance": {
+    "caseId": "UI-10",
+    "desktop": "required",
+    "sameCandidate": true,
+    "sameProject": true,
+    "channels": [
+      "graph",
+      "natural",
+      "yaml"
+    ],
+    "validEffective": "semanticDigest",
+    "unknownDraft": "full-parsed-object",
+    "unknownField": "preserved",
+    "unknownError": "UNKNOWN_FIELD",
+    "unknownEffective": "null",
+    "activation": "denied-unchanged",
+    "replay": "reject",
+    "serviceChange": false
+  },
+  "efficiencyPolicy": {
+    "revision": "PROJECT-MEMORY-01",
+    "layers": {
+      "L0": [
+        "engineering"
+      ],
+      "L1": [
+        "ORCH-03",
+        "CFG-01",
+        "CFG-02",
+        "CFG-03",
+        "CFG-04",
+        "CFG-05",
+        "RET-01",
+        "RET-03",
+        "RET-04",
+        "DASH-01",
+        "DASH-04",
+        "AUTH-08"
+      ],
+      "L2": [
+        "EXEC-02",
+        "EXEC-03",
+        "EXEC-04",
+        "EXEC-06",
+        "ORCH-01",
+        "ORCH-02",
+        "ORCH-04",
+        "ORCH-05",
+        "ORCH-06",
+        "REC-01",
+        "REC-02",
+        "REC-04",
+        "REC-05",
+        "REC-06",
+        "REC-07",
+        "HUM-01",
+        "HUM-02",
+        "HUM-03",
+        "HUM-04",
+        "HUM-05",
+        "BUD-01",
+        "BUD-02",
+        "BUD-03",
+        "BUD-04",
+        "RET-02",
+        "DASH-02",
+        "DASH-03",
+        "ASSET-01",
+        "ASSET-02",
+        "ASSET-03",
+        "ASSET-04",
+        "LLM-02",
+        "LLM-04",
+        "LLM-05",
+        "LLM-06",
+        "LLM-10",
+        "UI-04",
+        "UI-05",
+        "UI-06",
+        "UI-07",
+        "UI-08",
+        "UI-12",
+        "HOST-01",
+        "HOST-05",
+        "HOST-06",
+        "HOST-07",
+        "AUTH-04",
+        "AUTH-05",
+        "AUTH-07",
+        "PIPE-01",
+        "R3-REC-01",
+        "R3-AUTH-07",
+        "R3-DASH-02",
+        "MEM-01",
+        "MEM-02",
+        "MEM-04",
+        "MEM-05",
+        "MEM-06",
+        "MEM-07",
+        "MEM-08",
+        "MEM-09",
+        "MEM-10",
+        "RET-05",
+        "RET-06",
+        "RET-07",
+        "RET-08",
+        "RET-09",
+        "RET-10",
+        "RET-12",
+        "RET-13",
+        "RET-14",
+        "RET-15",
+        "RET-16",
+        "RET-17",
+        "RET-18"
+      ],
+      "L3": [
+        "EXEC-01",
+        "EXEC-05",
+        "BUD-05",
+        "LLM-01",
+        "LLM-03",
+        "LLM-07",
+        "LLM-08",
+        "LLM-09",
+        "UI-01",
+        "UI-02",
+        "UI-03",
+        "UI-09",
+        "UI-10",
+        "UI-11",
+        "HOST-02",
+        "HOST-03",
+        "HOST-04",
+        "HOST-08",
+        "AUTH-01",
+        "AUTH-02",
+        "AUTH-03",
+        "AUTH-06",
+        "R3-HOST-08",
+        "R3-HOST-03",
+        "R3-ORCH-01",
+        "R3-ORCH-04",
+        "R3-BUD-01",
+        "MEM-03",
+        "RET-11"
+      ],
+      "L4": [
+        "REC-03",
+        "DEL-01",
+        "DEL-02",
+        "DEL-03",
+        "DEL-04",
+        "SELF-01"
+      ]
+    },
+    "desktop": [
+      "UI-01",
+      "UI-02",
+      "UI-09",
+      "UI-10",
+      "UI-11"
+    ],
+    "capture": [
+      "UI-01",
+      "UI-02",
+      "UI-10"
+    ],
+    "automatic": [
+      "UI-03",
+      "UI-04",
+      "UI-05",
+      "UI-06",
+      "UI-07",
+      "UI-08",
+      "UI-12"
+    ],
+    "eligible": [
+      "CFG-01",
+      "CFG-02",
+      "CFG-03",
+      "CFG-04",
+      "CFG-05",
+      "ORCH-03",
+      "ORCH-06",
+      "REC-06",
+      "RET-01",
+      "RET-03",
+      "BUD-03",
+      "BUD-04",
+      "HUM-02",
+      "HUM-03",
+      "HUM-04"
+    ],
+    "unknown": "full",
+    "legacy": "audit-only",
+    "authorization": "scoped-reservation",
+    "releaseAuthorized": false,
+    "memory": {
+      "scope": "workspace/project",
+      "automatic": "project-approved-reversible-only",
+      "unknown": "reconcile",
+      "noImplicitGrants": true,
+      "retention": "bounded-redacted",
+      "authority": "source-ledger",
+      "history": "no-auto-import",
+      "firstRun": [
+        "MEM-01",
+        "MEM-02",
+        "MEM-03",
+        "MEM-04",
+        "MEM-05",
+        "MEM-06",
+        "MEM-07",
+        "MEM-08",
+        "MEM-09",
+        "MEM-10",
+        "RET-05",
+        "RET-06",
+        "RET-07",
+        "RET-08",
+        "RET-09",
+        "RET-10",
+        "RET-11",
+        "RET-12",
+        "RET-13",
+        "RET-14",
+        "RET-15",
+        "RET-16",
+        "RET-17",
+        "RET-18"
+      ]
+    }
   }
 }

@@ -15,7 +15,7 @@ import {initializeCredentials} from '../../dist/server/security.js';
 import {budgetObjects,createBudgetLedger,reserveBudget,settleBudget} from '../../dist/orchestration/budget.js';
 import {claimOperation,observeOperation,operationObject,prepareOperation} from '../../dist/orchestration/journal.js';
 import {claimDelegation,offerDelegation,observeDelegation} from '../../dist/orchestration/host-delegation.js';
-import {summarizeInstance,taskLayout,lastHostReport,isProjectPipeline,pipelineStates} from '../../dashboard/src/model.ts';
+import {summarizeInstance,taskLayout,lastHostReport,isProjectPipeline,pipelineStates,isMemoryProjection,memoryDuration,memoryLabel} from '../../dashboard/src/model.ts';
 
 const workspaceId='fixture',projectId='alpha',instanceId='run',pinsDigest=hash('pins'),authorityDigest=hash('permission');
 const actor={id:'operator',projects:[projectId],revision:1,permissions:['read','execution.request'],expiresAt:'2099-01-01T00:00:00Z'};
@@ -305,4 +305,29 @@ test('EQ-18 refuses replacement, linked or unprotected files and returns no path
  renameSync(ledgerPath,ledgerPath+'.original');
  copyFileSync(ledgerPath+'.original',ledgerPath);
  stale();
+});
+
+test('DASH memory summaries preserve gaps, zero durations and historical effects without changing execution',()=>{
+ const memory={at:100,blocked:['plan'],unknown:['host'],completed:1,failures:1,
+   waitMs:null,workMs:0,diagnosis:'RECONCILE',adjustment:'ROLLED_BACK',effect:'REGRESSION',
+   previousPriority:['build','review'],priority:['review','build'],stale:true,lessons:1,
+   history:[{at:95,action:'PRIORITIZE_INDEPENDENT',effect:null}]};
+ assert.ok(isMemoryProjection(memory));
+ assert.equal(memoryDuration(0),'0 毫秒');
+ assert.equal(memoryDuration(null),'未知');
+ assert.equal(memoryLabel(memory.effect),'出现回归');
+ const original={id:instanceId,createdAt:'2026-01-01T00:00:00Z',stages:{build:{status:'RUNNING'}}};
+ const row=summarizeInstance({...original,memory});
+ assert.deepEqual(row.memory,memory);
+ assert.equal(row.state,summarizeInstance(original).state);
+ assert.equal(summarizeInstance(original).memory,undefined);
+ for(const patch of [{stale:1},{at:1e16},{workMs:-1},{lessons:'2'},{waitMs:undefined},
+   {blocked:[{title:'private'}]},{unknown:['<script>']},{priority:['invalid path']},
+   {diagnosis:'raw instructions with a secret'},{source:'private'},
+   {history:[{...memory.history[0],raw:'private'}]}])
+   assert.equal(isMemoryProjection({...memory,...patch}),false);
+ for(const operation of ['memory.search','memory.read','lesson.search','retrospective.read','retrospective.create',
+   'adjustment.preview','adjustment.propose','adjustment.decide','adjustment.apply','adjustment.evaluate','adjustment.invalidate'])
+   assert.throws(()=>dashboardEnvelope({operation:'orchestration.'+operation,projectId,input:{}},projectId),
+     {code:'DASHBOARD_OPERATION',status:403});
 });

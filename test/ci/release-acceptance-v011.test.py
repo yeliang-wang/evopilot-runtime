@@ -21,6 +21,7 @@ from threading import Event
 import time
 from types import SimpleNamespace
 import unittest
+import zipfile
 import zlib
 from unittest.mock import patch
 
@@ -141,11 +142,11 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(status['productAcceptance'], 'NOT_EVALUATED')
         self.assertFalse(status['releaseAuthorized'])
         self.assertEqual(status['post'], ['DEL-04'])
-        self.assertEqual(len(status['pre']), 89)
-        self.assertEqual(status['pre'][-1], 'SELF-01')
+        self.assertEqual(len(status['pre']), 113)
+        self.assertEqual(status['pre'][88], 'SELF-01')
         self.assertEqual(status['selfProduction'], SELF.POLICY)
         self.assertEqual(status['pipelineScenarios'], ['EQ-%02d' % i for i in range(1, 19)])
-        self.assertEqual(len(set(status['pre'] + status['post'])), 90)
+        self.assertEqual(len(set(status['pre'] + status['post'])), 114)
         self.assertEqual(status['deferred'], [])
         self.assertEqual(status['revision'], 'R3')
         self.assertEqual(status['projectMatrix'], ['relay', 'parcel', 'catalog', 'rules'])
@@ -421,11 +422,14 @@ class AcceptanceTest(unittest.TestCase):
         rows = self.api_observations('LLM-08')
         n, a = rows['native.json']['facts'], rows['audit.json']['facts']
         n.update(policy='approval-required', taskId='task', roleId='writer', actor='operator', approver='reviewer',
+                 firstFailureSource='WORKER_EXIT', firstTaskPhase='FAILED', firstVerification='c'*64,
                  firstOutcome='FAILED', firstProof='a'*64, changeSubject='b'*64, unauthorizedCalls=0,
                  disabledPolicy='disabled', disabledTask='fixed', disabledDecision='approved-fixed',
                  disabledSubject='c'*64, disabledRevision=5, disabledApprover='owner', disabledActor='writer',
                  disabledAttempt='fixed-first', disabledBinding='base', disabledTarget='other', disabledOutcome='FAILED')
         a.update(crossBudgetDebits=0, disabledResult='MODEL_CHANGE', disabledApproval='APPROVED',
+                 verifiedFailure='WORKER_EXIT', verifiedProof='c'*64, unknownRetries=0,
+                 plannedAt='2026-01-01T11:50:00Z', verifier='verifier',
                  disabledReviewed='approved-fixed', disabledSubjectDigest='c'*64, disabledBy='owner',
                  disabledAfter=5, disabledFor='fixed', disabledPrior='fixed-first', disabledCalls=0, denials=1,
                  unauthorizedResult='DENIED', deniedCode='BINDING_REQUIRED', authorizedChange='approved-change',
@@ -465,11 +469,17 @@ class AcceptanceTest(unittest.TestCase):
         rows = self.model_change_rows()
         self.assertEqual(len(self.verify_api('LLM-08', rows)['apiBindings']), 2)
         n, a = rows['native.json']['facts'], rows['audit.json']['facts']
+        with patch.dict(n, firstFailureSource='QUALITY_REJECT', firstTaskPhase='REJECTED'), \
+                patch.dict(a, verifiedFailure='QUALITY_REJECT'):
+            self.assertEqual(len(self.verify_api('LLM-08', rows)['apiBindings']), 2)
+            with patch.dict(n, firstTaskPhase='UNKNOWN'), self.assertRaises(ValueError):
+                self.verify_api('LLM-08', rows)
         for target, changes in [
             (n, dict(disabledPolicy='approval-required', disabledTarget='base', disabledOutcome='UNKNOWN',
                      disabledApprover='writer', firstOutcome='SUCCEEDED', nextAttempt='attempt-first',
                      nextProfile='other', policy='disabled', unauthorizedCalls=False, actor='reviewer')),
             (a, dict(disabledAfter=6, disabledApproval='REJECTED', disabledResult='BINDING_REQUIRED',
+                     verifier=n['actor'], plannedAt='2026-01-01T11:55:01Z', unknownRetries=1,
                      disabledCalls=1, disabledPrior='wrong', deniedAt=a['approvedAt'], automaticSwitches=1,
                      settled='UNKNOWN', replacementCalls=2, settledAt='2026-01-01T11:54:00Z', changeWrite='9'*64)),
             (rows['change.json'], dict(principalId='operator', subjectDigest='a'*64, previousAttemptId='wrong',
@@ -915,6 +925,182 @@ class AcceptanceTest(unittest.TestCase):
         c = self.public if mode == 'published' else self.c
         return suite.dispatch(self.state, 'fixture', action, mode, tool, c=c, evidence=self.evidence, **options)
 
+    @staticmethod
+    def ci_snapshot(c, dist):
+        # ZIPs and raw CI response shapes are isolated fixtures. The HTTP
+        # boundary, operator and all real environments stay disconnected.
+        archive = dist.parent / 'source-artifact.zip'
+        with zipfile.ZipFile(archive, 'w') as data:
+            for name in sorted(c['files']):
+                data.write(dist / name, name)
+        archive.chmod(0o600)
+        c['artifactSha256'] = sha256(archive)[7:]
+        repo = dict(id=c['repositoryId'], full_name=c['repository'])
+        run = dict(id=c['runId'], status='completed', conclusion='success', run_attempt=c['attempt'],
+                   path=c['workflow'], head_sha=c['sourceCommit'], head_branch='source',
+                   run_started_at='2026-01-01T10:00:00Z', updated_at='2026-01-01T10:08:00Z',
+                   repository=repo, head_repository=repo)
+        artifact = dict(id=c['artifactId'], expired=False, name='evopilot-runtime-' + c['sourceCommit'] + '-package',
+                        created_at='2026-01-01T10:07:00Z', digest=sha256(archive),
+                        expires_at='2099-12-31T23:59:59Z', size_in_bytes=archive.stat().st_size,
+                        workflow_run=dict(id=c['runId'], head_sha=c['sourceCommit'], repository_id=repo['id'],
+                                          head_repository_id=repo['id'], head_branch='source'))
+        return dict(branch='source', responses={'actions/runs/%d' % c['runId']: run,
+                                               'actions/artifacts/%d' % c['artifactId']: artifact})
+
+    def history_fixture(self):
+        import verification
+        target_ci = self.ci_snapshot(self.c, self.dist)
+        self.public['artifactSha256'] = self.binding['artifactSha256'] = self.c['artifactSha256']
+        self.synthetic_journal()
+        source = {k: self.c[k] for k in suite.PINS}
+        source.update(runId=41, artifactId=80, sourceCommit='d' * 40, files=dict(source['files']))
+        old = self.base / 'prior'
+        old.mkdir(mode=0o700)
+        dist = old / 'source-ci-41/distribution'
+        shutil.copytree(self.dist, dist)
+        revision = dist / 'source-revision.txt'
+        revision.write_text(source['sourceCommit'] + '\n')
+        source['files'][revision.name] = dict(bytes=revision.stat().st_size, sha256=sha256(revision)[7:])
+        source_ci = self.ci_snapshot(source, dist)
+        folder = old / 'acceptance-v011/pre'
+        shutil.copytree(self.pre, folder)
+        key = 'CFG-03'
+        rows = self.api_observations(key)
+        for row in rows.values():
+            row.update(sourceCommit=source['sourceCommit'], artifactSha256=source['artifactSha256'])
+        rows['native.json']['facts'] = dict(cycle='REJECTED', bypass='REJECTED')
+        rows['audit.json']['facts'] = dict(invalidDrafts=2, activations=0)
+        self.write_observations(folder / key, rows)
+        verify = self.verify.side_effect
+
+        def original(case, candidate, path):
+            if case['id'] == key:
+                return PRODUCT.verify_local(case, candidate, path)
+            return verify(case, candidate, path)
+        self.verify.side_effect = original
+        self.changes = {'README.md'}
+
+        def tree(root, *args):
+            self.assertEqual(args[:-1], ('ls-tree', '-rz', '--full-tree'))
+            paths = [*suite._DEPENDENCIES, 'README.md', 'src/server/store.ts']
+            return b''.join(('100644 blob ' + ('f' if args[-1] == self.c['sourceCommit'] and
+                              path in self.changes else 'a') * 40 + '\t' + path + '\0').encode() for path in paths)
+        mock = patch.object(verification, '_git', side_effect=tree)
+        self.git_tree = mock.start()
+        self.addCleanup(mock.stop)
+        state = self.base / 'prior-state'
+        binding = dict(self.binding, runId='previous', sourceCommit=source['sourceCommit'],
+                       artifactSha256=source['artifactSha256'], artifactId=80, ciRunId=41, siteNonce='8'*64)
+        plan = suite.freeze('previous', 'candidate', source, TOOL, old, binding, None)
+        with suite.RunStore(state / 'pre').lock('previous') as record:
+            record.initialize(plan)
+            executor = suite.Verifier(plan, record)
+            suite.execute_cases(record, 'runtime', [dict(id=key, dependsOn=[])], executor)
+            prior = suite.summarize(record, executor)
+        pins = {k: self.c[k] for k in suite.PINS}
+        target = canonical_sha(dict(candidate=pins, toolDigest=TOOL, contractDigest=canonical_sha(suite.registry())))
+        self.previous = plan
+        self.anchor = dict(targetDigest=target, state=str(state), runId='previous', planDigest=prior['planDigest'],
+                           receipts=prior['receipts'], expiresAt=int(time.time()) + 3600, environment=TOOL,
+                           sourceEnvironment=TOOL, sourceCi=source_ci, targetCi=target_ci)
+        self.binding_path = self.base / 'target.json'
+        self.select_args = ['select', '--version', suite.VERSION, '--binding', str(self.binding_path),
+                            '--evidence-dir', str(self.evidence)]
+        write(self.binding_path, self.c)
+
+    def test_history_is_independent_of_candidate_claims_and_conservative_on_unknowns(self):
+        self.history_fixture()
+        write(self.binding_path, dict(self.c, history=self.anchor, selection={'execute': []}))
+        plan = suite.cli(self.select_args, TOOL)
+        self.assertEqual(plan['selection']['execute'], self.c['pre'])
+        self.assertEqual(plan['productAcceptance'], 'NOT_EVALUATED')
+        self.assertFalse(plan['formalAcceptance'] or self.state.exists())
+        with suite.trusted_history(lambda _: self.anchor):
+            for path in ('src/server/store.ts', 'test/regression/runtime-v011-m5.test.mjs'):
+                with self.subTest(path=path):
+                    self.changes = {path}
+                    self.assertEqual(suite.cli(self.select_args, TOOL)['selection']['execute'], self.c['pre'])
+            self.changes = {'test/regression/runtime-v011-m8.test.mjs'}
+            self.assertEqual(list(suite.cli(self.select_args, TOOL)['selection']['inherited']), ['CFG-03'])
+            self.git_tree.side_effect = ValueError('missing revision')
+            self.assertEqual(suite.cli(self.select_args, TOOL)['selection']['execute'], self.c['pre'])
+        self.fetch.assert_not_called()
+
+    def test_fresh_and_inherited_have_separate_receipts_and_no_post_release_shortcut(self):
+        self.history_fixture()
+        shutil.rmtree(self.pre / 'CFG-03')
+        with suite.trusted_history(lambda _: self.anchor):
+            plan = self.action('plan', binding=self.binding)
+            self.assertEqual((plan['inherited'], plan['passed'], plan['covered']), (['CFG-03'], 0, 1))
+            self.assertEqual(len(plan['pending']), 112)
+            self.assertEqual(self.action('run', binding=self.binding, step=True)['covered'], 2)
+            report = self.action('resume', binding=self.binding)
+            self.assertEqual((report['decision'], report['passed'], report['covered']), ('PASS', 112, 113))
+            self.assertEqual(report['cases']['CFG-03'], 'INHERITED')
+            self.assertEqual(report['byLayer']['L1']['inherited'], 1)
+            self.assertEqual(sum(row['required'] for row in report['byLayer'].values()), 113)
+            self.assertNotIn('CFG-03', report['receipts'])
+            self.assertEqual(report['selection']['inherited']['CFG-03']['sourceCommit'], 'd'*40)
+            self.assertEqual(len(report['subscenarioReceipts']), 8)
+            self.assertTrue(set(CHILDREN) | set(PRODUCT.SUBSCENARIOS.values()) |
+                            set(suite.registry()['efficiencyPolicy']['memory']['firstRun']) <= set(report['executed']))
+            self.public['reviewDigest'] = 'sha256:' + '9'*64
+            self.assertEqual(self.action('plan', 'published', binding=self.binding)['pending'], ['DEL-04'])
+            self.assertEqual(self.action('run', 'published', binding=self.binding)['decision'], 'PASS')
+            (self.base / 'prior/acceptance-v011/pre/CFG-03/native.json').write_text('{}')
+            with self.assertRaises(ValueError):
+                self.action('report', 'published', binding=self.binding)
+        with self.assertRaises(ValueError):
+            self.action('report', binding=self.binding)
+
+    def test_old_ci_operation_and_receipt_must_be_original_and_still_qualified(self):
+        self.history_fixture()
+        with suite.trusted_history(lambda _: self.anchor):
+            for delta in (dict(planDigest=TOOL), dict(environment='sha256:'+'1'*64), dict(expiresAt=0),
+                          dict(targetDigest=TOOL), dict(receipts={'CFG-03': TOOL}), dict(receipts={'MEM-01': TOOL}),
+                          dict(receipts={'R3-BUD-01': TOOL}), dict(receipts={'AUTH-02': TOOL})):
+                with self.subTest(delta=delta), patch.dict(self.anchor, delta), self.assertRaises(ValueError):
+                    suite.cli(self.select_args, TOOL)
+            run = self.anchor['sourceCi']['responses']['actions/runs/41']
+            with patch.dict(run, run_attempt=4), self.assertRaisesRegex(ValueError, 'attempt'):
+                suite.cli(self.select_args, TOOL)
+            artifact = self.anchor['sourceCi']['responses']['actions/artifacts/80']
+            with patch.dict(run, updated_at='2026-01-01T13:00:00Z'), \
+                    patch.dict(artifact, created_at='2026-01-01T12:30:00Z'), self.assertRaisesRegex(ValueError, 'predates'):
+                suite.cli(self.select_args, TOOL)
+            legacy = dict(self.previous, dependencies=None)
+            with patch.object(RunRecord, 'frozen', return_value=legacy), \
+                    patch.dict(self.anchor, planDigest=canonical_sha(legacy)):
+                self.assertEqual(suite.cli(self.select_args, TOOL)['selection']['execute'], self.c['pre'])
+            wrong = dict(self.previous, releaseAttempt=dict(self.previous['releaseAttempt'], attempt=7))
+            with patch.object(RunRecord, 'frozen', return_value=wrong), \
+                    patch.dict(self.anchor, planDigest=canonical_sha(wrong)), self.assertRaisesRegex(ValueError, 'attempt'):
+                suite.cli(self.select_args, TOOL)
+            chain = dict(self.previous, selection=dict(inherited={'CFG-01': {}}))
+            with patch.object(RunRecord, 'frozen', return_value=chain), \
+                    patch.dict(self.anchor, planDigest=canonical_sha(chain)), self.assertRaisesRegex(ValueError, 'chained'):
+                suite.cli(self.select_args, TOOL)
+            (self.base / 'prior/source-ci-41/source-artifact.zip').write_bytes(b'substitution')
+            with self.assertRaisesRegex(ValueError, 'archive length'):
+                suite.cli(self.select_args, TOOL)
+        self.fetch.assert_not_called()
+
+    def test_duplicate_operation_cannot_cross_sources(self):
+        self.history_fixture()
+        shutil.rmtree(self.pre / 'CFG-03')
+        with suite.trusted_history(lambda _: self.anchor):
+            plan = self.action('plan', binding=self.binding)
+            stub = self.verify.side_effect
+            def duplicate(case, c, folder):
+                result = stub(case, c, folder)
+                if case['id'] == 'EXEC-01':
+                    result['operation'] = plan['selection']['inherited']['CFG-03']['receipts'][0]
+                return result
+            self.verify.side_effect = duplicate
+            with self.assertRaisesRegex(ValueError, 'Reused operation'):
+                self.action('run', binding=self.binding, step=True)
+
     def test_empty_missing_extra_and_linked_inputs(self):
         with self.assertRaises((OSError, ValueError)):
             self.action('plan')
@@ -932,14 +1118,14 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_phase_split_recovery_and_stale_inputs(self):
         self.synthetic_journal()
-        self.assertEqual(self.action('plan')['required'], 89)
+        self.assertEqual(self.action('plan')['required'], 113)
         with self.assertRaises(ValueError):
             self.action('plan', 'published')
         self.assertEqual(self.action('run', step=True)['passed'], 1)
         with self.assertRaises(ValueError):
             self.action('resume', tool='sha256:' + 'd' * 64)
         report = self.action('resume')
-        self.assertEqual(report['passed'], 89)
+        self.assertEqual(report['passed'], 113)
         self.assertEqual(report['production']['firstSequence'], 1)
         self.assertEqual(set(report['projectReceipts']), set(suite.registry()['projectMatrix']) | {'isolation'})
         self.assertEqual(set(report['pipelineReceipts']), set(PRODUCT.PIPE.REQUIRED))
@@ -1072,11 +1258,15 @@ class AcceptanceTest(unittest.TestCase):
             self.c.update(releaseId=5)
             rows['capture.png'] = self.r3_observations('DASH-02')['capture.png']
             native['facts'] = dict(release=5, tag=self.c['tag'], head=self.c['sourceCommit'], authenticated=False,
+                                   memoryProject='demo', firstSession='session-1', nextSession='session-2',
+                                   memoryOperation='job', reportDigest='a'*64, evidenceDigest='b'*64,
                                    downloaded=6, installationWasEmpty=True, serviceVersion=suite.VERSION,
                                    pluginVersion=suite.VERSION, service='service', plugin='plugin',
                                    expertOperation='test', client='codex-desktop', englishLinks=13,
                                    chineseLinks=13, brokenLinks=0)
             audit['facts'] = dict(actualService='service', actualPlugin='plugin', readBack='test',
+                                  recoveredProject='demo', recoveredOperation='job', recoveredReport='a'*64,
+                                  recoveredEvidence='b'*64, memoryService='service', implicitGrants=0,
                                   modelTurn='turn', dailyWrites=0)
         identity, probes = PRODUCT.documentation_links(self.c, key)
         rows['links.json'] = dict(identity, capturedAt=native['capturedAt'], anonymousGET={

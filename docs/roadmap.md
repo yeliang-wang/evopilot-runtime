@@ -248,7 +248,7 @@ product implementation. The [Target](../governance/target-v011.json) binds the
 [machine roadmap](../governance/roadmap-v011.json) and [90 conditions](../governance/acceptance-v011.json).
 Require real Desktop disconnection, independent OpenCode execution and collaboration
 between two distinct models with separately authorized API key bindings. Preserve fault injection labels.
-Before a separate candidate decision require 89 cases, applicable regressions,
+Before a separate candidate decision require 113 cases, applicable regressions,
 CI and live private R12 qualification. DEL-04 requires anonymous public readback,
 fresh installation and real verification after publication. No deferred cases.
 
@@ -310,13 +310,13 @@ Runtime still requires its own build, source CI, S3, live private R12 qualificat
 
 ### R3 integration qualification
 
-M9 and M12 require 89 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration for independent execution and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
+M9 and M12 require 113 pre-release checks, eight paired R3 scenarios and DEL-04 after publication. Require [serialized fault, request replay, monitoring and project-native maintenance evidence](architecture/runtime-v011-project-pipeline.md#r3-integration-amendment), explicit orchestration registration for independent execution and phase-specific release links. Keep real Desktop, model and private rehearsal requirements.
 
-M9 与 M12 要求发布前 89 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。独立执行时显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。PIPE-01 仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。外部项目正式接入须在发布后由各项目另行授权并完成自身 E2E。
+M9 与 M12 要求发布前 113 项、8 个 R3 子场景和发布后 DEL-04。按[项目流水线修订](zh-CN/runtime-v011-project-pipeline.md#r3-集成修订)核对并发与故障顺序、同请求回执、只读监控、项目原生选测。独立执行时显式登记编排执行器，分阶段核对发布链接。真实桌面、模型与私有演练要求保持不变。PIPE-01 仅用 Runtime 从零生成的两个兼容项目和两个新建项目验证适配、并发和隔离。禁止访问外部项目或沿用旧证据。外部项目正式接入须在发布后由各项目另行授权并完成自身 E2E。
 
 ### M11 and M12 delivery amendment
 
-Require all five Expert guides, including `correction.md`, in the archive, manifest, installation and Codex-loaded copy. Permit up to three complete anonymous GET rounds for one DEL-04 operation under the replacement ADR. Pass sandbox fault tests first, then repeat source CI and isolated acceptance on one new candidate. Carry forward none of the 58 earlier results. Keep 89 pre-release cases, eight R3 pairs, 18 PIPE-01 checks across four isolated projects and post-release DEL-04. Live private R12 for changed tools, publication and main synchronization each require separate authorization.
+Require all five Expert guides, including `correction.md`, in the archive, manifest, installation and Codex-loaded copy. Permit up to three complete anonymous GET rounds for one DEL-04 operation under the replacement ADR. Pass sandbox fault tests first, then repeat source CI and isolated acceptance on one new candidate. Carry forward none of the 58 earlier results. Keep 113 pre-release cases, eight R3 pairs, 18 PIPE-01 checks across four isolated projects and post-release DEL-04. Live private R12 for changed tools, publication and main synchronization each require separate authorization.
 
 归档、清单、安装目录和 Codex 加载副本都须包含五份 Expert 指南，补齐原版 `correction.md`。按替代 ADR，仅允许同一 DEL-04 操作的匿名 GET 最多完整观察三轮。先通过沙箱故障测试，再对同一新候选重跑源码 CI 与隔离验收，原 58 项结果不转记。保留原验收项及四项目隔离。工具变化后的真实私有 R12、发布与主干同步均须分别授权。
 
@@ -324,7 +324,7 @@ Require all five Expert guides, including `correction.md`, in the archive, manif
 
 Before publication require SELF-01 on the current Mac. Only evopilot-runtime may qualify as the first production project in the persistent Runtime v0.11 registry. Require independent proof of successful registration number 1 and actual release preparation with the original source CI package through project-pipeline/v1. Preserve the existing 88 cases including PIPE-01. Missing or stale SELF-01 blocks S3 and the first public write. DEL-04 verifies the same registration and package after publication. Production writes and release each require separate authority.
 
-发布前须以 evopilot-runtime 为当前 Mac 上 Runtime v0.11 正式注册域的首个生产项目。SELF-01 独立核实首条成功登记序号 1，以及通过统一协议使用源码 CI 原包实际完成的发布准备。保留含 PIPE-01 在内的原 88 项，共 89 项发布前验收。SELF-01 缺失或失效即阻断 S3 和首次公开写入。发布后 DEL-04 复核同一登记和原包，共 90 项。生产写入与发布分别授权。
+发布前须以 evopilot-runtime 为当前 Mac 上 Runtime v0.11 正式注册域的首个生产项目。SELF-01 独立核实首条成功登记序号 1，以及通过统一协议使用源码 CI 原包实际完成的发布准备。保留含 PIPE-01 在内的原 88 项，加入 SELF-01 和 24 项记忆及复盘验收后共 113 项发布前验收。SELF-01 缺失或失效即阻断 S3 和首次公开写入。发布后 DEL-04 复核同一登记和原包，共 114 项。生产写入与发布分别授权。
 
 ### M1 fallback acceptance
 
@@ -337,7 +337,7 @@ LLM-08 仍为一项，两种策略均须验证。`disabled` 即使精确获批�
 Apply the [stream identity decision](architecture/runtime-v011-host-independence.md#stream-01-replacement-decision-for-streamed-tool-identity)
 to Worker parsing and LLM-01 regression coverage. Pin the change to the
 reviewed source and file list, preserving earlier amendment boundaries.
-A parser check cannot replace live paired evidence. The 89 pre-release
+A parser check cannot replace live paired evidence. The 113 pre-release
 checks and one post-release check remain required.
 
 ### v0.11 M12 MODEL-RECEIPTS
@@ -346,21 +346,38 @@ Apply the [replacement ADR](architecture/runtime-v011-host-independence.md#model
 to local acceptance only. Validate the sandbox guards first. For each OpenCode
 tool task outside LLM-08, match grant v2 and provider v3 for one authorized
 exchange or an explicitly allowed second exchange returning the tool result.
-Reconcile per-request evidence before aggregation. Keep 89 pre-release cases,
+Reconcile per-request evidence before aggregation. Keep 113 pre-release cases,
 eight R3 pairs and post-release DEL-04. This grants no model calls, spending,
 push, CI or release.
 
 本次仅修订本地验收，先验证沙箱守卫。除 LLM-08 外，OpenCode 工具任务须逐轮匹配
 grant v2 与 provider v3。仅在明确授权时允许第二轮回传工具结果。按请求核对后再汇总。
-保留发布前 89 项、8 组 R3 配对及发布后 DEL-04。本次不授权模型调用、新增费用、推送、CI 或发布。
+保留发布前 113 项、8 组 R3 配对及发布后 DEL-04。本次不授权模型调用、新增费用、推送、CI 或发布。
 
 ### v0.11 M12 UI-02-SOURCE
 
 Apply the [card readback ADR](architecture/runtime-v011-host-independence.md#ui-02-source-replacement-adr)
 after the local sandbox checks. Keep the service API unchanged. Verify that
 the M11 editor loads a draft without an offset echo and retains user input
-on a page or digest error. Keep all 89 pre-release cases, eight R3 pairs and
+on a page or digest error. Keep all 113 pre-release cases, eight R3 pairs and
 post-release DEL-04. Browser regression cannot satisfy the Desktop gate.
 
 先验证本地发布沙箱，再修复项目卡片的草稿回填。服务接口不变。响应可以省略请求偏移，
 分页或摘要异常时保留编辑内容。真实桌面验收仍需独立留证。
+
+### v0.11 M12 UI-10-DRAFT
+
+Apply the [replacement ADR](architecture/runtime-v011-host-independence.md#ui-10-draft-replacement-adr)
+to local acceptance only. One real Desktop session must demonstrate semantic
+agreement for a valid definition and preservation with blocked activation
+for its unknown-field variant. Both groups count as one UI-10 case. Keep
+113 pre-publication cases, eight R3 pairs and post-publication DEL-04.
+
+本次只修订本地验收。同一次真实 Desktop 验收须证明合法定义的编辑结果语义一致，
+并证明附加未知字段的草稿保留原值且启用受阻。两组均通过才计 UI-10 一项。
+保留发布前 113 项、8 组 R3 配对和发布后 DEL-04。
+
+
+### PROJECT-MEMORY-01 · M8 and M12
+
+Keep 89 existing obligations and add MEM-01–10 and RET-05–18 before release. The gate requires 113 main cases, all eight R3 pairs, original PIPE-01 and SELF-01 evidence, and DEL-04 after publication. No carry-over from legacy scores. Qualify the controller before product implementation. Verify the two-version journey on isolated generated projects, preserve unknown outcomes, and prohibit implicit authority. See the [replacement ADR](architecture/runtime-v011-host-independence.md#project-memory-01).

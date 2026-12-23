@@ -14,7 +14,11 @@ Runtime owns project definitions, goals, targets, instances, execution gates, re
 
 Choose `host-subagent` or `opencode` per role. The authorized host starts its own subagent. Runtime launches OpenCode locally. Manage workflows through `/mcp` and follow progress on the read-only `/overview` and `/monitor` pages. Real models and signed-in Desktop still require separate acceptance.
 
+[Project memory and retrospectives](docs/runtime-v011-preview.md#project-memory) keep a record of pending tasks, observed outcomes and reviewed changes across sessions. The service can prioritize independent tasks under an explicit policy. A previous approval cannot authorize a new run.
+
 The [project card](docs/runtime-v011-preview.md#project-card-readback) verifies the saved YAML before filling the editor. A failed read leaves your edits in place.
+
+[UI-10](docs/runtime-v011-preview.md#ui-10-draft) checks both drafts on Desktop. A valid definition must keep the intended meaning across edits. A draft with an unknown field must retain it and fail activation.
 
 OpenCode workers accept Qwen-style empty continuation IDs only after a valid call ID at the same index. See [tool stream checks](docs/runtime-v011-preview.md#stream-01-tool-stream-checks).
 
@@ -22,7 +26,7 @@ Local acceptance checks [OpenCode receipts](docs/runtime-v011-preview.md#model-r
 
 The [Python onboarding guide](docs/architecture/runtime-v011-project-pipeline.md#deterministic-onboarding) covers new and existing project sandboxes. The isolated controller works without a model. Each project supplies its tests, selection policy and adapter.
 
-Before publication, SELF-01 requires evopilot-runtime to be the first production project in the current Mac’s persistent Runtime v0.11 registry and to complete real release preparation with the original CI package. Independent verification and separate authorization are required. The four generated PIPE-01 projects remain isolated. The plan requires 89 cases before publication and 90 in total, including DEL-04 after publication.
+Before publication, SELF-01 requires evopilot-runtime to be the first production project in the current Mac’s persistent Runtime v0.11 registry and to complete real release preparation with the original CI package. Independent verification and separate authorization are required. The four generated PIPE-01 projects remain isolated. The plan requires 113 cases before publication and 114 in total, including DEL-04 after publication.
 
 **Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
 

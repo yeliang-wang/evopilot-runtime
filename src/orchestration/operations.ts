@@ -12,11 +12,21 @@ import type { Control, HostCapabilities } from './recovery.js';
 import type { ScheduledTask } from './scheduler.js';
 import type { WorkflowRevision } from './workflow.js';
 
+export const MEMORY_READS=[
+  'orchestration.memory.search','orchestration.memory.read','orchestration.retrospective.read',
+  'orchestration.adjustment.preview','orchestration.lesson.search'
+] as const;
+export const MEMORY_WRITES=[
+  'orchestration.retrospective.create','orchestration.adjustment.propose','orchestration.adjustment.decide',
+  'orchestration.adjustment.apply','orchestration.adjustment.evaluate','orchestration.adjustment.invalidate'
+] as const;
 export const ORCHESTRATION_READS=[
+  ...MEMORY_READS,
   'orchestration.profile.inspect','orchestration.retrospective.inspect','orchestration.workflow.inspect','orchestration.workflow.validate','orchestration.run.inspect',
   'orchestration.operation.inspect','orchestration.budget.preview','orchestration.budget.inspect','orchestration.host.offer'
 ] as const;
 export const ORCHESTRATION_WRITES=[
+  ...MEMORY_WRITES,
   'orchestration.profile.test','orchestration.profile.save','orchestration.profile.reconcile',
   'orchestration.workflow.save','orchestration.workflow.activate','orchestration.run.start',
   'orchestration.run.control','orchestration.task.prepare','orchestration.host.claim',

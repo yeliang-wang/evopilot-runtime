@@ -238,6 +238,40 @@ class Ledger:
             self.db.execute('INSERT INTO runs VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',
                             (run, canonical(state)))
 
+    def memory_view(self, state):
+        """Expose stable links and counters. Do not export adapter text, grants or paths."""
+        run = state['runId']
+        binding = self.binding()
+        need(state['bindingDigest'] == digest(binding) and state['projectId'] == binding['config']['projectId'],
+             'BINDING_DRIFT')
+        rows = self.db.execute('SELECT seq,data FROM events WHERE run=? ORDER BY seq DESC LIMIT 101', (run,))
+        history = []
+        for seq, raw in rows:
+            event = json.loads(raw)
+            req = event.get('dispatch') or event.get('request')
+            kind = 'dispatch' if 'dispatch' in event else 'result' if 'response' in event else (
+                'unknown' if 'unconfirmed' in event else 'recovery' if 'recovering' in event else 'observation')
+            op = req.get('operationId') if req else event.get('unconfirmed') or event.get('recovering')
+            if req:
+                need(req['projectId'] == state['projectId'] and req['runId'] == run, 'FOREIGN_EVENT')
+            history.append(dict(sequence=seq, kind=kind, eventDigest=sha256(raw).hexdigest(),
+                                operationDigest=digest(op) if op else None))
+        need(history and history[0]['sequence'] == state.get('monitor', {}).get('sequence', history[0]['sequence']),
+             'INCOMPLETE_HISTORY')
+        pending = state['pending']
+        allowed = []
+        # Derive options only from the adapter's frozen plan and reported cleanup.
+        if pending:
+            allowed = ['reconcile']
+        elif state.get('cleanupState') == 'REQUIRED':
+            allowed = ['cleanup']
+        elif state['state'] == 'READY' and state['completed'] < len(state['plan']['jobs']):
+            allowed = [state['plan']['jobs'][state['completed']]['action']]
+        return dict(schema='runtime-project-observation/v1', projectId=state['projectId'], runId=run,
+                    bindingDigest=state['bindingDigest'], sourceCommit=state['sourceCommit'],
+                    stateDigest=digest(state), sequence=history[0]['sequence'], events=history[:100][::-1],
+                    truncated=len(history)>100, next=allowed, authorizationGranted=False)
+
     def events(self, run):
         return [json.loads(row[0]) for row in self.db.execute(
             'SELECT data FROM events WHERE run=? ORDER BY seq', (run,))]

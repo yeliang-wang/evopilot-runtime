@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 0.9.0 | [历史契约](versions/0.9.0-contract.json) | 限定 Preview 的 LP01–LP08，仅追溯，不能运行或继承通过记录 |
 | 0.10.0 | [已发布契约](versions/0.10.0-contract.json) | 与[验收定义](../../governance/acceptance-v010.json)和[制品契约](../../governance/release/versions/0.10.0.json)逐项核对 |
-| 0.11.0 | [候选契约](versions/0.11.0-contract.json) | [独立验收说明](README-v011.md)规定发布前 89 项（含独立服务验收和 SELF-01）、8 个配对子场景及发布后 DEL-04。PIPE-01 仅使用 Runtime 自建的四个项目 |
+| 0.11.0 | [候选契约](versions/0.11.0-contract.json) | [独立验收说明](README-v011.md)规定发布前 113 项（含独立服务验收和 SELF-01）、8 个配对子场景及发布后 DEL-04。PIPE-01 仅使用 Runtime 自建的四个项目 |
 
 跨版本映射描述测试目的的沿用与变化。LP05 的限定版禁用矩阵在这里退役，其他版本的权限和安全检查仍按各自契约执行。LP04 的只读监控在 v0.10 增加事件恢复场景，不沿用旧版禁止启动实例的条件。
 

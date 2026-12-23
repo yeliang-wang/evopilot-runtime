@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 from http.client import HTTPException
 from pathlib import Path
 import re
+from subprocess import TimeoutExpired
 import sys
+import time
 
 from common.sandbox import Observation, execute_cases, order_cases, read_json, require, sha256
 from common.store import RunStore, canonical_sha
@@ -26,6 +30,173 @@ FILES = {'evopilot-runtime-0.11.0-darwin-arm64.tar.gz', 'evopilot-next-runtime-0
          'distribution-manifest.json', 'runtime-dependency-lock.json', 'SHA256SUMS', 'source-revision.txt'}
 PINS = ('version', 'tag', 'repository', 'repositoryId', 'workflow', 'sourceCommit', 'runId', 'attempt',
         'artifactId', 'artifactSha256', 'files', 'conclusion', 'pre', 'post', 'deferred')
+
+
+# This boundary is available only to the independent release host. A binding,
+# candidate, CLI option or historical progress document cannot install a resolver.
+_HISTORY = ContextVar('runtime_qualified_history', default=None)
+POLICY_DIGEST = 'sha256:99939db9a2961f5f04cb52551a952e79943f7d07b4655fc5537b9573852ac91c'
+# Every other executable input is conservatively shared. These regression
+# modules have a narrower, reviewed dependency set. Both sides of a rename
+# are covered by comparing complete trees, not a caller's changed-file list.
+_DEPENDENCIES = {
+    'test/regression/runtime-v011-m4.test.mjs': ('ORCH-', 'HUM-', 'REC-'),
+    'test/regression/runtime-v011-m5.test.mjs': ('CFG-',),
+    'test/regression/runtime-v011-m6.test.mjs': ('HUM-', 'REC-'),
+    'test/regression/runtime-v011-m7.test.mjs': ('BUD-',),
+    'test/regression/runtime-v011-m8.test.mjs': ('RET-',),
+}
+
+
+@contextmanager
+def trusted_history(resolver):
+    """Scope the authenticated host's read-only lookup to this invocation.
+
+    The host must authenticate both CI observations and the original plan,
+    direct receipt pins, environment and expiry independently of the files.
+    Resolve again on every plan, resume, report and promotion review.
+    """
+    require(callable(resolver), 'Expected independent history resolver')
+    token = _HISTORY.set(resolver)
+    try:
+        yield
+    finally:
+        _HISTORY.reset(token)
+
+
+def _manifest(commit, catalog, eligible):
+    from verification import _git
+    require(re.fullmatch('[a-f0-9]{40}', commit), 'Invalid dependency revision')
+    try:
+        tree = _git(ROOT, 'ls-tree', '-rz', '--full-tree', commit)
+        inventory = {}
+        for entry in tree.split(b'\0'):
+            if entry:
+                identity, path = entry.split(b'\t', 1)
+                name = path.decode()
+                # Never exempt a replaced script, symlink or submodule as documentation.
+                if (name in _DEPENDENCIES or name.endswith('.md')) and not identity.startswith(b'100644 blob '):
+                    return None
+                inventory[name] = identity.decode()
+    except (ValueError, OSError, TimeoutExpired):
+        return None
+    if not set(_DEPENDENCIES) <= inventory.keys():
+        return None
+    # Non-executable Markdown never exempts delivery/readback from the new run.
+    common = {name: value for name, value in inventory.items() if name not in _DEPENDENCIES
+              and not (name in ('README.md', 'README_CN.md', 'CHANGELOG.md')
+                       or name.startswith('docs/') and name.endswith('.md'))}
+    shared = canonical_sha(common)
+    rows = {case['id']: case for case in catalog['cases']}
+    cases = {key: canonical_sha(dict(case=rows[key], shared=shared, tests={
+        name: inventory[name] for name, groups in _DEPENDENCIES.items() if key.startswith(groups)}))
+        for key in eligible}
+    return dict(schema='runtime-acceptance-dependencies/v1', tree=canonical_sha(inventory),
+                shared=shared, cases=cases)
+
+
+def _ci_snapshot(candidate, evidence, snapshot):
+    # Replay independent GitHub observations through the same validator used at
+    # S3. No HTTP operation, checkout execution, or access to the old service.
+    from v011 import observe_ci
+    from verification import _verify_archive
+    source = evidence / ('source-ci-%d' % candidate['runId'])
+    archive = product.private(source / 'source-artifact.zip')
+    record = observe_ci(dict(candidate, branch=snapshot['branch']), lambda _, path: snapshot['responses'][path])
+    require(archive.stat().st_size == record['bytes'], 'Wrong historical CI archive length')
+    _verify_archive(candidate, source)
+    return record
+
+
+def _review_history(anchor, target, pins, evidence, tool, contract, manifest, catalog):
+    """Re-read a single original attempt without ever adopting another run's claims."""
+    eligible = contract['efficiencyPolicy']['eligible']
+    require(anchor['targetDigest'] == target
+            and type(anchor['expiresAt']) is int and anchor['expiresAt'] > time.time()
+            and re.fullmatch('sha256:[a-f0-9]{64}', anchor['environment'])
+            and anchor['environment'] == anchor['sourceEnvironment'], 'Wrong or expired history authority')
+    state = product.private(Path(anchor['state']), folder=True)
+    require(not state.is_relative_to(evidence) and not evidence.is_relative_to(state),
+            'Historical state overlaps current evidence')
+    with RunStore(state / 'pre', create=False).lock(anchor['runId'], create=False) as record:
+        old = record.frozen()
+        require(canonical_sha(old) == anchor['planDigest'], 'Untrusted historical plan')
+        if not old.get('dependencies'):
+            return 'LEGACY_WITHOUT_DEPENDENCIES', {}
+        require(old['schema'] == 'runtime-v011-e2e/v3' and old['version'] == VERSION
+                and old['mode'] == 'candidate' and old['runId'] == anchor['runId']
+                and old['releaseAttempt'] and not old['selection']['inherited'],
+                'Unbound or chained historical run')
+        source = old['candidate']
+        require(set(source) == set(PINS) and old['sourceCommit'] == source['sourceCommit']
+                and old['selection']['execute'] == source['pre'], 'Inconsistent historical candidate')
+        _check_attempt(record.run_id, source, old['toolDigest'], old['releaseAttempt'])
+        require(not record.pending_writes() and not record.pending_intents(), 'Unresolved historical run')
+        home = product.private(Path(old['evidence']), folder=True)
+        require(not home.is_relative_to(evidence) and not evidence.is_relative_to(home)
+                and source['sourceCommit'] != pins['sourceCommit']
+                and source['artifactSha256'] != pins['artifactSha256']
+                and source['runId'] != pins['runId'] and source['artifactId'] != pins['artifactId'],
+                'Historical and current candidates must be distinct')
+        if old['toolDigest'] != tool or old['contractDigest'] != canonical_sha(contract):
+            return 'CHANGED_TOOL_OR_CONTRACT', {}
+        computed = _manifest(source['sourceCommit'], catalog, eligible)
+        if computed is None:
+            return 'UNKNOWN_DEPENDENCIES', {}
+        require(computed == old['dependencies'], 'Historical dependencies changed')
+        if computed['shared'] != manifest['shared']:
+            return 'SHARED_OR_UNKNOWN_CHANGE', {}
+        ledger = record.state() or {}
+        require(ledger.get('decision') == 'PASS' and not ledger.get('safetyStop'), 'Failed historical run')
+        rows = ledger.get('cases', {})
+        receipts = anchor['receipts']
+        require(isinstance(receipts, dict) and set(receipts) <= set(eligible),
+                'Unqualified historical case')
+        keys = [key for key in eligible if key in receipts and
+                computed['cases'][key] == manifest['cases'][key]]
+        if not keys:
+            return 'NO_UNAFFECTED_RECEIPTS', {}
+        require(verify_distribution(source, home / ('source-ci-%d' % source['runId']) / 'distribution')
+                == old['distribution'], 'Historical distribution changed')
+        source_ci = _ci_snapshot(source, home, anchor['sourceCi'])
+        _ci_snapshot(pins, evidence, anchor['targetCi'])
+        artifact = anchor['sourceCi']['responses']['actions/artifacts/%d' % source['artifactId']]
+        created = product.timestamp(artifact['created_at'])
+        verifier = Verifier(old)
+        inherited, seen = {}, set()
+        for key in keys:
+            case = 'runtime:' + key
+            op = 'e2e-' + hashlib.sha256(f'{record.run_id}:{case}'.encode()).hexdigest()[:48]
+            intent = dict(case=case, operationId=op)
+            saved = record.evidence(op)
+            proof = verifier.read(key)
+            native = read_json(product.private(verifier.base / key / 'native.json'))
+            require(created <= product.timestamp(native.get('capturedAt')), 'Observation predates source artifact')
+            _unique_proof(proof, seen)
+            require(rows.get(case) == dict(status='PASS', evidenceId=op)
+                    and record.intent(op) == intent and canonical_sha(saved) == receipts[key]
+                    and canonical_sha(saved) == canonical_sha(dict(
+                        intent=intent, state='PASS', cleanupVerified=True, raw=proof)),
+                    'Missing or altered original receipt: ' + key)
+            inherited[key] = dict(runId=record.run_id, sourceCommit=source['sourceCommit'],
+                sourceCi=source_ci, planDigest=anchor['planDigest'], environment=anchor['environment'],
+                expiresAt=anchor['expiresAt'], receiptDigest=receipts[key], inputDigest=proof['digest'],
+                dependencies=computed['cases'][key], operation=proof['operation'], receipts=proof['receipts'])
+        return 'QUALIFIED_HISTORY', inherited
+
+
+def _select(pins, evidence, tool, contract, catalog):
+    manifest = _manifest(pins['sourceCommit'], catalog, contract['efficiencyPolicy']['eligible'])
+    reason, inherited = 'UNKNOWN_DEPENDENCIES', {}
+    if manifest is not None:
+        target = canonical_sha(dict(candidate=pins, toolDigest=tool, contractDigest=canonical_sha(contract)))
+        resolver = _HISTORY.get()
+        anchor = resolver(target) if resolver is not None else None
+        reason = 'NO_TRUSTED_HISTORY'
+        if anchor is not None:
+            reason, inherited = _review_history(anchor, target, pins, evidence, tool, contract, manifest, catalog)
+    return manifest, dict(reason=reason, execute=[key for key in pins['pre'] if key not in inherited],
+                          inherited=inherited)
 
 
 def registry():
@@ -103,10 +274,18 @@ def registry():
     require(official['version'] == VERSION and catalog['schema'] == 'runtime-v011-cases/v1'
             and profiles['schema'] == 'runtime-v011-phases/v1' and catalog['failure']
             and official['cases'] == [dict(id=x['id'], phase=x['phase'], observe=x['expected']) for x in rows]
-            and len({x['id'] for x in rows}) == len(rows) == 90 and len(c['pre']) == 89
-            and c['pre'][-1] == 'SELF-01' and canonical_sha(dict(pre=c['pre'][:-1])) ==
+            and len({x['id'] for x in rows}) == len(rows) == 114 and len(c['pre']) == 113
+            and c['pre'][88] == 'SELF-01' and c['pre'][89:] == c['efficiencyPolicy']['memory']['firstRun']
+            and all(canonical_sha(v['efficiencyPolicy']) == POLICY_DIGEST for v in (c, profiles, official))
+            and canonical_sha(dict(pre=c['pre'][:88])) ==
             'sha256:d5d7e6d0ec8781de436be8f1d8ad0673df93a5d5bdeb0b449e1f122a22d104d0'
             and c['post'] == ['DEL-04'], 'R3 scenario drift')
+    product.qualification_contract(rows)
+    eligible = set(c['efficiencyPolicy']['eligible'])
+    require(len(eligible) == 15 and eligible <= set(c['pre'])
+            and eligible.isdisjoint(set(product.SUBSCENARIOS) | set(product.SUBSCENARIOS.values())
+                                    | set(product.PROVIDER_ROLES) | set(c['efficiencyPolicy']['memory']['firstRun'])),
+            'High-risk case is not eligible for inheritance')
     for mode, phase in PHASE.items():
         require(c[phase] == [x['id'] for x in rows if x['phase'] == phase]
                 and profiles[mode] == dict(phase=phase, cases=c[phase],
@@ -226,20 +405,28 @@ def public_readback(c, documents=None):
                 releaseId=c['releaseId'], sourceCommit=head, assets=files)
 
 
-def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
-    require(mode in PHASE and re.fullmatch('sha256:[a-f0-9]{64}', tool), 'Unknown profile or tool')
+def _check_attempt(run_id, c, tool, binding):
     if binding is not None:
         expected = dict(runId=run_id, version=VERSION, sourceCommit=c['sourceCommit'], toolDigest=tool,
                         artifactSha256=c['artifactSha256'], attempt=c['attempt'], ciRunId=c['runId'],
                         artifactId=c['artifactId'], siteNonce=binding['siteNonce'])
         require(re.fullmatch('[a-f0-9]{64}', binding['siteNonce'])
                 and canonical_sha(binding) == canonical_sha(expected), 'Wrong release attempt')
+
+
+def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
+    require(mode in PHASE and re.fullmatch('sha256:[a-f0-9]{64}', tool), 'Unknown profile or tool')
+    _check_attempt(run_id, c, tool, binding)
     phase = PHASE[mode]
     source = evidence / ('source-ci-%d' % c['runId']) / 'distribution'
     digest = verify_distribution(c, source)
     product.private(evidence, folder=True)
     folder = product.private(evidence / 'acceptance-v011' / phase, folder=True)
-    ids = c[phase]
+    contract, catalog = registry(), read_json(SCENARIOS)
+    pins = {k: c[k] for k in PINS}
+    manifest, selection = (_select(pins, evidence, tool, contract, catalog) if phase == 'pre'
+                           else (None, dict(reason='FRESH_PUBLICATION', execute=c[phase], inherited={})))
+    ids = selection['execute']
     files = set(ids)
     if phase == 'post':
         _published_identity(c)
@@ -247,22 +434,19 @@ def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
                 'Missing retained distribution')
         files.add('distribution')
     require({p.name for p in folder.iterdir()} == files, 'Missing or foreign scenario')
-    catalog = read_json(SCENARIOS)
     cases = {x['id']: x for x in catalog['cases']}
     inputs = {k: canonical_sha(product.inventory(folder / k, cases[k])) for k in ids}
     attached = {row['parent']: canonical_sha(product.inventory(folder / row['parent'] / 'r3', row))
                 for row in catalog['subscenarios'] if row['parent'] in ids}
-    pins = {k: c[k] for k in PINS}
     if phase == 'post':
         pins.update(releaseId=c['releaseId'], assetIds=c['assetIds'])
         if binding is not None:
             require(re.fullmatch('sha256:[a-f0-9]{64}', c.get('reviewDigest', '')), 'Missing publication review')
             pins['reviewDigest'] = c['reviewDigest']
-    schema = 'runtime-v011-e2e/v2' if phase == 'post' else 'runtime-v011-e2e/v1'
-    return dict(schema=schema, version=VERSION, mode=mode, runId=run_id, toolDigest=tool,
+    return dict(schema='runtime-v011-e2e/v3', version=VERSION, mode=mode, runId=run_id, toolDigest=tool,
                 sourceCommit=c['sourceCommit'], candidate=pins, distribution=digest, evidence=str(evidence),
-                prerequisite=prerequisite, releaseAttempt=binding, contractDigest=canonical_sha(registry()),
-                inputs=inputs, subscenarioInputs=attached)
+                prerequisite=prerequisite, releaseAttempt=binding, contractDigest=canonical_sha(contract),
+                inputs=inputs, subscenarioInputs=attached, dependencies=manifest, selection=selection)
 
 
 class ReadbackRounds:
@@ -462,18 +646,32 @@ class Verifier:
         return Observation(operation_id, 'UNKNOWN', dict(reason='UNCONFIRMED_OPERATION'))
 
 
+def _unique_proof(proof, seen):
+    refs = {proof['operation'], *proof['receipts']}
+    require(len(refs) == 1 + len(proof['receipts']) and not seen.intersection(refs),
+            'Reused operation or receipt')
+    seen.update(refs)
+
+
 def summarize(record, verifier):
     plan = verifier.plan
     phase = PHASE[plan['mode']]
     ids = plan['candidate'][phase]
     rows = (record.state() or {}).get('cases', {})
-    require(set(rows) <= {'runtime:' + key for key in ids}, 'Unregistered ledger entries')
+    selection = plan['selection']
+    inherited = selection['inherited']
+    require(set(inherited) <= set(ids) and selection['execute'] == [key for key in ids if key not in inherited]
+            and set(rows) <= {'runtime:' + key for key in selection['execute']}, 'Unregistered ledger entries')
     states, receipts, attached, seen = {}, {}, {}, set()
     pipeline, projects = {}, {}
     production = None
     checks = list(product.PIPE.REQUIRED) if 'PIPE-01' in ids else []
     required = [key for key in product.SUBSCENARIOS if key in ids]
     for key in ids:
+        if key in inherited:
+            _unique_proof(inherited[key], seen)
+            states[key] = 'INHERITED'
+            continue
         name = 'runtime:' + key
         row = rows.get(name, {})
         status = row.get('status', 'PENDING')
@@ -485,8 +683,8 @@ def summarize(record, verifier):
             intent = dict(case=name, operationId=op)
             saved = record.evidence(op)
             raw = verifier.read(key)
-            require(record.intent(op) == intent and saved == dict(
-                intent=intent, state='PASS', cleanupVerified=True, raw=raw), 'Receipt changed: ' + key)
+            require(record.intent(op) == intent and canonical_sha(saved) == canonical_sha(dict(
+                intent=intent, state='PASS', cleanupVerified=True, raw=raw)), 'Receipt changed: ' + key)
             if key == 'PIPE-01':
                 pipeline = raw['scenarioReceipts']
                 projects = raw['projectReceipts']
@@ -497,23 +695,31 @@ def summarize(record, verifier):
                 proofs.append(raw['subscenario'])
                 attached[key] = canonical_sha(raw['subscenario'])
             for proof in proofs:
-                refs = {proof['operation'], *proof['receipts']}
-                require(len(refs) == 1 + len(proof['receipts']) and not seen.intersection(refs),
-                        'Reused operation or receipt')
-                seen.update(refs)
+                _unique_proof(proof, seen)
             receipts[key] = canonical_sha(saved)
     passed = len(receipts)
-    complete = (passed == len(ids) and set(attached) == set(required)
+    covered = passed + len(inherited)
+    complete = (covered == len(ids) and set(attached) == set(required)
                 and set(pipeline) == set(checks) and bool(production))
     decision = 'PASS' if complete else 'INCOMPLETE'
-    if set(states.values()) - {'PASS', 'PENDING'}:
+    if any(states[key] not in ('PASS', 'PENDING') for key in selection['execute']):
         decision = 'FAIL'
     if record.pending_writes() or record.pending_intents():
         decision = 'BLOCKED'
+    layers = registry()['efficiencyPolicy']['layers']
+    by_layer = {}
+    for layer, cases in layers.items():
+        if layer != 'L0':
+            keys = set(cases).intersection(ids)
+            by_layer[layer] = dict(required=len(keys), executed=len(keys.intersection(receipts)),
+                                   inherited=len(keys.intersection(inherited)),
+                                   pending=sum(states[k] == 'PENDING' for k in keys))
     return dict(runId=record.run_id, version=VERSION, mode=plan['mode'], phase=phase,
                 sourceCommit=plan['sourceCommit'], planDigest=canonical_sha(plan),
                 releaseBound=plan['releaseAttempt'] is not None, releaseAuthorized=False,
                 required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[],
+                selection=selection, executed=list(receipts), inherited=list(inherited), covered=covered,
+                pending=[key for key in ids if states[key] == 'PENDING'], byLayer=by_layer,
                 requiredSubscenarios=required, subscenarioReceipts=attached,
                 pipelineScenarios=checks, pipelineReceipts=pipeline, projectReceipts=projects, production=production)
 
@@ -538,7 +744,7 @@ def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, bi
         plan = freeze(run_id, mode, c, tool, evidence, binding, prerequisite)
         if create:
             record.initialize(plan)
-        require(record.frozen() == plan, 'Wrong attempt or stale plan')
+        require(canonical_sha(record.frozen()) == canonical_sha(plan), 'Wrong attempt or stale plan')
         verifier = Verifier(plan, record)
         if action in ('run', 'resume'):
             if action == 'run':
@@ -551,7 +757,7 @@ def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, bi
                         and verifier.rounds.recoverable()):
                     return before  # Uncertain intent or incomplete write. Never redispatch.
                 verifier.resume_get = True
-            ids = c[PHASE[mode]]
+            ids = plan['selection']['execute']
             cases = order_cases([dict(id=key, dependsOn=ids[i - 1:i] if i else []) for i, key in enumerate(ids)])
             recovering = action == 'resume'
             for case in cases:
@@ -565,7 +771,8 @@ def dispatch(directory, run_id, action, mode, tool, *, c=None, evidence=None, bi
                     # Recheck that receipt against its native inputs before advancing.
                     require(case['id'] in summarize(record, verifier)['receipts'], 'Unconfirmed recovery')
                     recovering = False
-            require(plan == freeze(run_id, mode, c, tool, evidence, binding, prerequisite), 'Inputs changed')
+            require(canonical_sha(plan) == canonical_sha(freeze(
+                run_id, mode, c, tool, evidence, binding, prerequisite)), 'Inputs changed')
         return summarize(record, verifier)
 
 
@@ -595,7 +802,8 @@ def cli(argv, tool_digest):
     parser = argparse.ArgumentParser(prog='e2e', allow_abbrev=False)
     parser.add_argument('--version', choices=[VERSION], required=True)
     parser.add_argument('--run-root', type=Path)
-    parser.add_argument('action', choices=['version-status', 'plan', 'run', 'resume', 'status', 'preflight', 'report'])
+    parser.add_argument('action', choices=['version-status', 'select', 'plan', 'run', 'resume', 'status',
+                                          'preflight', 'report'])
     parser.add_argument('run_id', nargs='?')
     parser.add_argument('--mode', choices=list(PHASE), default='candidate')
     parser.add_argument('--binding', type=Path)
@@ -610,9 +818,20 @@ def cli(argv, tool_digest):
                     serviceIndependence=contract['serviceIndependence'],
                     pipelineScenarios=contract['pipelineScenarios'], projectMatrix=contract['projectMatrix'],
                     crossProjectIsolation=contract['crossProjectIsolation'], adapterOnlyPolicy=contract['adapterOnlyPolicy'],
-                    selfProduction=contract['selfProduction'],
+                    selfProduction=contract['selfProduction'], efficiencyPolicy=contract['efficiencyPolicy'],
                     releaseAuthorized=False,
                     productAcceptance='NOT_EVALUATED')
+    if args.action == 'select':
+        require(args.binding and args.evidence_dir and args.mode == 'candidate' and not args.run_id
+                and not args.run_root and not args.step, 'Select requires only a candidate binding and evidence root')
+        c = read_json(product.private(args.binding))
+        evidence = product.private(args.evidence_dir, folder=True)
+        verify_distribution(c, evidence / ('source-ci-%d' % c['runId']) / 'distribution')
+        pins = {k: c[k] for k in PINS}
+        _, selection = _select(pins, evidence, tool_digest, contract, read_json(SCENARIOS))
+        return dict(scope='planning-only', version=VERSION, sourceCommit=c['sourceCommit'],
+                    required=len(c['pre']), selection=selection, requiredSubscenarios=contract['requiredSubscenarios'],
+                    productAcceptance='NOT_EVALUATED', formalAcceptance=False, releaseAuthorized=False)
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')
     require(not args.step or args.action in ('run', 'resume'), 'Step only during run or resume')
     require(bool(args.binding) == bool(args.evidence_dir) == (args.action == 'plan'),

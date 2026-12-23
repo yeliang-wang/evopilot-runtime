@@ -1,3 +1,6 @@
+import type { PlatformRunObservation, GitLabInfrastructureFailure } from '../adapters/platforms.js';
+import type { StageRequest, StageProgress } from '../lifecycle/execution.js';
+import type { LifecycleInstance } from '../lifecycle/instance.js';
 import {createHash} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import { containsInlineSecret } from '../lifecycle/compiler.js';
@@ -191,4 +194,42 @@ export function projectRunMonitor(store:RuntimeStore,actor:Principal,projectId:s
     if(rows.some(row=>!ids.has(row.request.taskId)))corrupt();
     return {control:run.control.state,tasks,historyDigest:valueDigest(tasks)};
   };
+}
+
+// Classification is intentionally conservative. A bare cancellation or failure
+// has no known cause. Never infer a compiler failure from diagnostic strings.
+export function ciDiagnosis(phase:string,reason:unknown,executed:number|null){
+  if(phase==='UNKNOWN')return 'RECONCILE';
+  if(phase!=='FAILED')return null;
+  if(reason==='RUNNER_SYSTEM_FAILURE'||executed===0&&reason==='RUNNER_CAPACITY_CANCELLED')return 'ENVIRONMENT';
+  if(reason==='COMPILATION_FAILED'&&executed!==null&&executed>0)return 'PRODUCT';
+  return 'UNCLASSIFIED';
+}
+
+export function ciMemory(store:RuntimeStore,p:string,instance:LifecycleInstance){
+  if(instance.pins.projectId!==p)return corrupt();
+  return instance.requestIds.slice(-50).flatMap(id=>{
+    const request=store.object(p,'stage-request',id) as StageRequest|null;
+    const progress=store.object(p,'stage-progress',id) as StageProgress|null;
+    if(!request||!progress||request.id!==id||request.projectId!==p||request.instanceId!==instance.id||
+      request.pinsDigest!==instance.pinsDigest||progress.requestId!==id)return [];
+    const ci=store.object(p,'ci-stage-observation',id) as PlatformRunObservation|null;
+    const original=store.object(p,'ci-stage-run',id) as {requestId:string;runId:string}|null;
+    if(!ci||ci.schema!=='runtime-ci-observation/v1'||ci.inputDigest!==request.inputDigest||
+       ci.requestId!==original?.requestId||ci.runId!==original.runId||!['github','gitlab'].includes(ci.provider))return [];
+    const pipelineId=ci.runId&&/^[1-9][0-9]{0,19}$/.test(ci.runId)?ci.runId:null;
+    const failure=store.object(p,'ci-infrastructure-failure',id) as {
+      requestDigest:string;failure:GitLabInfrastructureFailure;digest:string;
+    }|null;
+    let reason=progress.reason;
+    if(failure&&ci.provider==='gitlab'&&pipelineId){
+      const {digest,...body}=failure;
+      if(digest===valueDigest(body)&&body.requestDigest===request.digest&&body.failure?.inputDigest===request.inputDigest&&
+         body.failure.runId===pipelineId&&body.failure.reason==='runner_system_failure')reason='RUNNER_SYSTEM_FAILURE';
+    }
+    const executed=ci.jobs.filter(j=>['RUNNING','PASSED','FAILED'].includes(j.status)).length;
+    const diagnosis=ciDiagnosis(ci.status==='UNKNOWN'?'UNKNOWN':progress.phase,reason,executed);
+    return [{stage:request.stageId,requestId:id,provider:ci.provider,pipelineId,phase:progress.phase,
+      diagnosis,sourceDigest:valueDigest(ci),dispatchAuthorized:false}];
+  });
 }

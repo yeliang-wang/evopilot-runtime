@@ -10,6 +10,9 @@ const actions = new Map<string,Permission>([
   ['lifecycle.definition.save-and-activate','definition.activate'],
   ['lifecycle.instance.create','execution.request'],
   ['lifecycle.authority.record','decision.record'],
+  ['orchestration.retrospective.create','execution.request'],
+  ['orchestration.adjustment.propose','execution.request'],
+  ['orchestration.adjustment.decide','decision.record'],
   ['orchestration.profile.test','execution.request'],
   ['orchestration.profile.save','execution.request'],
   ['orchestration.workflow.save','draft.write'],
@@ -29,6 +32,25 @@ function checkAction(actor:Principal,projectId:string,operation:string,data:Reco
   if (containsInlineSecret(serialized) || (typeof data.yaml === 'string' && containsInlineSecret(data.yaml)) ||
       /"(?:authorization|api[_-]?key|passphrase|privateKey|clientSecret|accessToken|refreshToken)"\s*:/i.test(serialized))
     reject('INLINE_SECRET','Only protected credential references are allowed');
+  if (operation === 'orchestration.retrospective.create') {
+    exact(data,['instanceId']);
+    slug(data.instanceId);
+  }
+  if (operation === 'orchestration.adjustment.propose') {
+    exact(data,['instanceId','reportId'],['action']);
+    slug(data.instanceId);
+    slug(data.reportId);
+    if (data.action!==undefined && data.action!=='PRIORITIZE_INDEPENDENT')
+      reject('CARD_OPERATION','Use the project review process for a change of scope');
+  }
+  if (operation === 'orchestration.adjustment.decide') {
+    exact(data,['instanceId','proposalId','expectedDigest','decision']);
+    slug(data.instanceId);
+    slug(data.proposalId);
+    requireDigest(data.expectedDigest);
+    if (data.decision!=='APPROVE' && data.decision!=='REJECT')
+      reject('CARD_DECISION','Review the specific adjustment before deciding');
+  }
   if (operation === 'lifecycle.authority.record') {
     exact(data,['kind','subject','reviewDigest','decision','evidenceRef']);
     const subject = record(data.subject);
@@ -153,6 +175,12 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
   const options = (ids:string[]) => projects.replaceChildren(...ids.map(id => new Option(id,id)));
   let selected = '', anchor = '', origin = '', revision = -1, draftRevision = 0, pending = '';
   let card:Data|null = null, busy = false, seq = 1;
+  let adjustment:Data|null = null;
+  function forgetAdjustment() {
+    adjustment = null;
+    el('proposal').textContent = '';
+    el('adjustment').hidden = true;
+  }
   const rpc = new Map<number,{resolve:(result:Data)=>void; reject:(error:Error)=>void}>();
   const send = (msg:Data) => window.parent.postMessage({jsonrpc:'2.0',...msg},origin && origin !== 'null' ? origin : '*');
   const unpack = (msg:Data) => {
@@ -264,6 +292,7 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
       if (!card || card.projectId !== selected || pending || Number(card.expiresAt) <= Date.now())
         throw new Error('CARD_EXPIRED');
       const reviewed = card;
+      forgetAdjustment();
       clearReview();
       pending = String(reviewed.requestId);
       set('request',pending);
@@ -289,6 +318,7 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
       return;
     }
     clearReview();
+    if (action !== 'rejectPlan' && action !== 'approvePlan') forgetAdjustment();
     if (action === 'dismiss') return note('已暂缓，未提交请求。');
     if (action === 'receipt') return receipt();
     if (action === 'list') {
@@ -371,6 +401,54 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
       case 'start': return preview('orchestration.run.start',{instanceId,workflowDigest:get('workflowDigest'),
         permitDigest:get('permit'),automatic:field('automatic').checked});
       case 'status': return show(await tool('orchestration.run.inspect',{instanceId}));
+      case 'memory': return show(await tool('orchestration.memory.search',instanceId?{instanceId}:{}));
+      case 'lessons': return show(await tool('orchestration.lesson.search',instanceId?{instanceId}:{}));
+      case 'report': return show(await tool('orchestration.retrospective.read',{instanceId}));
+      case 'createReport': return preview('orchestration.retrospective.create',{instanceId});
+      case 'plan':
+      case 'proposePlan': {
+        const latest = action==='plan' ? await tool('orchestration.retrospective.read',{instanceId}) : null;
+        const proposalId = latest?.adjustment?.id;
+        const view = await tool('orchestration.adjustment.preview',{instanceId,...(proposalId?{proposalId}:{})});
+        if (view.projectId!==selected || view.instanceId!==instanceId || typeof view.reportId!=='string' ||
+            (proposalId && view.proposalId!==proposalId) ||
+            !Array.isArray(view.priority) || !Array.isArray(view.blocked) || !Array.isArray(view.unknown))
+          throw new Error('INVALID_RESPONSE');
+        show(view);
+        if (action==='proposePlan') {
+          if (view.proposalId || view.action!=='PRIORITIZE_INDEPENDENT') throw new Error('PROJECT_REVIEW_REQUIRED');
+          return preview('orchestration.adjustment.propose',{instanceId,reportId:view.reportId,action:view.action});
+        }
+        if (!view.proposalId || view.status!=='PENDING_DECISION') {
+          return note('当前没有待决定的提案。请核对下方状态与效果。');
+        }
+        if (typeof view.digest!=='string' || !/^sha256:[a-f0-9]{64}$/.test(view.digest))
+          throw new Error('INVALID_RESPONSE');
+        if (!Number.isSafeInteger(view.expiresAt) || Number(view.expiresAt)<=Date.now())
+          throw new Error('CARD_EXPIRED');
+        adjustment = view;
+        const labels:Record<string,string> = {PRIORITIZE_INDEPENDENT:'优先处理独立任务',CHANGE_ACCEPTANCE:'变更验收要求',
+          INCREASE_COST:'增加费用',CHANGE_ROLE:'变更角色',CHANGE_BASE:'修改 Base',RELEASE:'发布'};
+        el('proposal').textContent = JSON.stringify({项目:selected,实例:instanceId,报告:view.reportId,
+          提案:view.proposalId,摘要:view.digest,变更:labels[String(view.action)]??view.action,原顺序:view.previousPriority??view.before??'未记录',
+          提议顺序:view.priority,阻塞:view.blocked,待核对:view.unknown,
+          影响:view.impact==='ADVISORY_ONLY'?'仅供审议，不执行变更':view.impact==='SCHEDULING_ONLY'?'仅调整任务顺序':'待核对',
+          回退:view.rollback==='RESTORE_ORDER'?'恢复原顺序':view.rollback==='NO_EFFECT'?'无执行效果':'待核对',
+          额外费用微单位:view.additionalCostMicros,新增授权数:view.additionalGrants,
+          失效时间:new Date(Number(view.expiresAt)).toISOString()},null,2);
+        el('adjustment').hidden = false;
+        el('allowPlan').hidden = !view.applicable || view.action!=='PRIORITIZE_INDEPENDENT';
+        return note('核对差异和影响后选择决定，下一步还需确认提交。');
+      }
+      case 'rejectPlan':
+      case 'approvePlan': {
+        if (!adjustment || adjustment.instanceId!==instanceId || Number(adjustment.expiresAt)<=Date.now() ||
+            (action==='approvePlan' && (!adjustment.applicable || adjustment.action!=='PRIORITIZE_INDEPENDENT')))
+          throw new Error('REVIEW_REQUIRED');
+        const {proposalId,digest} = adjustment;
+        return preview('orchestration.adjustment.decide',{instanceId,proposalId,expectedDigest:digest,
+          decision:action==='rejectPlan'?'REJECT':'APPROVE'});
+      }
       case 'control': return preview('orchestration.run.control',{instanceId,action:get('control'),reasonDigest:get('reason')});
       case 'decision': {
         const subject = {instanceId,candidateDigest:get('candidate'),expiresAt:get('expiry')};
@@ -384,7 +462,7 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
   }
   const fail = (e:Error) => note((/^[A-Z0-9_]+$/.test(e.message) ? e.message : 'INVALID_INPUT') +
     (pending ? ' · 请保留原请求并回读 '+pending : ' · 请核对权限和当前配置。'));
-  document.addEventListener('input',clearReview);
+  document.addEventListener('input',()=>{clearReview();forgetAdjustment();});
   document.addEventListener('click',async event => {
     const action = (event.target as HTMLElement)?.dataset?.action;
     if (!action || busy) return;
@@ -424,6 +502,8 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
         const result = unpack(data(msg.params));
         if (Array.isArray(result?.projects)) options(result.projects.map((p:Data) => p.projectId));
         if (result?.card?.schema === 'runtime-action-card/v1' && result.card.projectId === anchor) {
+          if (result.card.operation==='orchestration.adjustment.decide')
+            throw new Error('REVIEW_REQUIRED');
           selected = anchor;
           el('scope').textContent = selected;
           review(result.card);
@@ -486,6 +566,15 @@ const layout = `
 <section><select id="control" aria-label="干预操作"><option value="PAUSE">暂停</option><option value="TAKE_OVER">接管</option>
 <option value="RETURN">归还</option><option value="RESUME">恢复</option><option value="CANCEL">取消</option></select>
 <button data-action="control">审阅干预请求</button></section></details>
+<details><summary>项目记忆与执行复盘</summary>
+<p>按上方实例 ID 核对报告。留空时可检索当前项目的记忆。经验只供参考。</p>
+<section><button data-action="memory">检索记忆</button><button data-action="lessons">查阅经验</button>
+<button data-action="report">回读复盘</button><button data-action="createReport">审阅生成报告请求</button></section>
+<section><button data-action="plan">查看调整与效果</button><button data-action="proposePlan">审阅独立任务排序提案</button></section>
+<aside id="adjustment" hidden><strong>待决定的计划调整</strong><pre id="proposal"></pre>
+<p>驳回将保留原计划。接受仅记录排序决定，执行时仍须核对权限和预算。变更验收、费用、角色、Base 或发布须单独审议。</p>
+<section><button data-action="rejectPlan">驳回提案</button><button id="allowPlan" data-action="approvePlan" hidden>接受排序提案</button></section>
+</aside></details>
 <details><summary>发布决定</summary>
 <p>仅记录由服务核验的人类决定。提交不会发布软件。</p>
 <label>候选摘要<input id="candidate"></label><label>决定有效期，含时区<input id="expiry"></label>

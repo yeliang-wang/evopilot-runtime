@@ -4,7 +4,7 @@ English | [简体中文](../zh-CN/runtime-release-sandbox.md)
 
 ## v0.11.0 Preview candidate
 
-Use the [R3 sandbox plan](../../governance/release/roadmap-v011.json) and the [v0.11 instructions](../../test/e2e-v0/README-v011.md). Keep the original CI ZIP and its distribution together with the clean candidate revision. Verify 89 pre-release cases including SELF-01. Retain the eight R3 subscenarios and require all 18 checks within [PIPE-01](runtime-v011-project-pipeline.md). Together with DEL-04 this gives 90 main cases. Block S3 without the actual candidate, public interface, runnable adapter and independently verified evidence. Project readback cannot satisfy DEL-04. Keep historical receipts separate and recheck R12 against the current tool digest. Record live private R12 separately. Only the reviewed candidate can proceed with an independent release decision.
+Use the [R3 sandbox plan](../../governance/release/roadmap-v011.json) and the [v0.11 instructions](../../test/e2e-v0/README-v011.md). Keep the original CI ZIP and its distribution together with the clean candidate revision. Verify 113 pre-release cases including SELF-01. Retain the eight R3 subscenarios and require all 18 checks within [PIPE-01](runtime-v011-project-pipeline.md). Together with DEL-04 this gives 114 main cases. Block S3 without the actual candidate, public interface, runnable adapter and independently verified evidence. Project readback cannot satisfy DEL-04. Keep historical receipts separate and recheck R12 against the current tool digest. Record live private R12 separately. Only the reviewed candidate can proceed with an independent release decision.
 
 Run sandbox self-tests before implementation. Reproduce each failure with sanitized observations and digests in project tests. Load resource groups, selection and pairings from the project contract. For SELF-01 keep CI, independent review and promotion outside the candidate job. Require independent readback of the actual preparation run, its effects, cleanup and the first production registration at S3 and before any public write. Never wait inside the job for its own acceptance or publication. Preserve the CI bytes and verify registration continuity at DEL-04.
 
@@ -202,3 +202,9 @@ The observer must inspect the isolated process tree, directories and leases
 and return the remaining entries under `processes`, `directories` and `leases`.
 Uncertainty blocks completion. Keep the same attempt directory on recovery.
 Do not copy identities, credentials, tickets or journals into source control.
+
+## Evidence selection and receipts
+
+Use `python3 -B tools/release/controller/index.py e2e select --version 0.11.0 --binding "$BINDING" --evidence-dir "$EVIDENCE"` to verify the distribution and inspect the plan. Each of the 15 low-risk cases requires independent review of original evidence. With no trusted history execute the full set. Report executed, inherited and covered cases separately. All 24 new cases require first-hand verification. DEL-04 also requires a cross-session report readback on the downloaded package. Keep all independent pairings.
+
+Run `node test/regression/runtime-v011-m11.test.mjs --card-smoke` for a local Chromium and MCP check. Use `--card-plan` with a protected isolated plan for a candidate journey. Retain five Desktop card cases, seven original-package browser cases and three required screenshots. Simulated connections and migration fixtures carry no live credit.

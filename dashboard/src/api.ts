@@ -1,5 +1,5 @@
 import type {Session,MonitorPage,Pending,CompletedAuthorityResponse} from './types';
-import {isFeedbackMonitorPage,isProjectPipeline} from './model';
+import {isFeedbackMonitorPage,isMemoryProjection,isProjectPipeline} from './model';
 export class ApiError extends Error {constructor(readonly code:string,message:string,readonly status=0){super(message);}}
 export async function json<T>(path:string,options:RequestInit={}):Promise<T>{
  let response:Response;try{response=await fetch(path,{...options,credentials:'same-origin',redirect:'error',signal:options.signal??AbortSignal.timeout(20000)});}catch{throw new ApiError('TRANSPORT_UNKNOWN','连接中断。请核对原请求，不要重复提交。');}
@@ -103,6 +103,8 @@ export async function readMonitorPages(projectId:string,pages:number,instanceId=
      !Number.isSafeInteger(revision)||revision<0||!Array.isArray(current.instances))
    throw new ApiError('SNAPSHOT_STALE','项目或修订变化，请重新核对。',409);
   for(const item of current.instances){
+   if(item.memory!==undefined&&!isMemoryProjection(item.memory))
+    throw new ApiError('INVALID_RESPONSE','实例复盘摘要无效，请重新核对。');
    if(seen.has(item.id))throw new ApiError('SNAPSHOT_STALE','实例分页重复，请重新核对。',409);
    seen.add(item.id);
    all.push(item);

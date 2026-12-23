@@ -98,10 +98,137 @@ def inventory(folder, case):
     pins = {}
     for name in case['evidence']:
         path = private(folder / name)
-        require(0 < path.stat().st_size <= (MAX_CAPTURE if name == 'capture.png' else 65536),
+        limit = 262144 if case['id'] == 'UI-10' and name.endswith('.yaml') else 65536
+        require(0 < path.stat().st_size <= (MAX_CAPTURE if name == 'capture.png' else limit),
                 'Invalid observation length')
         pins[name] = sha256(path)
     return pins
+
+
+# These checks use an installed candidate and an independent service transcript.
+# Development-only DOM fixtures cannot establish a Desktop or browser observation.
+CARD_ROUTES = {
+    'UI-03': ('confirm/orchestration.profile.test', 'confirm/orchestration.profile.save',
+              'profile/orchestration.profile.inspect'),
+    'UI-04': ('confirm/orchestration.workflow.save', 'diff/orchestration.workflow.validate',
+              'team/orchestration.workflow.inspect'),
+    'UI-05': ('confirm/orchestration.run.start', 'status/orchestration.run.inspect'),
+    'UI-06': ('status/orchestration.run.inspect',),
+    'UI-07': ('confirm/orchestration.run.control', 'confirm/orchestration.run.control'),
+    'UI-08': ('confirm/lifecycle.authority.record', 'reload/runtime.status', 'replay/lifecycle.authority.record'),
+    'UI-12': ('source/lifecycle.definition.inspect', 'source/lifecycle.definition.source.read',
+              'source/lifecycle.base.inspect'),
+}
+HOST_ROUTES = {
+    'UI-09': ('card-allowed', 'card-denied', 'text-allowed', 'text-denied'),
+    'UI-11': ('reconnect', 'receipt', 'expired', 'foreign'),
+}
+MEMORY_CASES = tuple([f'MEM-{i:02}' for i in range(1, 11)] + [f'RET-{i:02}' for i in range(5, 19)])
+FACT_CHOICES = {
+    ':failure': ('WORKER_EXIT', 'QUALITY_REJECT'),
+    ':phase': ('FAILED', 'REJECTED'),
+    ':interruption': ('QUOTA_PAUSE', 'REAUTHORIZATION'),
+    ':disposition': ('RECONCILE', 'COMPENSATION_DECISION'),
+}
+
+
+def qualification_contract(rows):
+    cases = {row['id']: row for row in rows}
+    require(tuple(row['id'] for row in rows[-24:]) == MEMORY_CASES, 'Incomplete project memory matrix')
+    for key in MEMORY_CASES:
+        row = cases[key]
+        require(row['phase'] == 'pre' and row['evidence'] == ['native.json', 'audit.json']
+                and row['origin'] == {'MEM-03': 'runtime-service', 'RET-11': 'desktop'}.get(key, 'runtime-memory')
+                and row['kind'] in (('live',) if key in ('MEM-03', 'RET-11') else ('live', 'fault'))
+                and all(row['audit'].get(a) == '@' + n for a, n in (
+                    ('originalOperation', 'sourceOperation'), ('ledgerDigest', 'sourceDigest'),
+                    ('workspace', 'workspaceId'), ('project', 'projectId'), ('environment', 'environmentDigest')))
+                and canonical_sha({'value': row['audit'].get('implicitGrants')}) == canonical_sha({'value': 0}),
+                'Memory source or permission mismatch: ' + key)
+    for key in (*CARD_ROUTES, *HOST_ROUTES, 'UI-01', 'UI-02', 'UI-10'):
+        row = cases[key]
+        automatic = key in CARD_ROUTES
+        require(row['kind'] == 'live' and row['origin'] == ('browser' if automatic else 'desktop')
+                and row['native']['client'] == ('playwright' if automatic else 'codex-desktop')
+                and (row['native'].get('transport') == 'http-mcp' if automatic else row['native'].get('os') == 'darwin')
+                and ('capture.png' in row['evidence']) == (key in ('UI-01', 'UI-02', 'UI-10')),
+                'Wrong UI evidence boundary: ' + key)
+        if automatic or key in HOST_ROUTES:
+            require(row['evidence'] == ['native.json', 'audit.json', 'card.json' if automatic else 'host.json']
+                    and row['audit'].get('observedTrace') == '@traceSha256',
+                    'Missing original event transcript: ' + key)
+    require(cases['AUTH-05']['kind'] == 'fault' and cases['LLM-08']['kind'] == 'live'
+            and cases['LLM-08']['native'].get('firstOutcome') == 'FAILED'
+            and cases['DEL-04']['audit'].get('recoveredReport') == '@reportDigest'
+            and 'firstSession != nextSession' in cases['DEL-04']['compare'],
+            'Missing recovery or installed memory journey')
+
+
+def _verify_journey(folder, native, pins, receipts):
+    key, facts = native['caseId'], native['facts']
+    automatic = key in CARD_ROUTES
+    filename = 'card.json' if automatic else 'host.json'
+    trace = read_json(folder / filename)
+    require(isinstance(trace, dict) and isinstance(trace.get('events'), list)
+            and 0 < len(trace['events']) <= 256 and pins[filename] == 'sha256:' + facts['traceSha256'],
+            'Missing or unbound journey events')
+    events = trace['events']
+    expected = dict(subject={k: native[k] for k in SUBJECT}, projectId=facts['projectId'],
+                    client=facts['client'], events=events)
+    if automatic:
+        expected.update(schema='runtime-card-journey/v1', transport='http-mcp', resourceSha256=facts['resourceSha256'])
+    else:
+        expected.update(schema='runtime-desktop-journey/v1', os='darwin')
+    require(trace == expected, 'Journey subject mismatch')
+    end = timestamp(native['capturedAt'])
+    previous = None
+    actions = []
+    for event in events:
+        require(isinstance(event, dict) and 'at' in event, 'Invalid journey event')
+        at = timestamp(event['at'])
+        require((previous is None or previous <= at) and at <= end, 'Journey event out of order')
+        previous = at
+        if automatic:
+            require(set(event) == {'action', 'operation', 'requestSha256', 'responseSha256', 'at'}
+                    and all(matches(event[k], ':sha', {}) for k in ('requestSha256', 'responseSha256'))
+                    and all(matches(event[k], ':id', {}) for k in ('action', 'operation')), 'Invalid MCP event')
+            actions.append(event['action'] + '/' + event['operation'])
+        else:
+            require(set(event) == {'action', 'hostEventId', 'receiptId', 'operation', 'at'}
+                    and all(matches(event[k], ':id', {}) for k in ('hostEventId', 'receiptId', 'operation')),
+                    'Invalid Desktop event')
+            actions.append(event['action'])
+            receipts.extend((event['hostEventId'], event['receiptId']))
+    if not automatic:
+        primary = 2 if key == 'UI-09' else 1
+        require(tuple(actions) == HOST_ROUTES[key]
+                and events[primary]['operation'] == facts['textOperation' if key == 'UI-09' else 'pending']
+                and len(receipts) == len(set(receipts)), 'Missing or replayed Desktop evidence')
+        return
+    prefix = ['select/runtime.card.select', 'select/runtime.status', 'select/lifecycle.instance.list']
+    required = list(CARD_ROUTES[key])
+    confirms = [a for a in required if a.startswith('confirm/')]
+    writes = [a for a in actions if a.startswith('confirm/') and a in {
+        'confirm/orchestration.profile.test', 'confirm/orchestration.profile.save',
+        'confirm/orchestration.workflow.save', 'confirm/orchestration.run.start',
+        'confirm/orchestration.run.control', 'confirm/lifecycle.authority.record'}]
+    require(actions[:3] == prefix and writes == confirms, 'Missing selection or wrong number of submissions')
+    cursor = 3
+    for action in required:
+        require(action in actions[cursor:], 'Missing ordered card operation: ' + action)
+        cursor = actions.index(action, cursor) + 1
+        if action in confirms:
+            require(actions[cursor:cursor+2] == ['confirm/runtime.receipt.read', 'confirm/runtime.status'],
+                    'Missing original confirmation receipt')
+            cursor += 2
+
+
+def _verify_interruption(native):
+    facts = native['facts']
+    completed, paused, recovered, settled = (timestamp(facts[k]) for k in (
+        'completedAt', 'pausedAt', 'recoveredAt', 'settledAt'))
+    require(completed <= paused < recovered <= settled <= timestamp(native['capturedAt']),
+            'Quota recovery must reconcile the original successful request before settlement')
 
 
 def matches(value, spec, context):
@@ -111,6 +238,12 @@ def matches(value, spec, context):
         elif spec == ':utc':
             timestamp(value)
             return True
+        elif spec in FACT_CHOICES:
+            return value in FACT_CHOICES[spec]
+        elif spec == ':count':
+            return type(value) is int and value >= 0
+        elif spec == ':atMostOnce':
+            return type(value) is int and value in (0, 1)
         elif spec == ':positive':
             return type(value) is int and value > 0
         elif spec in PATTERNS:
@@ -398,7 +531,8 @@ def _verify_api_call(folder, role, native, audit, receipts, seen):
     if change:
         decision_at = timestamp(audit['facts']['approvedAt'])
         if role == 'first':
-            require(timestamp(provider['capturedAt']) <= timestamp(audit['facts']['settledAt']),
+            require(timestamp(audit['facts']['plannedAt']) <= timestamp(grant['capturedAt'])
+                    and timestamp(provider['capturedAt']) <= timestamp(audit['facts']['settledAt']),
                     'First response must precede settlement')
         else:
             require(decision_at <= timestamp(grant['capturedAt']), 'Replacement predates approval')
@@ -412,6 +546,10 @@ def _verify_model_change(folder, native, audit, receipts):
     # The two provider observations are sequential attempts by the same role.
     # A model switch can reuse a profile or API identity, unlike LLM-07.
     f, a = native['facts'], audit['facts']
+    require((f['firstFailureSource'], f['firstTaskPhase']) in
+            (('WORKER_EXIT', 'FAILED'), ('QUALITY_REJECT', 'REJECTED'))
+            and a['verifier'].casefold() != f['actor'].casefold(),
+            'Require an independently verified terminal failure, never an uncertain attempt')
     decision = read_json(folder / 'change.json')
     expected = {k: native[k] for k in SUBJECT}
     expected.update(schema='runtime-v011-model-change/v1', origin='runtime-decision',
@@ -569,6 +707,153 @@ def _verify_links(c, folder, native):
         return docs
 
 
+# Recompile inside the fixed local build. Evidence is data on stdin, never JS,
+# a module name or a command. Do not infer an effective digest from a draft.
+_UI10_REPLAY = r"""
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {parseDocument} from 'yaml';
+import {compileLifecycle} from './dist/lifecycle/compiler.js';
+import {valueDigest,byteDigest} from './dist/lifecycle/base.js';
+import {editWorkflowBranch} from './dist/orchestration/widgets.js';
+const {project,branch,key,sources}=JSON.parse(readFileSync(0));
+const parse=text=>{
+  assert(Buffer.byteLength(text)<=262144);
+  const doc=parseDocument(text,{version:'1.2',strict:true,uniqueKeys:true,stringKeys:true});
+  assert(!doc.errors.length&&!doc.warnings.length);
+  return doc.toJS({maxAliasCount:0});
+};
+const base=parse(sources.valid.initial), extra=parse(sources.unknown.initial);
+assert(!Object.hasOwn(base,key) && Object.hasOwn(extra,key));
+assert(extra[key] && typeof extra[key]==='object' && Object.keys(extra[key]).length);
+assert.deepEqual(extra,{...base,[key]:extra[key]});
+const initial=compileLifecycle(sources.valid.initial,project);
+assert(initial.valid && base.config.implementation.defaultBranch!==branch);
+const result={unknown:valueDigest(extra[key]),rows:{},denials:{}};
+for(const group of ['valid','unknown']){
+  const valid=group==='valid', source=sources[group], target=structuredClone(valid?base:extra);
+  target.config.implementation.defaultBranch=branch;
+  assert.equal(source.graph,editWorkflowBranch(source.initial,branch));
+  for(const channel of ['initial','graph','natural','yaml']){
+    const text=source[channel], compiled=compileLifecycle(text,project);
+    if(channel!=='initial')assert.deepEqual(parse(text),target);
+    assert.equal(compiled.valid,valid);
+    if(valid){
+      assert(compiled.effective);
+      if(channel!=='initial')assert.notEqual(compiled.effective.semanticDigest,initial.effective.semanticDigest);
+    }else{
+      assert.equal(compiled.effective,null);
+      assert.deepEqual(compiled.issues.map(x=>[x.code,x.path]),[['UNKNOWN_FIELD',key]]);
+    }
+    if(!valid && channel!=='initial'){
+      const operation='lifecycle.definition.save-and-activate';
+      result.denials[channel]={revisionId:valueDigest({yaml:text,compilation:compiled}),issues:compiled.issues,
+        requestDigest:valueDigest({operation,projectId:project,input:{yaml:text,validationDigest:null}}).slice(7)};
+    }
+    result.rows[group+'-'+channel]={source:byteDigest(text),draft:valueDigest(parse(text)),
+      semantic:compiled.effective?.semanticDigest??null};
+  }
+}
+process.stdout.write(JSON.stringify(result));
+"""
+
+
+def _ui10_replay(project, branch, key, sources):
+    import json
+    import subprocess
+    data = dict(project=project, branch=branch, key=key, sources=sources)
+    try:
+        check = subprocess.run(['node', '--no-warnings', '--input-type=module', '-e', _UI10_REPLAY],
+                               cwd=ROOT, env={'PATH': os.environ['PATH']}, timeout=15,
+                               input=json.dumps(data).encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError('UI-10 compiler unavailable') from exc
+    require(check.returncode == 0, 'UI-10 invalid draft, wrong target or unverified compiler')
+    return json.loads(check.stdout)
+
+
+def _verify_ui10(folder, native, audit, receipts):
+    trace = read_json(folder / 'roundtrip.json')
+    require(isinstance(trace, dict), 'UI-10 trace must be an object')
+    fields = {'schema', 'subject', 'project', 'branch', 'unknownKey', 'activeBefore', 'activeAfter', 'rows'}
+    require(set(trace) == fields and trace['schema'] == 'runtime-ui10-roundtrip/v1'
+            and trace['subject'] == {k: native[k] for k in SUBJECT}
+            and matches(trace['project'], ':id', {}) and matches(trace['unknownKey'], ':id', {})
+            and isinstance(trace['branch'], str) and trace['branch']
+            and matches(trace['activeBefore'], ':sha', {}) and trace['activeAfter'] == trace['activeBefore'],
+            'Unbound UI-10 project, target or active revision')
+    groups = ('valid', 'unknown')
+    channels = ('graph', 'natural', 'yaml')
+    sources = {g: {k: (folder / f'{g}-{k}.yaml').read_bytes().decode('utf-8')
+                   for k in ('initial', *channels)} for g in groups}
+    replay = _ui10_replay(trace['project'], trace['branch'], trace['unknownKey'], sources)
+    rows = trace['rows']
+    require(isinstance(rows, dict) and set(rows) == {f'{g}-{k}' for g in groups for k in channels}, 'UI-10 missing or mixed channels')
+    facts, checked = native['facts'], audit['facts']
+    require(replay['unknown'][7:] == facts['unknownBefore'] == facts['unknownAfter'] == checked['preserved'],
+            'UI-10 unknown subtree mismatch')
+    actions = {'graph': 'card.branch', 'natural': 'expert.edit', 'yaml': 'yaml.export'}
+    plan = dict(project=trace['project'], branch=trace['branch'], key=trace['unknownKey'],
+                active=trace['activeBefore'], valid=replay['rows']['valid-initial']['source'],
+                unknown=replay['rows']['unknown-initial']['source'])
+    require(facts['plan'] == checked['reviewedPlan'] == canonical_sha(plan)[7:]
+            and trace['activeAfter'] == checked['active'] == facts['originalActive'],
+            'UI-10 reviewed inputs or active definition changed')
+    start = len(receipts)
+    revisions = []
+    audit_rows = {}
+    for group in groups:
+        valid = group == 'valid'
+        for channel in channels:
+            name = f'{group}-{channel}'
+            row, computed = rows[name], replay['rows'][name]
+            expected = dict(subject=trace['subject'], project=trace['project'], action=actions[channel],
+                            input=replay['rows'][group + ('-graph' if channel == 'yaml' else '-initial')]['source'],
+                            **computed)
+            require(isinstance(row, dict) and set(row) == set(expected) | {'hostEvent', 'validation', 'denial'}
+                    and all(row[k] == v for k, v in expected.items()), 'UI-10 channel binding mismatch')
+            receipts.append(row['hostEvent'])
+            validation = row['validation']
+            issues = [] if valid else replay['denials'][channel]['issues']
+            require(isinstance(validation, dict)
+                    and set(validation) == {'receiptId', 'source', 'effective', 'issues', 'ready', 'validationDigest'}
+                    and (matches(validation['validationDigest'], ':sha', {}) if valid
+                         else validation['validationDigest'] is None)
+                    and validation['source'] == computed['source'] and validation['issues'] == issues
+                    and validation['effective'] == computed['semantic'] and validation['ready'] is valid,
+                    'UI-10 compile or validation mismatch')
+            receipts.append(validation['receiptId'])
+            if valid:
+                require(row['denial'] is None and facts[channel] == checked['effective'] == computed['semantic'][7:],
+                        'UI-10 active semantics mismatch')
+            else:
+                denial = row['denial']
+                bound = replay['denials'][channel]
+                require(isinstance(denial, dict) and set(denial) == {'projectId', 'requestId', 'operation',
+                        'principalId', 'revision', 'requestDigest', 'result', 'at'}
+                        and denial['projectId'] == trace['project']
+                        and denial['operation'] == 'lifecycle.definition.save-and-activate'
+                        and matches(denial['principalId'], ':id', {})
+                        and type(denial['revision']) is int and denial['revision'] > 0
+                        and denial['requestDigest'] == bound['requestDigest']
+                        and timestamp(denial['at']) <= timestamp(native['capturedAt']),
+                        'UI-10 missing or unbound activation receipt')
+                result = dict(status='BLOCKED', revisionId=bound['revisionId'], issues=issues,
+                              activeRevisionId='sha256:' + trace['activeBefore'], semanticDigest=None,
+                              executionAuthorized=False, releaseAuthorized=False)
+                require(isinstance(denial['result'], dict) and canonical_sha(denial['result']) == canonical_sha(result),
+                        'UI-10 activation was not blocked by the unknown field')
+                receipts.append(denial['requestId'])
+                revisions.append(denial['revision'])
+                audit_rows[channel] = canonical_sha(denial)[7:]
+                require(facts['draft'] == checked['draftReadback'] == computed['draft'][7:],
+                        'UI-10 full draft mismatch')
+    require(len(set(revisions)) == 3 and all(checked[k + 'Receipt'] == v for k, v in audit_rows.items()),
+            'UI-10 reused revision or independent receipt digest mismatch')
+    require(len(receipts) == start + 15 and all(matches(k, ':id', {}) for k in receipts)
+            and len(set(receipts)) == len(receipts), 'UI-10 event or receipt replay')
+
+
 def verify_local(case, c, folder, *, tool=None):
     """Check all frozen inputs and cleanup before entering DEL-04's GET-only phase."""
     if case['id'] == 'PIPE-01':
@@ -593,6 +878,12 @@ def verify_local(case, c, folder, *, tool=None):
         check_capture(folder / 'capture.png')
     docs = _verify_links(c, folder, native) if case['id'] in ('DEL-02', 'DEL-04') else None
     receipts = [native['receiptId'], audit['receiptId']]
+    if case['id'] in CARD_ROUTES or case['id'] in HOST_ROUTES:
+        _verify_journey(folder, native, pins, receipts)
+    elif case['id'] == 'AUTH-05':
+        _verify_interruption(native)
+    elif case['id'] == 'UI-10':
+        _verify_ui10(folder, native, audit, receipts)
     roles = PROVIDER_ROLES.get(case['id'], [])
     require(case.get('providers', []) == roles, 'Unexpected model verification profile')
     seen = dict(tasks=set(), messages=set(), missingCost=False)

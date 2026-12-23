@@ -29,3 +29,15 @@
 .pipeline-panel[data-stale=false] [data-state=completed] .status{background:#e7f6ed;color:#286b42}
 .pipeline-panel[data-stale=false] [data-state=recovering] .status{background:#fff4d7;color:#805815}
 .pipeline-panel[data-stale=false] [data-state=failed] .status{background:#fdebec;color:#a53636}
+
+.memory-panel .section-heading{flex-wrap:wrap}
+.memory-details{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));column-gap:24px;margin:10px 0 20px}
+.memory-details .details{grid-template-columns:6em minmax(0,1fr);align-content:start;margin:6px 0}
+.memory-panel details{padding-top:14px;border-top:1px solid var(--line);font-size:13px;overflow-wrap:anywhere}
+.memory-panel summary{cursor:pointer;color:var(--accent);font-weight:600}
+.memory-panel li{margin-bottom:8px}
+.memory-counts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin:16px 0 22px}
+.memory-counts dt{font-size:12px;color:var(--muted)}
+.memory-counts dd{font-size:16px;margin:6px 0 0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.memory-cell{max-width:16rem;overflow-wrap:anywhere}
+.memory-cell span,.memory-cell small{display:block;width:fit-content;margin-bottom:4px}

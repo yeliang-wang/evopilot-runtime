@@ -179,6 +179,50 @@ scope. Only the authenticated decision source supplies evidence for
 `lifecycle.authority.record`. Read back the original decision and receipt.
 Keep publication and release acceptance separate.
 
+## Project memory and plan review
+
+Check the connected service's advertised operations, workspace, project and
+current revision. Use only that project's authorized service records. Keep raw
+prompts, credentials, private logs and other projects out of the review.
+
+1. Read `orchestration.memory.search` with the known `instanceId`, or use
+   empty input to locate a prior operation in this project. Compare the
+   original goal, candidate, receipts, cutoff and evidence gaps. Before a
+   new version, read `orchestration.lesson.search` with empty input. With an
+   existing instance, include its ID to retrieve applicable matches. Recheck
+   applicability, expiry and counterexamples. A historical improvement
+   supplies neither today's acceptance evidence nor execution authority.
+2. Read `orchestration.retrospective.read` for the instance. If a new report
+   is requested and authorized, submit `orchestration.retrospective.create`
+   with `instanceId`. Separate observed failures, waits, unknown outcomes and
+   hypotheses. Reconcile uncertain effects before any new dispatch.
+3. Use `orchestration.adjustment.preview` with that instance ID. Explain the
+   current order, proposed priority, unchanged obligations, risks, blockers,
+   costs, rollback conditions and missing comparisons. If authorized, submit
+   `orchestration.adjustment.propose` with the exact instance and report IDs.
+   The card proposes only `PRIORITIZE_INDEPENDENT`. A change in acceptance,
+   cost, role, Base or release scope needs its original decision process.
+4. Have the independent reviewer reopen the current proposal in the card.
+   Show its ID, digest, change and impact. Rejection keeps the previous plan.
+   Acceptance of a priority change records a decision only. Use
+   `orchestration.adjustment.decide` with `instanceId`, `proposalId`,
+   `expectedDigest` from this preview and the explicit `decision` of
+   `APPROVE` or `REJECT`. Only rejection is offered for a scope change.
+   Confirm the original receipt and read the proposal again after reconnect.
+   Use the same `proposalId` and `instanceId` in `orchestration.adjustment.preview`
+   to retrieve an earlier decision, including a rejected proposal.
+   If the revision or digest changed, stop and review the new differences.
+5. For authorized application, re-read the latest digest and use
+   `orchestration.adjustment.apply` with `instanceId`, `proposalId` and
+   `expectedDigest`. Have an independent reviewer assess the result using
+   `orchestration.adjustment.evaluate` with the latest binding. Compare
+   required work and side effects before timing. Unavailable or incomparable
+   evidence stays unknown. Reconcile irreversible effects separately.
+
+The overview and monitor show read-only summaries. Check observation time,
+staleness and missing evidence before relying on them. For every write follow
+the card or text procedure below and retain the original request ID.
+
 ## Interactive review and text fallback
 
 When the host presents the [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview)

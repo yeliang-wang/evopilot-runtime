@@ -87,7 +87,7 @@ Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通�
 - HOST-03 通过 OpenCode 实调 GLM，仅使用显式授权且限定范围的 API Key 引用，不使用宿主委托。HOST-03 覆盖代码修改、本地测试和专用发布沙箱准备。R3-HOST-03 验证两个角色共享同一 OpenCode 配置时，任务、权限、工作区、请求和计量均可区分。双模型用例仍须验证两个真实模型身份和独立凭据。
 - EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
 
-本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)保留真实 Desktop 卡片及断线恢复。发布前共 89 项，8 个 R3 子场景分别随对应主项验收。SELF-01 验证首次生产登记和发布准备。[PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
+本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)保留真实 Desktop 卡片及断线恢复。发布前共 113 项，8 个 R3 子场景分别随对应主项验收。SELF-01 验证首次生产登记和发布准备。[PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
 
 ### LLM-08 降级检查
 
@@ -120,3 +120,27 @@ Runtime 保留原始回执摘要，并在转发前检查完整参数、工具权
 选择项目，展开「项目配置与流程图」，回读配置。卡片优先展示已保存的草稿，没有草稿时读取已启用的版本。
 卡片逐页校验并核对整份 YAML 的 SHA-256 后才回填。若读取失败，请保留编辑内容，核对修订后重新读取。
 回读不会保存或启用配置。详见[回读规则](../architecture/runtime-v011-host-independence.md#ui-02-source-replacement-adr)。
+
+### UI-10-DRAFT
+
+在 Mac 的 Codex Desktop 上，从同一初始值出发，分别通过图形编辑和真实自然语言请求
+修改实施阶段的默认分支，导出 YAML 并重新解析。合法定义的各项编译结果须符合已审阅的目标。
+再给初始草稿添加未知字段，重复上述操作，核对完整嵌套值仍在原位置。Runtime 应报告
+`UNKNOWN_FIELD` 并拒绝启用该草稿。回读确认活动修订未变。
+两组都须在[同一次会话](../architecture/runtime-v011-host-independence.md#ui-10-draft-replacement-adr)中完成。
+
+## 项目记忆与复盘
+
+实例停滞时，可通过 Expert 查询，或用 CLI 的 request 命令提交以下受保护的请求文件。MCP 的 `runtime_read` 和 `runtime_write` 调用同一服务。
+
+```json
+{"projectId":"demo","operation":"orchestration.memory.search","input":{"instanceId":"demo-run","limit":20}}
+```
+
+1. 下一页用返回的 `next` 作为 `after`。可按实例、目标摘要、请求、操作、版本或故障指纹检索。将记录的 `id` 交给 `orchestration.memory.read`。无过滤条件时还会按当前读者权限查询 Python 项目监控登记。投影过期、原件缺失或仅有摘要时，不据此认定结果。
+2. 用 `orchestration.retrospective.inspect` 查看已结算用量。向 `orchestration.retrospective.create` 传入 instanceId，保存包含未结算任务的报告。使用 `orchestration.retrospective.read` 传入实例编号，可选填 reportId。每次写入都要绑定 requestId 和 expectedRevision。响应丢失时先查原回执。
+3. 用 `orchestration.adjustment.preview` 查看影响。向 `orchestration.adjustment.propose` 提交 instanceId、reportId 和 action。只有 `PRIORITIZE_INDEPENDENT` 能改变顺序。调整验收、费用、角色、Base 或发布只能提出建议。人工决定由独立复核者通过 `orchestration.adjustment.decide` 提交 decision，取 APPROVE 或 REJECT。运行负责人通过 `orchestration.adjustment.apply` 应用。每次状态转换均带 instanceId、proposalId 和当前 expectedDigest，转换后重新读回。
+4. 记录新报告后，独立复核者调用 `orchestration.adjustment.evaluate`，可用 baselineReportId 指定同条件且已完整执行的对照。缺失数据保留未知。发生回归时恢复原顺序，涉及外部效果则转对账。通过 `orchestration.adjustment.invalidate` 提交 counterexampleReportId 可撤销经验。使用下一实例的 instanceId 调用 `orchestration.lesson.search` 复核适用条件。经验不授予权限。
+5. 可在服务数据根下配置受保护的 `improvement-<projectId>.json`。必填 schema 为 `runtime-improvement/v1`，其余必填字段为 workspaceId、projectId、automatic、maxReplans、cooldownMs 和毫秒时间戳 expiresAt。可选 repeat、stallMs、windowMs 默认分别为 3、300000、86400000。tokenThreshold 仅统计实测用量。限制值取正整数。无配置时默认人工决定，同一目标最多调整一次、冷却一分钟，提案有效期为 24 小时。自动调整还要求实例已开启自动运行且许可有效。心跳不会重置停滞计时。切换前先核对权限和[迁移步骤](runtime-v011-migration.md)。
+
+在只读总览和实时监控页查看报告、原顺序、提议顺序、未知操作与评估结果。宿主未领取任务时显示等待，不能据此推断宿主已断线。外部结果未知时先核对原操作。

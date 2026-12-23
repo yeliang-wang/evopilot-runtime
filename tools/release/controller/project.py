@@ -20,7 +20,7 @@ from project_store import (Ledger, locked, summary, production_base, registry, o
                            flush_directory)
 
 SETUP = ('scan', 'init', 'bind', 'migrate', 'rollback')
-TASKS = ('start', 'resume', 'status', 'reconcile', 'evidence')
+TASKS = ('start', 'resume', 'status', 'reconcile', 'evidence', 'memory')
 INTENT = {'intent': 'qualification'}
 
 
@@ -267,6 +267,17 @@ def task(db, args):
         need(state['bindingDigest'] == digest(binding) and state['planDigest'] == digest(state['plan']),
              'RUN_DRIFT')
     extra = {}
+    if args.action == 'memory':
+        # A consistent projection may not combine events from two job snapshots.
+        db.db.execute('BEGIN')
+        try:
+            db.authorize(args.grant)
+            need(db.read(args.run) == state, 'RUN_DRIFT')
+            result = db.memory_view(state)
+            db.authorize(args.grant)
+            return dict(summary(state), memory=result)
+        finally:
+            db.db.rollback()
     if args.action == 'evidence':
         extra.update(events=db.events(args.run), registration=binding)
     elif args.action != 'status' and not (args.action == 'start' and state):
@@ -401,8 +412,8 @@ def dispatch(home,args):
                         with closing(Ledger(home, args.project, False)) as db:
                             need(not db.binding() and not db.pending(), 'REGISTERED_CONFIGURATION')
                 return init(root, args.project, args.source, args.input, action)
-    with closing(Ledger(home, args.project, action == 'register', reader=action in ('status','evidence'))) as db:
-        if action in ('status','evidence'):
+    with closing(Ledger(home, args.project, action == 'register', reader=action in ('status','evidence','memory'))) as db:
+        if action in ('status','evidence','memory'):
             return task(db, args)
         with locked(db.folder):
             if action == 'register':

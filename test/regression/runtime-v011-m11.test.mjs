@@ -384,3 +384,684 @@ test('UI-02 source read accepts omitted or exact offsets and never replaces edit
   await check('eight pages at read limit',{info,pages},limit,offsets);
   assert.equal(store.revision('alpha'),2);
 });
+
+// Exercise the packaged card script in a local DOM fixture. The independent text
+// edit is a compiler control. Desktop and natural-language receipts are separate.
+test('UI-10 separates valid branch semantics from unknown-field draft preservation', async t => {
+  const {RuntimeStore} = await import('../../dist/server/store.js');
+  const {createDefinitionService} = await import('../../dist/lifecycle/service.js');
+  const {syntheticBindings} = await import('../fixtures/lifecycle-v090.mjs');
+  const root = mkdtempSync(join(realpathSync(tmpdir()),'runtime-widget-branch-'));
+  const store = new RuntimeStore(root,'fixture');
+  t.after(() => { store.close(); rmSync(root,{recursive:true,force:true}); });
+  const service = createDefinitionService(store,syntheticBindings().provider);
+  const read = (operation,input={}) => service.read(actor,'alpha',operation,input);
+  const validate = source => read('lifecycle.definition.validate',{yaml:source});
+  const activate = async (source,validationDigest) => {
+    const revision = store.revision('alpha');
+    const receipt = await service.write(actor,'alpha','lifecycle.definition.save-and-activate',
+      {yaml:source,validationDigest},'branch-'+revision,revision,() => actor);
+    return receipt.result;
+  };
+  const initial = yaml(lifecycle()).replace('defaultBranch: synthetic-fixture','defaultBranch: synthetic-fixture # keep');
+  const branch = 'feature/ui10';
+  const original = await validate(initial);
+  assert.equal(original.ready,true);
+  const active = await activate(initial,original.validationDigest);
+  assert.equal(active.status,'ACTIVE');
+  const inspect = () => read('lifecycle.definition.inspect');
+  const baseline = (await inspect()).active;
+  assert.equal(baseline.id,active.revisionId);
+
+  const {text} = readWidgetResource(widgetResource.uri);
+  const fields = Object.fromEntries([...text.matchAll(/ id="([^"]+)"/g)].map(([,id]) => [id,{value:''}]));
+  const listeners = {}, addEventListener = (name,fn) => { listeners[name] = fn; };
+  const document = {addEventListener,getElementById:id => fields[id],querySelectorAll:() => []};
+  fields.project.value = 'alpha';
+  fields.graph = {replaceChildren(){},append(){}};
+  const calls = [];
+  const deliver = (id,result) => listeners.message({source:parent,origin:'https://host.invalid',data:{jsonrpc:'2.0',id,result}});
+  const parent = {postMessage({method,id,params}) {
+    if (method === 'ui/initialize') return deliver(id,{protocolVersion:params.protocolVersion});
+    if (method === 'ui/notifications/initialized') return;
+    const {operation,input} = params.arguments;
+    calls.push(operation);
+    const reply = result => deliver(id,{content:[{type:'text',text:JSON.stringify({result})}]});
+    if (operation === 'runtime.card.select') return reply(createWidgetService().select(actor,'alpha'));
+    if (operation === 'runtime.status') return reply({projectId:'alpha',revision:store.revision('alpha')});
+    if (operation === 'lifecycle.instance.list') return reply([]);
+    if (operation === 'lifecycle.definition.validate') return validate(input.yaml).then(reply);
+    throw new Error('UNEXPECTED_CARD_OPERATION');
+  }};
+  new Script(text.match(/<script>([\s\S]*?)<\/script>/)[1]).runInNewContext({
+    window:{parent,addEventListener,crypto},document,crypto,setTimeout(){}});
+  const click = action => listeners.click({target:{dataset:{action}}});
+  await click('select');
+  const variants = async source => {
+    fields.source.value = source;
+    fields.branch.value = branch;
+    calls.length = 0;
+    await click('branch');
+    assert.deepEqual(calls,[]);
+    const graph = fields.source.value;
+    assert.equal(graph,source.replace('defaultBranch: synthetic-fixture','defaultBranch: "feature/ui10"'));
+    const typed = source.replace('defaultBranch: synthetic-fixture','defaultBranch: feature/ui10');
+    const exported = yaml(parse(graph));
+    assert.equal(new Set([graph,typed,exported]).size,3);
+    return [graph,typed,exported];
+  };
+  const target = parse(initial);
+  assert.notEqual(target.config.implementation.defaultBranch,branch);
+  target.config.implementation.defaultBranch = branch;
+  const expected = compileLifecycle(yaml(target),'alpha').effective.semanticDigest;
+  assert.notEqual(expected,baseline.semanticDigest);
+  await t.test('valid graph, text and re-exported YAML compile to the reviewed target', async () => {
+    for (const source of await variants(initial)) {
+      assert.deepEqual(parse(source),target);
+      const check = await validate(source);
+      assert.equal(check.ready,true);
+      assert.equal(check.compilation.valid,true);
+      assert.equal(check.compilation.effective.semanticDigest,expected);
+    }
+    assert.deepEqual((await inspect()).active,baseline);
+  });
+
+  await t.test('unknown subtree survives every draft and blocks activation without replacing the active revision', async () => {
+    const key = 'x-ui10', extra = {nested:{label:'保留',enabled:false,weights:[7,8]},limits:{value:0}};
+    const source = initial + yaml({[key]:extra});
+    assert.deepEqual(parse(source),{...parse(initial),[key]:extra});
+    const draft = {...target,[key]:extra};
+    const issues = rows => rows.map(({code,path}) => [code,path]);
+    const variantsWithUnknown = await variants(source);
+    await click('activateYaml');
+    assert.deepEqual(calls,['lifecycle.definition.validate']);
+    assert.equal(JSON.parse(fields.result.textContent).ready,false);
+    assert.equal(fields.review.hidden,true);
+    for (const text of variantsWithUnknown) {
+      assert.deepEqual(parse(text),draft);
+      const check = await validate(text);
+      assert.equal(check.ready,false);
+      assert.equal(check.validationDigest,null);
+      assert.equal(check.compilation.valid,false);
+      assert.equal(check.compilation.effective,null);
+      assert.deepEqual(issues(check.issues),[['UNKNOWN_FIELD',key]]);
+      const denied = await activate(text,check.validationDigest);
+      assert.equal(denied.status,'BLOCKED');
+      assert.deepEqual(issues(denied.issues),[['UNKNOWN_FIELD',key]]);
+      assert.equal(denied.semanticDigest,null);
+      assert.equal(denied.activeRevisionId,baseline.id);
+      const current = await inspect();
+      assert.deepEqual(current.active,baseline);
+      assert.equal(current.draft.id,denied.revisionId);
+      const page = await read('lifecycle.definition.source.read',{revisionId:current.draft.id});
+      assert.equal(page.nextOffset,null);
+      const bytes = Buffer.from(page.data,'base64');
+      assert.equal(page.sourceDigest,'sha256:'+sha(bytes));
+      assert.equal(bytes.toString(),text);
+      assert.deepEqual(parse(bytes.toString()),draft);
+    }
+  });
+});
+
+// Explicit browser runs only. A normal offline regression run does not imply
+// browser coverage. A requested run must launch Chromium or fail.
+const cardCases = {
+  'UI-03':['orchestration.profile.test','orchestration.profile.save'],
+  'UI-04':['orchestration.workflow.save'],
+  'UI-05':['orchestration.run.start'],
+  'UI-06':[],
+  'UI-07':['orchestration.run.control','orchestration.run.control'],
+  'UI-08':['lifecycle.authority.record'],
+  'UI-12':[],
+};
+const digest = data => sha(JSON.stringify(data));
+const bare = hash => {
+  assert.match(hash,/^sha256:[0-9a-f]{64}$/);
+  return hash.slice(7);
+};
+
+async function browserJourney({origin,projectId,serviceId,headers,subject,inputs,retain}) {
+  const {caseId,instanceId} = subject;
+  assert.ok(Object.hasOwn(cardCases,caseId));
+  assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.ok(process.env.NODE_USE_ENV_PROXY !== '1' && !process.execArgv.includes('--use-env-proxy') &&
+    !process.env.NODE_OPTIONS?.includes('--use-env-proxy'));
+  // Keep bearer material in Node. Independent HTTP reads never pass through
+  // the iframe host or the MCP transport under test.
+  async function post(body,path='/api/v1/request') {
+    const response = await fetch(origin+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(15000),
+      headers:{...headers,'content-type':'application/json'},body:JSON.stringify({projectId,...body})});
+    const message = await response.json();
+    assert.ok(response.ok && !message.error,message.error?.code);
+    assert.equal(message.requestId,response.headers.get('x-request-id'));
+    return message.result;
+  }
+  const read = (operation,input={}) => post({operation,input});
+  const before = await read('runtime.status');
+  assert.equal(before.projectId,projectId);
+  assert.equal(before.version,subject.version);
+  assert.equal(before.serviceId,serviceId);
+  const {chromium} = await import('@playwright/test');
+  const browser = await chromium.launch({headless:true});
+  const client = new Client({name:'runtime-card-host',version:'1'},{capabilities:{}});
+  try {
+    await client.connect(new StreamableHTTPClientTransport(new URL(origin+'/mcp'),
+      {requestInit:{headers,redirect:'error'}}));
+    const reader = (await client.listTools()).tools.find(tool => tool.name==='runtime_read');
+    const uri = reader._meta.ui.resourceUri;
+    assert.equal(uri,widgetResource.uri);
+    const {contents} = await client.readResource({uri});
+    assert.equal(contents.length,1);
+    const resource = contents[0];
+    assert.equal(resource.uri,uri);
+    assert.equal(resource.mimeType,widgetResource.mimeType);
+    const resourceSha256 = sha(resource.text);
+    assert.equal(resourceSha256,sha(readWidgetResource(uri).text));
+    const events = [], receipts = [], errors = [];
+    let action, submission, preview, previewReply, clicks;
+    const scan = text => {
+      assert.ok(!text.includes(headers.Authorization.slice(7)) &&
+        !/Bearer\s+[a-z\d._-]{12,}|\bsk-[a-z\d_-]{16,}|"(?:api[_-]?key|password|authorization|accessToken)"\s*:/i.test(text),
+      'Unexpected credential in browser journey');
+    };
+    async function relay(params) {
+      const {name,arguments:args} = params;
+      assert.equal(args.projectId,projectId);
+      const write = args.operation==='runtime.card.submit';
+      if (write) assert.match(args.requestId,/^card-[0-9a-f]{32}$/);
+      assert.equal(name,write?'runtime_write':'runtime_read');
+      const operation = write ? args.input.card.operation :
+        args.operation==='runtime.card.preview' ? args.input.operation : args.operation;
+      if (write) {
+        if (action==='replay') {
+          assert.equal(caseId,'UI-08');
+          assert.deepEqual(params,submission);
+        } else {
+          assert.equal(action,'confirm');
+          assert.equal(operation,cardCases[caseId][receipts.length]);
+          assert.deepEqual(args.input.card,preview);
+          assert.equal(args.requestId,preview.requestId);
+          assert.equal(args.expectedRevision,preview.expectedRevision);
+          retain?.(args.requestId,operation);
+          submission = params;
+        }
+      }
+      scan(JSON.stringify(params));
+      const reply = await client.callTool(params);
+      scan(JSON.stringify(reply));
+      const response = JSON.parse(reply.content[0].text);
+      events.push({action,operation,requestSha256:digest(params),responseSha256:digest(reply),at:new Date().toISOString()});
+      if (action==='replay') {
+        assert.equal(response.error.code,'CARD_STALE');
+      } else {
+        assert.ok(!reply.isError && !response.error,response.error?.code);
+        if (args.operation==='runtime.card.preview') {
+          preview=response.result.card;
+          previewReply=reply;
+        }
+        if (write) receipts.push(response.result);
+        if (args.operation==='runtime.receipt.read') assert.deepEqual(response.result,receipts.at(-1));
+      }
+      return reply;
+    }
+    const page = await browser.newPage({serviceWorkers:'block'});
+    page.setDefaultTimeout(15000);
+    page.on('pageerror',()=>errors.push('Page error'));
+    page.on('console',line=>{try{scan(line.text());}catch{errors.push('Console disclosure');}});
+    const host = origin+'/isolated-card-host';
+    await page.route('**/*',route=>route.request().url()===host
+      ?route.fulfill({contentType:'text/html',body:'<!doctype html><body></body>'}):route.abort());
+    await page.goto(host);
+    await page.exposeBinding('forward',async ({frame},params)=>{
+      try {
+        assert.equal(frame,page.mainFrame());
+        return await relay(params);
+      } catch (error) {
+        errors.push(error.message);
+        return null;
+      }
+    });
+    // The host supplies only the MCP Apps handshake and a scoped RPC bridge.
+    // Serve exactly the resource text obtained over MCP inside a sandboxed frame.
+    const mount=async prior=>page.evaluate(({text,projectId,prior})=>{
+      const frame=document.createElement('iframe');
+      frame.sandbox='allow-scripts';
+      frame.width='970';frame.height='650';
+      window.addEventListener('message',async event=>{
+        if (event.source!==frame.contentWindow || event.data?.jsonrpc!=='2.0') return;
+        const {method,id,params}=event.data;
+        const send=msg=>frame.contentWindow.postMessage({jsonrpc:'2.0',...msg},'*');
+        if (method==='ui/initialize' && params.protocolVersion==='2026-01-26')
+          send({id,result:{protocolVersion:params.protocolVersion}});
+        if (method==='ui/notifications/initialized') {
+          send({method:'ui/notifications/tool-input',params:{arguments:{projectId}}});
+          if (prior) send({method:'ui/notifications/tool-result',params:prior});
+        }
+        if (method==='tools/call') {
+          const result=await window.forward(params);
+          send(result?{id,result}:{id,error:{code:-32603,message:'Blocked'}});
+        }
+      });
+      frame.srcdoc=text;
+      document.body.replaceChildren(frame);
+    },{text:resource.text,projectId,prior});
+    await mount();
+    const card = page.frameLocator('iframe');
+    const field = id=>card.locator('#'+id);
+    const result = async ()=>JSON.parse(await field('result').textContent());
+    async function click(name,twice=false) {
+      action=name;
+      const target=card.locator('[data-action="'+name+'"]');
+      if (twice) {
+        // Observe trusted physical input even if the control disappears
+        // immediately after the first press. Never synthesize click events.
+        await target.evaluate(button=>{
+          const presses=[];
+          window.addEventListener('pointerdown',e=>{
+            if (e.isTrusted) presses.push([e.clientX,e.clientY,e.target===button]);
+          },true);
+          window.presses=presses;
+        });
+        await target.dblclick();
+        const presses=await field('project').evaluate(()=>window.presses);
+        assert.equal(presses.length,2);
+        assert.equal(presses[0][2],true);
+        assert.deepEqual(presses[0].slice(0,2),presses[1].slice(0,2));
+        clicks=presses.length;
+      } else await target.click();
+      await card.locator('#project:enabled').waitFor();
+      assert.deepEqual(errors,[]);
+      scan(await card.locator('body').innerText());
+      assert.doesNotMatch(await field('note').textContent(),/^[A-Z_]+/);
+    }
+    async function confirm(name,operation,expected,twice=false) {
+      await click(name);
+      await field('review').waitFor();
+      const displayed=JSON.parse(await field('action').textContent());
+      assert.equal(displayed.projectId,projectId);
+      assert.equal(displayed.operation,operation);
+      assert.equal(displayed.requestId,preview.requestId);
+      assert.deepEqual(displayed.input,expected);
+      assert.deepEqual(preview.input,expected);
+      const count=receipts.length;
+      await click('confirm',twice);
+      assert.equal(receipts.length,count+1);
+      const receipt=receipts.at(-1);
+      assert.equal(receipt.operation,operation);
+      assert.equal(receipt.requestId,displayed.requestId);
+      assert.equal(receipt.projectId,projectId);
+      assert.deepEqual(await read('runtime.receipt.read',{requestId:receipt.requestId}),receipt);
+      return receipt;
+    }
+    await card.locator('#project option').waitFor({state:'attached'});
+    assert.equal(await field('project').inputValue(),projectId);
+    await click('select');
+    const selected=await result();
+    assert.equal(selected.revision,before.revision);
+    const facts={client:'playwright',transport:'http-mcp',resourceSha256,projectId};
+    const workflow=()=>read('orchestration.workflow.inspect');
+    const inspect=()=>read('orchestration.run.inspect',{instanceId});
+    const open=label=>card.locator('summary').filter({hasText:label}).click();
+    await field('instance').fill(instanceId);
+    if (caseId==='UI-03'||caseId==='UI-04') {
+      await open('团队、模型与预算');
+      await click('team');
+      const team=JSON.parse(await field('workflow').inputValue());
+      const original=await workflow();
+      assert.deepEqual(team,original.draft.input);
+      const role=team.roles.find(r=>r.id===inputs.roleId);
+      assert.ok(role);
+      if (caseId==='UI-03') {
+        assert.equal(role.route,'opencode');
+        const {checkId,scope}=inputs;
+        await field('role').fill(role.id);
+        await field('checkId').fill(checkId);
+        await field('classes').fill(scope.dataClasses.join(','));
+        if (scope.reservedCostMicros!==null) await field('cost').fill(String(scope.reservedCostMicros));
+        const profile=()=>read('orchestration.profile.inspect',{role,scope});
+        const {bindingDigest}=await profile();
+        assert.equal(bindingDigest,inputs.bindingDigest);
+        const args={role,scope,checkId,bindingDigest};
+        const tested=await confirm('testProfile','orchestration.profile.test',args);
+        const {connection}=await result();
+        assert.equal(connection.status,'VERIFIED');
+        assert.equal(connection.requestId,tested.requestId);
+        assert.equal(connection.checkId,checkId);
+        assert.equal(connection.http,200);
+        await confirm('saveProfile','orchestration.profile.save',args);
+        await click('profile');
+        const saved=await result();
+        assert.deepEqual(saved,await profile());
+        assert.equal(saved.saved.checkDigest,valueDigest(connection));
+        assert.equal(saved.saved.profileId,role.profileId);
+        Object.assign(facts,{profile:role.profileId,connections:events.filter(e=>e.action==='confirm' &&
+          e.operation==='orchestration.profile.test').length,cardSecrets:0,checkId,metadataResponse:bare(connection.responseDigest)});
+      } else {
+        assert.notEqual(role.profileId,inputs.profileId);
+        role.profileId=inputs.profileId;
+        await field('workflow').fill(JSON.stringify(team));
+        const saved=await confirm('saveTeam','orchestration.workflow.save',{draftRevision:original.draft.revision,workflow:team});
+        await click('diff');
+        const {diff}=await result();
+        assert.ok(diff.roles.changed.includes(role.id));
+        assert.deepEqual(diff,(await read('orchestration.workflow.validate')).diff);
+        await click('team');
+        const {draft}=await workflow();
+        assert.deepEqual(JSON.parse(await field('workflow').inputValue()),draft.input);
+        assert.deepEqual(draft.input,team);
+        assert.equal(draft.digest,saved.result.digest);
+        Object.assign(facts,{old:bare(original.draft.digest),edited:bare(draft.digest),diff:bare(valueDigest(diff))});
+      }
+    }
+    if (caseId==='UI-05'||caseId==='UI-07') await open('启动与人工干预');
+    if (caseId==='UI-05') {
+      const {workflowDigest,permitDigest}=inputs;
+      assert.equal((await workflow()).active.digest,workflowDigest);
+      assert.ok(selected.instances.some(i=>i.id===instanceId&&!i.orchestration));
+      await field('workflowDigest').fill(workflowDigest);
+      await field('permit').fill(permitDigest);
+      // Drive a real double-click on the committing control. The first click
+      // clears the preview and disables input while the receipt is pending.
+      const start=await confirm('start','orchestration.run.start',
+        {instanceId,workflowDigest,permitDigest,automatic:false},true);
+      assert.equal(start.result.instanceId,instanceId);
+      await click('status');
+      const viewed=await result();
+      assert.equal(viewed.run.instanceId,instanceId);
+      assert.deepEqual(viewed.run,(await inspect()).run);
+      Object.assign(facts,{clicks,displayedInstance:viewed.run.instanceId});
+    }
+    if (caseId==='UI-07') {
+      assert.equal((await inspect()).run.control.state,'PAUSED');
+      for (const [control,state,key] of [['TAKE_OVER','TAKEN_OVER','takeover'],['RETURN','PAUSED','returned']]) {
+        const reasonDigest=inputs[key];
+        await field('control').selectOption(control);
+        await field('reason').fill(reasonDigest);
+        const receipt=await confirm('control','orchestration.run.control',{instanceId,action:control,reasonDigest});
+        assert.equal(receipt.result.control.state,state);
+        assert.deepEqual(receipt.result.control,(await inspect()).run.control);
+        facts[key]=receipt.requestId;
+      }
+    }
+    if (caseId==='UI-08') {
+      await open('发布决定');
+      const {candidateDigest,expiresAt,evidenceRef}=inputs;
+      const review={kind:'release',subject:{instanceId,candidateDigest,expiresAt}};
+      const {reviewDigest}=await read('lifecycle.authority.preview',review);
+      await field('candidate').fill(candidateDigest);
+      await field('expiry').fill(expiresAt);
+      await field('evidence').fill(evidenceRef);
+      await field('choice').selectOption('REJECT');
+      const receipt=await confirm('decision','lifecycle.authority.record',
+        {...review,reviewDigest,decision:'REJECT',evidenceRef});
+      assert.equal(receipt.result.status,'REJECTED');
+      await click('reload');
+      // Reopen the original signed tool result without selecting again.
+      // The stale submission must originate in the card, with identical bytes.
+      await mount(previewReply);
+      await field('review').waitFor();
+      action='replay';
+      await card.locator('[data-action="confirm"]').click();
+      await card.locator('#project:enabled').waitFor();
+      assert.match(await field('note').textContent(),/^CARD_STALE/);
+      const current=await read('lifecycle.authority.inspect',{authorityRef:receipt.result.authorityRef});
+      assert.equal(current.decision.subject.candidateDigest,candidateDigest);
+      assert.equal(current.decision.choice,'REJECT');
+      assert.equal(current.executionDispatched,false);
+      assert.equal(current.projectRevision,receipt.revision);
+      Object.assign(facts,{candidate:bare(candidateDigest),action:'reject',replays:1});
+    }
+    if (caseId==='UI-06'||caseId==='UI-12') {
+      const legacy=caseId==='UI-12';
+      const monitor=await browser.newPage({serviceWorkers:'block'});
+      monitor.setDefaultTimeout(15000);
+      await monitor.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+      await monitor.goto(origin+(legacy?'/lifecycle':'/monitor?instance='+encodeURIComponent(instanceId)));
+      const ticket=await post({mode:'monitor'},'/api/v1/dashboard-code');
+      await monitor.locator('#connection-code').fill(ticket.code);
+      await monitor.locator('form button').click();
+      if (legacy) {
+        await open('项目配置与流程图');
+        await click('source');
+        const text=await field('source').inputValue();
+        const {draft}=await read('lifecycle.definition.inspect');
+        const {instance}=await read('lifecycle.instance.inspect',{instanceId});
+        assert.equal(instance.id,instanceId);
+        assert.ok(selected.instances.some(i=>i.id===instance.id&&i.definitionRevisionId===instance.pins.definitionRevisionId));
+        assert.equal(sha(text),bare(draft.sourceDigest));
+        assert.equal(sha(text),inputs.draft);
+        assert.equal(bare(valueDigest(instance)),inputs.instance);
+        const editor=monitor.locator('#lifecycle-yaml[readonly]');
+        await editor.waitFor();
+        await monitor.waitForFunction(expected=>document.getElementById('lifecycle-yaml')?.value===expected,text);
+        const denied=await monitor.evaluate(async ({projectId,expectedRevision})=>{
+          const url='/api/v1/dashboard/';
+          const {result}=await (await fetch(url+'session')).json();
+          const statuses=[];
+          for (const operation of ['lifecycle.draft.save','lifecycle.definition.save-and-activate']) {
+            const response=await fetch(url+'request',{method:'POST',headers:{'content-type':'application/json',
+              'x-runtime-csrf':result.csrf},body:JSON.stringify({projectId,operation,requestId:'probe-'+crypto.randomUUID(),
+              expectedRevision,input:{yaml:'projectId: '+projectId+'\n'}})});
+            statuses.push([response.status,(await response.json()).error?.code]);
+          }
+          return {permissions:result.permissions,statuses};
+        },{projectId,expectedRevision:before.revision});
+        assert.deepEqual(denied,{permissions:['read'],statuses:[[403,'FORBIDDEN'],[403,'FORBIDDEN']]});
+        await monitor.getByRole('button',{name:'查看只读总览'}).click();
+        await monitor.waitForURL(origin+'/overview');
+        Object.assign(facts,{draft:sha(text),instance:bare(valueDigest(instance)),link:'READ_ONLY'});
+      } else {
+        await click('status');
+        const viewed=await result();
+        assert.equal(viewed.run.instanceId,instanceId);
+        assert.equal(viewed.revision,before.revision);
+        assert.deepEqual(viewed.run,(await inspect()).run);
+        await monitor.locator('.monitor-strip[data-snapshot-revision="'+viewed.revision+'"]').waitFor();
+        const monitorInstance=await monitor.locator('#instance').inputValue();
+        assert.equal(monitorInstance,instanceId);
+        const snapshot=await read('lifecycle.instance.list',{revision:viewed.revision});
+        assert.ok(snapshot.readOnly&&snapshot.instances.some(r=>r.id===instanceId&&r.orchestration));
+        let cursor,tip;
+        for (let i=0;i<100;i++) {
+          const batch=await read('runtime.events.read',cursor?{cursor}:{});
+          if (!batch.events.length) break;
+          cursor=batch.cursor;
+          tip=batch.events.at(-1);
+          if (tip.revision===viewed.revision) break;
+        }
+        assert.equal(tip.revision,viewed.revision);
+        Object.assign(facts,{cardInstance:viewed.run.instanceId,monitorInstance,cursor:tip.seq});
+      }
+      await monitor.getByRole('button',{name:'断开项目连接'}).click();
+      await monitor.locator('#connection-code').waitFor();
+    }
+    const after=await read('runtime.status');
+    assert.equal(after.serviceId,before.serviceId);
+    assert.deepEqual(receipts.map(r=>r.operation),cardCases[caseId]);
+    assert.equal(after.revision,before.revision+receipts.length+(caseId==='UI-03'?1:0));
+    assert.deepEqual(errors,[]);
+    const trace={schema:'runtime-card-journey/v1',subject,projectId,client:'playwright',
+      transport:'http-mcp',resourceSha256,events};
+    return {trace,facts,requests:receipts.map(r=>r.requestId)};
+  } finally {
+    try { await client.close(); } finally { await browser.close(); }
+  }
+}
+
+// node test/regression/runtime-v011-m11.test.mjs --card-smoke
+// Synthetic isolated engineering check only. Do not write acceptance evidence.
+if (import.meta.main && process.argv[2]==='--card-smoke') test('Playwright original iframe and loopback MCP',async t=>{
+  const {syntheticBindings}=await import('../fixtures/lifecycle-v090.mjs');
+  const root=mkdtempSync(join(realpathSync(tmpdir()),'runtime-card-browser-'));
+  const token=randomBytes(32).toString('hex'),projectId='alpha';
+  initializeCredentials(root,'fixture',[{...actor,tokenDigest:tokenDigest(token)}]);
+  const server=await startRuntimeServer({stateRoot:root,workspaceId:'fixture'},syntheticBindings().provider);
+  t.after(async()=>{await server.close();rmSync(root,{recursive:true,force:true});});
+  const headers={Authorization:'Bearer '+token};
+  let revision=0;
+  async function setup(operation,input,write=false) {
+    const response=await fetch(server.url+'/api/v1/request',{method:'POST',redirect:'error',
+      headers:{...headers,'content-type':'application/json'},body:JSON.stringify({projectId,operation,input,
+        ...(write?{requestId:'seed-'+revision,expectedRevision:revision}:{})})});
+    const {result,error}=await response.json();
+    assert.equal(response.status,200,error?.code);
+    if (!write) return result;
+    revision=result.revision;
+    return result.result;
+  }
+  const source=yaml(lifecycle());
+  const check=await setup('lifecycle.definition.validate',{yaml:source});
+  const {activeRevisionId}=await setup('lifecycle.definition.save-and-activate',
+    {yaml:source,validationDigest:check.validationDigest},true);
+  const limit={concurrency:1,tokens:null,costMicros:null,wallMs:1000};
+  const workflow={definitionRevisionId:activeRevisionId,subprocesses:[],
+    roles:[{id:'design',route:'host-subagent',profileId:'local',tools:['read'],paths:['src']}],
+    tasks:[{id:'task',roleId:'design',purpose:'design',dependsOn:[],writePaths:[]}],
+    budget:{project:limit,instance:limit,role:limit,profile:limit,credential:limit,maxRetries:0,failureThreshold:2}};
+  await setup('orchestration.workflow.save',{workflow,draftRevision:0},true);
+  const {validationDigest}=await setup('orchestration.workflow.validate',{});
+  await setup('orchestration.workflow.activate',{validationDigest},true);
+  const {trace,facts}=await browserJourney({origin:server.url,projectId,serviceId:server.identity.serviceId,headers,
+    subject:{version:'0.11.0',caseId:'UI-04',instanceId:'isolated'},inputs:{roleId:'design',profileId:'replacement'}});
+  assert.notEqual(facts.old,facts.edited);
+  assert.deepEqual(trace.events.filter(e=>e.action==='confirm').map(e=>e.operation),
+    ['orchestration.workflow.save','runtime.receipt.read','runtime.status']);
+});
+
+// node --test-name-pattern=Playwright test/regression/runtime-v011-m11.test.mjs --card-plan /private/plan.json
+// Use a new 0700 folder with one 0600 plan for a separately authorized isolated
+// service. Retain each write ID before dispatch. Never retry a pending operation.
+// Attach card.json to the evidence set after independent native/audit collection.
+// measurements.json is private working material, not a verdict or audit receipt.
+// UI-12 needs the pre-migration source and canonical instance digests, then
+// independent stopped-writer backup/restore checks on the matching old binaries.
+if (import.meta.main && process.argv[2]==='--card-plan') test('Playwright installed card journey',async ()=>{
+  const {execFileSync}=await import('node:child_process');
+  const {readHostConnection,hostHeaders,readPrivateJson}=await import('../../dist/server/security.js');
+  const {privateDirectory}=await import('../acceptance/v011/release-readback.mjs');
+  const path=process.argv[3];
+  assert.equal(process.argv.length,4);
+  privateDirectory(dirname(path));
+  assert.equal(realpathSync(path),path);
+  const plan=readPrivateJson(path);
+  const {subject,projectId,serviceId,installation,evidence,inputs}=plan;
+  assert.equal(plan.schema,'runtime-isolated-card-plan/v1');
+  assert.deepEqual(Object.keys(subject).sort(),['artifactSha256','caseId','hostId','instanceId','kind','operationId',
+    'sourceCommit','version']);
+  assert.equal(subject.kind,'live');
+  assert.ok(Object.hasOwn(cardCases,subject.caseId));
+  for (const value of [subject.instanceId,subject.hostId,subject.operationId])
+    assert.match(value,/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/);
+  assert.notEqual(projectId,'evopilot-runtime');
+  privateDirectory(installation);
+  privateDirectory(evidence);
+  const connectionPath=join(installation,'connection.json');
+  const verify=()=>{
+    const observation=JSON.parse(execFileSync(process.execPath,
+      [resolve(import.meta.dirname,'../acceptance/v011/real-journey.mjs'),evidence,installation],
+      {encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:300000,env:{PATH:process.env.PATH}}));
+    const connection=readHostConnection(connectionPath);
+    for (const key of ['version','sourceCommit','artifactSha256']) assert.equal(observation[key],subject[key]);
+    assert.equal(connection.serviceId,serviceId);
+    assert.equal(connection.serviceId,observation.serviceId);
+    assert.equal(connection.projectId,projectId);
+    assert.equal(connection.tokenRef,join(installation,'client.json'));
+    return connection;
+  };
+  const connection=verify();
+  const out=join(dirname(path),'collection');
+  mkdirSync(out,{mode:0o700});
+  const save=(name,data)=>{
+    const raw=JSON.stringify(data)+'\n';
+    writeFileSync(join(out,name),raw,{mode:0o600,flag:'wx'});
+    return sha(raw);
+  };
+  const retain=(requestId,operation)=>save(requestId+'.json',{subject,projectId,serviceId,requestId,operation});
+  const {trace,facts,requests}=await browserJourney({origin:connection.origin,headers:hostHeaders(connection),
+    serviceId,subject,projectId,inputs,retain});
+  assert.deepEqual(verify(),connection);
+  assert.deepEqual(readPrivateJson(path),plan);
+  const traceSha256=save('card.json',trace);
+  save('measurements.json',{subject,serviceId,capturedAt:new Date().toISOString(),requests,
+    facts:{...facts,traceSha256},productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
+});
+
+test('RET-11 adjustment review binds the exact proposal, digest, decision and live revision',()=>{
+  const w=selected();
+  const input={instanceId:'job',proposalId:'plan',expectedDigest:valueDigest('before'),decision:'REJECT'};
+  const command={...request,operation:'orchestration.adjustment.decide',input};
+  const signed=w.preview(actor,'alpha',command,3,110);
+  assert.deepEqual(submit(w,signed),{projectId:'alpha',...command});
+  for(const changes of [{instanceId:'different'},{decision:'APPROVE'},{proposalId:'another'},
+                        {expectedDigest:valueDigest('other')}]){
+    const card={...signed.card,input:{...input,...changes}};
+    assert.throws(()=>submit(w,{card}),{code:'CARD_SCOPE'});
+  }
+  for(const change of [{decision:''},{decision:'AUTO'},{expectedDigest:'missing'},{extra:true}])
+    assert.throws(()=>w.preview(actor,'alpha',{...command,input:{...input,...change}},3,110));
+  assert.throws(()=>w.submit(actor,'alpha',signed,command.requestId,3,4,120),{code:'CARD_STALE'});
+  const operator={...actor,permissions:['read','execution.request']};
+  assert.throws(()=>w.preview(operator,'alpha',command,3,110),{code:'FORBIDDEN'});
+  const proposal={...request,operation:'orchestration.adjustment.propose',input:{instanceId:'job',reportId:'report'}};
+  assert.throws(()=>w.preview(operator,'alpha',{...proposal,input:{...proposal.input,action:'RELEASE'}},3,110),
+    {code:'CARD_OPERATION'});
+  const {text}=readWidgetResource(widgetResource.uri);
+  assert.match(text,/data-action="rejectPlan"/);
+  assert.match(text,/data-action="approvePlan" hidden/);
+  assert.doesNotMatch(text,/orchestration\.adjustment\.(apply|evaluate)/);
+});
+
+// UI event handling in isolation. This checks the preview boundary only and
+// cannot establish an authenticated Expert decision or acceptance result.
+test('RET-11 advisory changes expose only explicit rejection and clear the review on scope edits',async ()=>{
+  const {text}=readWidgetResource(widgetResource.uri);
+  const fields=Object.fromEntries([...text.matchAll(/ id="([^"]+)"/g)].map(([,id])=>[id,{value:''}]));
+  fields.graph.replaceChildren=()=>{};
+  const listeners={},calls=[],proposalId='change',digest=valueDigest('candidate');
+  const addEventListener=(name,fn)=>{listeners[name]=fn;};
+  const document={addEventListener,getElementById:id=>fields[id],querySelectorAll:()=>[]};
+  const view={projectId:'alpha',instanceId:'job',proposalId,reportId:'report',action:'CHANGE_ACCEPTANCE',
+    previousPriority:['check'],priority:['check'],blocked:['check'],unknown:[],impact:'ADVISORY_ONLY',
+    applicable:false,status:'PENDING_DECISION',digest,expiresAt:Date.now()+60000};
+  const parent={postMessage({method,id,params}){
+    const send=result=>listeners.message({source:parent,origin:'https://host.invalid',data:{jsonrpc:'2.0',id,result}});
+    if(method==='ui/initialize')return send({protocolVersion:params.protocolVersion});
+    if(method==='ui/notifications/initialized')return;
+    calls.push(params);
+    const {operation,input}=params.arguments;
+    const reply=result=>send({content:[{type:'text',text:JSON.stringify({result})}]});
+    if(operation==='runtime.card.select')return reply({selected:true,projectId:'alpha'});
+    if(operation==='runtime.status')return reply({projectId:'alpha',revision:3});
+    if(operation==='lifecycle.instance.list')return reply({instances:[]});
+    if(operation==='orchestration.retrospective.read')return reply({adjustment:{id:proposalId}});
+    if(operation==='orchestration.adjustment.preview')return reply(view);
+    if(operation==='runtime.card.preview')return reply(selected().preview(actor,'alpha',structuredClone(input),3));
+    throw Error('UNEXPECTED_OPERATION');
+  }};
+  new Script(text.match(/<script>([\s\S]*?)<\/script>/)[1]).runInNewContext({
+    window:{parent,addEventListener,crypto},document,crypto,setTimeout(){}});
+  const click=action=>listeners.click({target:{dataset:{action}}});
+  fields.project.value='alpha';
+  await click('select');
+  fields.instance.value='job';
+  await click('plan');
+  assert.equal(fields.adjustment.hidden,false);
+  assert.equal(fields.allowPlan.hidden,true);
+  assert.match(fields.proposal.textContent,/变更验收要求/);
+  const reads=calls.length;
+  await click('approvePlan');
+  assert.equal(calls.length,reads);
+  assert.equal(fields.review.hidden,true);
+  await click('rejectPlan');
+  const displayed=JSON.parse(fields.action.textContent);
+  assert.equal(displayed.operation,'orchestration.adjustment.decide');
+  assert.deepEqual(displayed.input,{instanceId:'job',decision:'REJECT',proposalId,expectedDigest:digest});
+  assert.equal(displayed.expectedRevision,3);
+  fields.instance.value='other';
+  listeners.input();
+  await click('rejectPlan');
+  assert.equal(fields.adjustment.hidden,true);
+  assert.equal(fields.review.hidden,true);
+  assert.equal(calls.length,reads+1);
+  assert.ok(calls.every(call=>call.name==='runtime_read'));
+});

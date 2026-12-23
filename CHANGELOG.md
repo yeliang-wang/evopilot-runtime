@@ -4,12 +4,15 @@
 
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
+- Add project-scoped memory, restartable projections, retrospective reports and reviewed scheduling changes. Verify outcomes against complete obligations before recommending a lesson. Review [state migration](docs/runtime-v011-migration.md) before the first report write.
+- Separate five Desktop card cases from seven browser integrations. Recheck the original evidence for any of the 15 eligible historical cases. The 24 new memory and retrospective cases require first-hand evidence.
+- Revise UI-10 Desktop acceptance to check valid definitions for semantic agreement and unknown-field drafts for preservation and blocked activation. Both checks count as one case. Runtime behavior is unchanged.
 - Fix project card readback when the service omits the request offset. Check page boundaries and the complete draft digest before updating the editor.
 - Verify OpenCode tool receipts per request in local acceptance. A second exchange requires explicit authorization to return the tool result. LLM-08 retains separate attempts.
 - Accept empty continuation IDs and null argument terminators on identified tool calls without rewriting provider bytes or weakening tool authorization.
 - Require both LLM-08 checks for permanent refusal and independently approved fallback after a confirmed failure. Keep the original task policy unchanged.
 - Verify background service independence through CLI and generic HTTP MCP on the current Mac. Codex may remain installed. Repeat the affected checks and retain real Desktop exit and reconnect, OpenCode GLM and distinct-model coverage.
-- Require SELF-01 before publication for independent verification of Runtime’s first production registration and real candidate preparation. Keep PIPE-01 isolated across four generated projects. Require 89 pre-release cases and DEL-04 for 90 total.
+- Require SELF-01 before publication for independent verification of Runtime’s first production registration and real candidate preparation. Keep PIPE-01 isolated across four generated projects. Require 113 pre-release cases and DEL-04 for 114 total.
 - Add per-role host delegation and local OpenCode execution with scoped permissions, task worktrees, budget reservations and operation readback.
 - Manage workflow drafts, validation, activation and intervention through authenticated MCP. Move Dashboard users to read-only project overview and instance monitoring.
 - See the [operator guide](docs/runtime-v011-preview.md) and [migration procedure](docs/runtime-v011-migration.md). Real model, Desktop and post-publication evidence remain outstanding.

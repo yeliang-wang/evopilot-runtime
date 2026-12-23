@@ -87,7 +87,7 @@ Runtime can run as a background service on the current Mac. Use the CLI or a gen
 - HOST-03 runs real GLM through OpenCode with explicitly authorized, scoped API key references and no host delegation. HOST-03 covers code changes, local tests and dedicated release sandbox preparation. R3-HOST-03 requires independent tasks, permissions, workspaces, requests and usage for roles sharing one OpenCode profile. The distinct-model cases still require two real model identities with independent credentials.
 - EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
 
-Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) retain real Desktop cards and disconnect recovery. Pair eight R3 checks with their parent cases. The 89 pre-publication cases include SELF-01 for first production registration and release preparation, and [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.
+Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) retain real Desktop cards and disconnect recovery. Pair eight R3 checks with their parent cases. The 113 pre-publication cases include SELF-01 for first production registration and release preparation, and [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.
 
 ### LLM-08 fallback checks
 
@@ -129,3 +129,29 @@ The card prefers the saved draft over the active revision. It checks each
 page and the full SHA-256 before displaying the YAML. On a read error,
 preserve your edits, inspect the revision and reload. Reading a draft does
 not save or activate it. See the [readback rules](architecture/runtime-v011-host-independence.md#ui-02-source-replacement-adr).
+
+### UI-10-DRAFT
+
+On Mac Codex Desktop, use the graph and a real natural language request to
+change the implementation branch from the same starting value. Export and
+reparse the YAML. Check that the valid results compile to the reviewed
+target. Repeat with an unknown field in the starting draft. Keep the entire
+nested value in place. Runtime reports `UNKNOWN_FIELD` and cannot activate
+that draft. Verify the active revision remains unchanged. Both groups are
+required in the [same session](architecture/runtime-v011-host-independence.md#ui-10-draft-replacement-adr).
+
+## Project memory
+
+For a stalled instance, use the Expert or send the following envelope through the normal authenticated CLI request path. MCP uses the same operations through `runtime_read` and `runtime_write`.
+
+```json
+{"projectId":"demo","operation":"orchestration.memory.search","input":{"instanceId":"demo-run","limit":20}}
+```
+
+1. Page with `after` set to the previous `next`. Filter by instance, goal digest, request, operation, version or fingerprint. Use `orchestration.memory.read` with the record `id`. An unfiltered search also checks the caller's Python project monitor registration. A stale source, absent original or digest alone cannot establish an outcome.
+2. Read `orchestration.retrospective.inspect` for settled measurements. Write `orchestration.retrospective.create` with `instanceId` for a durable report including unsettled work. Read `orchestration.retrospective.read` with the same ID and an optional `reportId`. Each write binds the original requestId and expectedRevision. Read the receipt after a lost reply.
+3. Inspect `orchestration.adjustment.preview`. Submit `orchestration.adjustment.propose` with instanceId, reportId and the selected action. Only `PRIORITIZE_INDEPENDENT` can take effect. Changes to acceptance, cost, roles, Base and release stay advisory. For manual decisions an independent reviewer sends `orchestration.adjustment.decide` with APPROVE or REJECT in the decision field. The run owner calls `orchestration.adjustment.apply`. For each transition send instanceId, proposalId and the current expectedDigest. Re-read after each transition.
+4. Record a new report. An independent reviewer uses `orchestration.adjustment.evaluate` with an optional baselineReportId for a completed, comparable control run. Missing measurements remain unknown. A regression removes the scheduling change or requires reconciliation if external effects are involved. Use `orchestration.adjustment.invalidate` with a counterexampleReportId to withdraw a lesson. Check `orchestration.lesson.search` with the next instanceId to match current conditions. No lesson grants authority.
+5. A project may install a protected `improvement-<projectId>.json` under the service data root. Its required fields are schema `runtime-improvement/v1`, workspaceId, projectId, automatic, maxReplans, cooldownMs and expiresAt in epoch milliseconds. Optional repeat, stallMs and windowMs default to 3, 300000 and 86400000. An optional tokenThreshold tracks measured consumption. Use positive integer limits. The default without a file is manual, with one replan per goal, a one-minute cooldown and a 24-hour proposal lifetime. Automatic scheduling also needs an automatic run and a current permit. A heartbeat cannot reset a stalled operation. Review startup permissions and [migration](runtime-v011-migration.md) first.
+
+Monitor the saved report, previous and proposed order, unknown operations and assessment on the read-only overview and monitor pages. A missing host claim means waiting for a host. It does not establish a disconnect. For unknown external effects reconcile the original operation before any retry.

@@ -14,7 +14,16 @@ export interface MonitoredAttempt {
  provider:'gitlab'|'github'|null;pipelineId:string|null;observationRef:string|null;blocker:string|null;
  intent:{mode:'dispatch'|'advance';state:'QUEUED'|'CLAIMED'|'STOPPED'|'COMPLETED'}|null;
 }
+export interface MemoryProjection {
+ at:number; stale:boolean; blocked:string[]; unknown:string[];
+ completed:number; failures:number; lessons:number;
+ waitMs:number|null; workMs:number|null; diagnosis:string;
+ adjustment:string|null; effect:string|null;
+ previousPriority?:string[]; priority?:string[];
+ history?:{at:number;action:string;effect:string|null}[];
+}
 export interface MonitoredInstance {
+ memory?:MemoryProjection;
  orchestration?:RunProjection;
  id:string;createdAt:string;definitionRevisionId:string;base:Base['pin'];goalRef:string;targetRef:string;loopRef:string;
  candidateDigest:string|null;graph:GraphNode[];stages:Record<string,Stage>;

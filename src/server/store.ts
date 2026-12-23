@@ -47,7 +47,7 @@ export class RuntimeStore {
       for (const suffix of ['-wal','-shm','-journal']) if (existsSync(path + suffix)) privateFile(path + suffix);
       database = new DatabaseSync(path); this.db = database;
       const version = Number(database.prepare('PRAGMA user_version').get()!.user_version);
-      if (![0, 1, 2, 3, 4, 5, 6].includes(version)) reject('INCOMPATIBLE_STATE', 'Unsupported service state schema', 409);
+      if (![0, 1, 2, 3, 4, 5, 6, 7].includes(version)) reject('INCOMPATIBLE_STATE', 'Unsupported service state schema', 409);
       if (version === 0 && Number(database.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table'").get()!.n) !== 0) reject('INCOMPATIBLE_STATE', 'Existing unrecognized database will not be adopted', 409);
       if (version !== 0) {
         const tables=database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r=>String(r.name));
@@ -103,7 +103,8 @@ export class RuntimeStore {
         expected.set(entry[0],entry[1]);
       }
     }
-    if((version===6)!==(expected.size>0))reject('CORRUPT_STATE','Orchestration state marker mismatch',503);
+    const memory=!!this.db.prepare("SELECT 1 FROM objects WHERE kind GLOB 'orchestration-memory-*' LIMIT 1").get();
+    if((version===7)!==memory||(version>=6)!==(expected.size>0))reject('CORRUPT_STATE','Orchestration state marker mismatch',503);
     for(const row of this.db.prepare("SELECT project_id,kind,id,data FROM objects WHERE kind GLOB 'orchestration-*'").iterate()){
       const key=digest([row.project_id,row.kind,row.id]);
       if(expected.get(key)!==digest(JSON.parse(String(row.data))))reject('CORRUPT_STATE','Orchestration object mismatch',503);
@@ -116,6 +117,19 @@ export class RuntimeStore {
     this.guard(); slug(projectId); slug(kind); string(id);
     const row = this.db.prepare('SELECT data FROM objects WHERE project_id=? AND kind=? AND id=?').get(projectId,kind,id);
     return row ? JSON.parse(String(row.data)) as unknown : null;
+  }
+  /** Bounded source replay for the private projection. Never return raw rows to clients. */
+  memoryEvents(principal:Principal,projectId:string,afterRevision:number){
+    this.guard();authorize(principal,slug(projectId),'read');
+    if(!Number.isSafeInteger(afterRevision)||afterRevision<0)reject('INVALID_CURSOR','Expected a committed revision');
+    const rows=this.db.prepare(`SELECT e.seq,e.revision,e.type,e.data,e.at,a.request_id,a.receipt_digest,a.event_digest
+      FROM events e JOIN audit a USING(project_id,revision)
+      WHERE e.project_id=? AND e.revision>? ORDER BY e.revision LIMIT 50`).all(projectId,afterRevision);
+    return rows.map(row=>{
+      const revision=Number(row.revision),type=String(row.type),data=JSON.parse(String(row.data)) as unknown,at=String(row.at);
+      if(digest({projectId,revision,type,data,at})!==row.event_digest)reject('CORRUPT_STATE','Memory source audit mismatch',503);
+      return {revision,seq:Number(row.seq),type,data,at,receiptDigest:String(row.receipt_digest),requestId:String(row.request_id)};
+    });
   }
   /** Service times from the same committed events as the exported receipts.
    * A lease alone does not establish that a child ran. Never use audit-only
@@ -239,7 +253,7 @@ export class RuntimeStore {
       }
       // Fail closed when an older writer cannot honor the retained semantics.
       // Later writes must never lower this marker.
-      const featureVersion = writes.length ? 6 : result.objects?.some(item=>item.kind==='stage-execution-intent') ? 5 :
+      const featureVersion = result.objects?.some(item=>item.kind.startsWith('orchestration-memory-')) ? 7 : writes.length ? 6 : result.objects?.some(item=>item.kind==='stage-execution-intent') ? 5 :
         result.objects?.some(item=>FEEDBACK_STATE_KINDS.has(item.kind)) ? 4 :
         result.objects?.some(item=>item.kind==='lifecycle-loop-budget') ? 3 :
         result.objects?.some(item=>CORRECTION_STATE_KINDS.has(item.kind)) ? 2 : 1;

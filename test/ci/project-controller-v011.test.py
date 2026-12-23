@@ -232,6 +232,13 @@ print(json.dumps(dict(obj,result=res)))
         events = self.command('evidence', *auth, 'fault', success=False)['events']
         self.assertEqual(events[-2], dict(dispatch=events[-1]['request']))
         self.assertEqual(events[-1]['response']['status'], 'FAIL')
+        observation = self.command('memory', *auth, 'fault', success=False)['memory']
+        self.assertEqual(observation['schema'], 'runtime-project-observation/v1')
+        self.assertFalse(observation['authorizationGranted'])
+        self.assertEqual(observation['next'], [])
+        self.assertNotIn('isolated failure', json.dumps(observation))
+        self.assertEqual(observation['events'][-2]['operationDigest'], observation['events'][-1]['operationDigest'])
+        self.assertEqual(self.command('evidence', *auth, 'fault', success=False)['events'], events)
         self.assertNotEqual(events[-1]['request']['operationId'], (self.root/'work/active').read_text())
         self.assertEqual(self.command('resume', *auth, 'holder')['state'], 'PASS')
         ledger = self.home/'example/journal.sqlite3'

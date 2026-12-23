@@ -4,8 +4,8 @@
 
 | 模式 | 计数 | 进入条件 |
 | --- | ---: | --- |
-| candidate | 89 | SELF-01 正式登记及真实准备作业、其余场景的专用项目与隔离环境、同一提交的原始 CI 制品、发布前回执、8 个 R3 子场景回执及 PIPE-01 内部 18 项证据 |
-| published | 1 | 同一运行的 89 项通过，公开发布对象和匿名下载件已独立核验，再运行 DEL-04 |
+| candidate | 113 | SELF-01 正式登记及真实准备作业、其余场景的专用项目与隔离环境、同一提交的原始 CI 制品、发布前回执、8 个 R3 子场景回执及 PIPE-01 内部 18 项证据 |
+| published | 1 | 同一运行的 113 项通过，公开发布对象和匿名下载件已独立核验，再运行 DEL-04 |
 
 ## 执行边界
 
@@ -50,7 +50,7 @@ Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通�
 
 ## PIPE-01 接入项目的发布闭环等价性与增量验收
 
-全版本共 90 个主项。按[替代 ADR 与逐项判据](../../docs/zh-CN/runtime-v011-project-pipeline.md)在隔离环境核验 EQ-01 至 EQ-18，18 项全过才计一个发布前主项。下表所列 R3 子场景继续独立核验。旧版 87 项发布前记录保留原身份，不能转记新清单。项目内的发布回读与 Runtime 的 DEL-04 分开验收。
+全版本共 114 个主项。按[替代 ADR 与逐项判据](../../docs/zh-CN/runtime-v011-project-pipeline.md)在隔离环境核验 EQ-01 至 EQ-18，18 项全过才计一个发布前主项。下表所列 R3 子场景继续独立核验。旧版 87 项发布前记录保留原身份，不能转记新清单。项目内的发布回读与 Runtime 的 DEL-04 分开验收。
 
 PIPE-01 只验适配。用[生成器](../acceptance/v011/neutral-projects.py)从零生成四个独立测试仓库。已有沙箱的 `relay` 和 `parcel` 验证兼容接入与回退，`catalog` 与 `rules` 验证无沙箱时创建、缺合同拒绝和补齐后运行。每个项目自行声明计划和判据。不得读取或复制真实接入项目，即使只做离线验证。外部项目真实接入及项目自己的业务或生产验收要等 Runtime 发布后，由项目另行准备环境、确定范围并授权。发布不自动触发接入。
 
@@ -68,7 +68,7 @@ PIPE-01 只验适配。用[生成器](../acceptance/v011/neutral-projects.py)从
 
 ## R3 必验子场景
 
-下列 8 项分别附于一个发布前主用例。报告通过 requiredSubscenarios 和 subscenarioReceipts 单列主用例 ID 与回执摘要。主用例和子场景都通过才计 1 项，发布前分母为 89。共用配置的证明只适用于对应场景，不能抵扣原来的双模型要求。两个模型是发布验收的能力要求，单个项目可以只用宿主或共享一个 OpenCode 配置。
+下列 8 项分别附于一个发布前主用例。报告通过 requiredSubscenarios 和 subscenarioReceipts 单列主用例 ID 与回执摘要。主用例和子场景都通过才计 1 项，发布前分母为 113。共用配置的证明只适用于对应场景，不能抵扣原来的双模型要求。两个模型是发布验收的能力要求，单个项目可以只用宿主或共享一个 OpenCode 配置。
 
 | 主用例 | 关联检查 | 另行采集的实际证据 |
 | --- | --- | --- |
@@ -200,3 +200,35 @@ character across pages and verify that a bad offset, truncated source or
 digest mismatch leaves the editor intact. Keep these local results separate
 from UI-02 and UI-10 Desktop evidence. Preserve the original candidate and
 collect fresh evidence for the repaired package.
+
+### UI-10-DRAFT 桌面取证
+
+按[替代 ADR](../../docs/architecture/runtime-v011-host-independence.md#ui-10-draft-replacement-adr)
+与[场景清单](cases/product/lifecycle-v011.json)在一次真实 Mac Codex Desktop 会话中完成两组操作。
+固定候选、项目、原始活动修订和起始 YAML，事前独立审阅与初值不同的目标分支。
+分别保留两组原始操作、独立回执和各通道输入输出字节。核对宿主调用、内嵌卡片和脱敏
+`capture.png`，从原始材料独立重算，不能仅比较填报值。
+
+| 组别 | 原始输入与操作 | 复核要求 |
+| --- | --- | --- |
+| 合法定义 | 从起始定义分别进行图形编辑与真实自然语言编辑，导出 YAML 并重解析 | 用候选原生编译器分别核对三份结果。原始观测的 `graph`、`natural`、`yaml` 和审计的 `effective` 均须等于独立目标的有效语义摘要 |
+| 未知字段 | 在起始定义上只增加未知键和非空嵌套值，重复全部通道 | 每份完整解析对象只允许 `config.implementation.defaultBranch` 变为目标值。重算完整草稿及原位置未知子树的摘要，核对 `unknownBefore`、`unknownAfter` 和审计的 `preserved` |
+
+未知字段组每份结果都须由服务返回 `UNKNOWN_FIELD`、`effective = null` 和 `ready = false`。
+在另行授权的拒绝验证中核对原服务启用阻断回执和未变的活动修订。仅凭按钮不可用或权限不足不能证明此项。
+漏通道、原文未改、未知键丢失或移位、值变化、额外改动、跨组混用、空值散列、错误拒因、
+活动修订漂移、跨候选拼接或证据重放均阻断。旧记录按原契约封存。两组都通过才计 UI-10 一项。
+
+#### 复核材料与来源
+
+使用锁定的 Node、依赖和本轮源码的干净构建。Python 校验器把原文经标准输入交给本地编译器，重新解析并核对完整对象、未知子树、目标语义和拒绝回执。文件按 [UI-10](cases/product/lifecycle-v011.json) 清单提交。两组分别用 `valid` 和 `unknown` 作文件名前缀，每组提供 `initial`、`graph`、`natural` 和 `yaml` 四份 UTF-8 原文。导出通道以图形编辑后的内容为输入。单份 YAML 最多 262144 字节，保留原始换行符。
+
+- `roundtrip.json` 采用 `runtime-ui10-roundtrip/v1`。共享的 `subject` 绑定原生观测的候选、宿主、实例和操作。按 [复核器](product_v011.py) 记录项目、目标分支、未知键、启用前后的活动修订及六条通道记录。审核方从事前确认的项目、分支、键、活动修订和两份初始原文摘要独立重算 `reviewedPlan`。
+- 每条通道记录保留真实宿主事件 ID、输入与输出的字节摘要、草稿摘要、编译结果及对应验证回执。核对宿主日志中的原始动作和时间。自然语言通道必须能追溯原始用户指令、Expert 的编辑及实际回读。展示截图或合成输入不能代替宿主证据。
+- 未知字段组每个输出均须附上 `lifecycle.definition.save-and-activate` 的原始阻断回执，输入的 `validationDigest` 为 null。审核方从独立服务审计中读取 `receipt_digest`，分别登记 `graphReceipt`、`naturalReceipt` 和 `yamlReceipt`。各事件和回执 ID 全局去重，三次写入修订必须互异。真实操作需要另行获得针对该隔离环境的授权。
+
+
+## PROJECT-MEMORY-01
+
+保留原 89 个发布前主项。MEM-01 至 MEM-10 和 RET-05 至 RET-18 全部首次实跑，具体步骤及原始证据见[机器清单](cases/product/lifecycle-v011.json)。MEM-03、RET-11 实测，其余新增项为隔离集成和故障验证。L0 工程检查单列。保持 8 个独立配对和发布后 DEL-04。
+真实 Desktop 执行 UI-01、02、09、10、11。01、02、10 保留截图，09、11 保存 host.json 的原生宿主事件。UI-03 至 08 和 12 用原包卡片及真实 HTTP MCP 自动联测，保存 card.json、服务回执和独立审计。保留 UI-03 连接及脱敏校验和 UI-12 迁移及恢复。模拟 DOM 不产生资格。AUTH-05 受控中断必须证明原请求成功、仅一次结算及零重发。LLM-08 原任务须有确定的失败结算，结果不明停止切换。

@@ -4,13 +4,16 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '704c96239e047fba624cffe2e4d6b45d1a9d61f6058b895f8d703ad927e14129';
+const pin = '385b22a554d4cdaef07b32764628c6095bfc30d1edfa6b65bab4c16a21ed5eae';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 const receiptSubject='runtime-v0.11/M12: MODEL-RECEIPTS';
 const receiptIntent=receiptSubject+' reconcile each authorized provider exchange, tool result and role total';
 const cardSubject='runtime-v0.11/M12: UI-02-SOURCE';
 const cardIntent=cardSubject+' restore verified card source readback';
+
+const memoryIntent='runtime-v0.11/M12: PROJECT-MEMORY-01 unify scoped memory, supervised replanning and acceptance efficiency for Runtime';
+const draftIntent='runtime-v0.11/M12: UI-10-DRAFT require Desktop evidence for independent valid and unknown-field drafts with admission denial';
 
 // A string such as "M12" must never confer M1 through substring matching.
 export function coversMilestone(grants,key,packets) {
@@ -64,6 +67,10 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/PROJECT[\W_]*MEMORY/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===memoryIntent ? [...roadmap.memoryScope.paths,roadmap.memoryIndex.path] : [];
+  if (/UI[\W_]*10/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===draftIntent ? roadmap.ui10Scope.paths : [];
   if (/UI[\W_]*02/i.test(intent.normalize('NFKC')))
     return key==='M12' && intent===cardIntent ? roadmap.ui02Scope.paths : [];
   if (/MODEL[\W_]*RECEIPTS?/i.test(intent.normalize('NFKC')))
@@ -158,8 +165,8 @@ export function checkPipelineScope(target,roadmap,engineering,acceptance) {
   assert.deepEqual(roadmap.pipelineScenarios,scenarios);
   assert.deepEqual(engineering.pipelineScenarios,scenarios);
   assert.deepEqual(acceptance.pipelineScenarios,scenarios);
-  assert.equal(roadmap.pre,89);
-  assert.equal(engineering.qualification.pre,89);
+  assert.equal(roadmap.pre,113);
+  assert.equal(engineering.qualification.pre,113);
   assert.equal(target.pipelineReviewDigest,roadmap.pipelineScope.reviewSha256);
   assert.equal(engineering.pipelineReviewSha256,target.pipelineReviewDigest);
   assert.deepEqual(acceptance.cases.filter(c=>c.id==='PIPE-01').map(c=>c.phase),['pre']);
@@ -301,12 +308,48 @@ export function checkReceiptScope(target,roadmap,engineering,contract,releaseTar
   assert.deepEqual(contract.modelChangeAcceptance,roadmap.modelChangeAcceptance);
 }
 
+export function checkDraftScope(target,roadmap,engineering,contract,releaseTarget,acceptance) {
+  const scope=roadmap.ui10Scope;
+  assert.equal(hash(JSON.stringify(scope)),'05949d1b3f20605df5ae19f55875495b740e61910f32518dfa9b116e6cd609b6');
+  assert.equal(engineering.ui10DecisionSha256,scope.decisionSha256);
+  for(const binding of [target,releaseTarget]){
+    assert.equal(binding.ui10DecisionDigest,scope.decisionSha256);
+    assert.equal(binding.releaseAuthorized,false);
+  }
+  const expected={caseId:'UI-10',desktop:'required',sameCandidate:true,sameProject:true,
+    channels:['graph','natural','yaml'],validEffective:'semanticDigest',unknownDraft:'full-parsed-object',
+    unknownField:'preserved',unknownError:'UNKNOWN_FIELD',unknownEffective:'null',
+    activation:'denied-unchanged',replay:'reject',serviceChange:false};
+  for(const doc of [roadmap,engineering,contract,acceptance])assert.deepEqual(doc.ui10Acceptance,expected);
+  const catalog='test/e2e-v0/cases/product/lifecycle-v011.json';
+  assert.deepEqual(Object.keys(contract.ui10Inputs).sort(),[catalog,'test/e2e-v0/product_v011.py']);
+  assert.equal(hash(JSON.stringify(contract.ui10Inputs)),'b8ff69b4df0d84f7c8f53366f82379f0437ab78b5db22c2e20284e7ceae885ed');
+  assert.equal(contract.inputs[catalog],contract.memoryInputs[catalog]);
+  const binding=roadmap.memoryScope;
+  assert.equal(hash(JSON.stringify(binding)),'e7454e36944f7d36137286967ca70f3cf1d0fa5709f46c5679f35b62061e2673');
+  assert.equal(binding.source,scope.source);
+  assert.equal(engineering.memoryDecisionSha256,binding.decisionSha256);
+  for(const item of [target,releaseTarget])assert.equal(item.memoryDecisionDigest,binding.decisionSha256);
+  for(const item of [roadmap,engineering,contract,acceptance])
+    assert.equal(hash(JSON.stringify(item.efficiencyPolicy)),'b7292c7ec4bafe9d20900f5e2ecba57024d451373af81118ea3b5bab418f1e2c');
+  const extra=contract.efficiencyPolicy.memory.firstRun;
+  assert.deepEqual(contract.pre.slice(89),extra);
+  assert.deepEqual(acceptance.cases.filter(c=>c.phase==='pre').map(c=>c.id),contract.pre);
+  assert.deepEqual(Object.keys(contract.memoryInputs).sort(),['test/ci/release-acceptance-v011.test.py',
+    catalog,'test/e2e-v0/product_v011.py','test/test-common/e2e/runner/acceptance_v011.py']);
+  for(const [file,digest] of Object.entries(contract.ui10Inputs)){
+    assert.match(digest,/^[0-9a-f]{64}$/);
+    assert.notEqual(digest,roadmap.receiptSnapshot[file]);
+  }
+}
+
 export function checkCardSourceScope(target,roadmap,engineering,contract,releaseTarget,acceptance,read) {
   const expected={caseId:'UI-02',relatedCase:'UI-10',offsetEcho:'optional-exact',
     continuity:'requested-offset-and-nextOffset',encoding:'base64',pageBytes:32768,maxBytes:262144,
     revision:'fixed',sourceDigest:'sha256',decode:'utf8-after-assembly',failure:'preserve-input',
     serviceChange:false,desktop:'required'};
   for(const doc of [roadmap,engineering,contract,acceptance])assert.deepEqual(doc.ui02Acceptance,expected);
+  checkDraftScope(target,roadmap,engineering,contract,releaseTarget,acceptance);
   const {ui02Scope:scope,receiptScope,receiptSnapshot:pins}=roadmap;
   assert.equal(hash(JSON.stringify(scope)),'4dc2583c65ea954fafcfe1057defee544fc583c56dcd5031ffe42e02ab73d744');
   assert.equal(scope.source,receiptScope.source);
@@ -326,7 +369,7 @@ export function checkCardSourceScope(target,roadmap,engineering,contract,release
   assert.equal(hash(receiptScope.paths.map(name=>pins[name]+' '+name+'\n').join('')),scope.previousPins);
   assert.equal(pins['governance/target-v011.json'],scope.priorTarget);
   for(const name of receiptScope.paths){
-    if(!scope.paths.includes(name))assert.equal(hash(read(name)),pins[name],'MODEL-RECEIPTS drift in '+name);
+    if(!scope.paths.includes(name))assert.equal(hash(read(name)),contract.memoryInputs[name]??pins[name],'MODEL-RECEIPTS drift in '+name);
   }
   const additions=scope.paths.filter(name=>!receiptScope.paths.includes(name));
   assert.deepEqual(additions,['src/orchestration/widgets.ts','test/regression/runtime-v011-m11.test.mjs']);
@@ -341,12 +384,17 @@ function verifyScopedDecision(path,scope,subject) {
   assert.equal(hash(raw),scope.decisionSha256);
   const decision=JSON.parse(raw);
   assert.equal(decision.subject,subject);
-  if(['runtime-v0.11/M12: LLM-08','runtime-v0.11/M12: STREAM-01',receiptSubject,cardSubject].includes(subject)){
+  if(['runtime-v0.11/M12: LLM-08','runtime-v0.11/M12: STREAM-01',receiptSubject,cardSubject,draftIntent,memoryIntent].includes(subject)){
     assert.equal(decision.answer,'Y');
     assert.equal(decision.modelDispatch,false);
   }
   if(subject===receiptSubject || subject===cardSubject)assert.equal(decision.pushAuthorized,false);
   if(subject===cardSubject)assert.equal(decision.previousPins,scope.previousPins);
+  if(subject===draftIntent || subject===memoryIntent){
+    assert.equal(decision.pushAuthorized,false);
+    assert.equal(decision.scopeSha256,scope.scopeSha256);
+    assert.equal(decision.reviewSha256,scope.reviewSha256);
+  }
   for(const field of ['source','priorTarget','paths'])assert.deepEqual(decision[field],scope[field]);
   for(const field of ['releaseAuthorized','extraSpendAuthorized','productionWrite','otherProjectAccess'])
     assert.equal(decision[field],false);
@@ -405,11 +453,11 @@ export function evaluateV011(root,request) {
     assert.equal(target.releaseAuthorized,false);
     assert.equal(target.targetVersion,'0.11.0');
     assert.deepEqual(Object.keys(roadmap.milestones),Object.keys(target.workPackets));
-    assert.equal(cases.length,90);
-    assert.equal(cases.filter(c=>c.phase==='pre').length,89);
+    assert.equal(cases.length,114);
+    assert.equal(cases.filter(c=>c.phase==='pre').length,113);
     assert.deepEqual(cases.filter(c=>c.phase==='post').map(c=>c.id),['DEL-04']);
     const ids = new Set(cases.map(c=>c.id));
-    assert.equal(ids.size,90);
+    assert.equal(ids.size,114);
     assert.deepEqual(new Set(Object.values(target.workPackets).flatMap(m=>m.acceptance)),ids);
     const git=(...args)=>execFileSync('git',args,{cwd:base,encoding:'utf8',stdio:['ignore','pipe','pipe']});
     git('merge-base','--is-ancestor',target.sourceBaseline,'HEAD');
@@ -441,10 +489,22 @@ export function evaluateV011(root,request) {
     if(outside)return result('BOUNDARY_CHANGE','Change outside LLM-08 scope: '+outside);
     const unexpected=outsideServiceScope(stream.paths,git('diff','--name-only','-z','--no-renames',stream.source,receipt.source,'--'),'');
     if(unexpected)return result('BOUNDARY_CHANGE','Change outside STREAM-01 scope: '+unexpected);
+    const draft=roadmap.ui10Scope;
+    git('merge-base','--is-ancestor',receipt.source,draft.source);
+    git('merge-base','--is-ancestor',draft.source,'HEAD');
+    assert.equal(hash(git('show',draft.source+':governance/target-v011.json')),draft.priorTarget);
     const cumulative=[...receipt.paths,...card.paths];
-    const unapproved=outsideServiceScope(cumulative,git('diff','--name-only','-z','--no-renames',receipt.source,'--'),diffs[1]);
+    const unapproved=outsideServiceScope(cumulative,git('diff','--name-only','-z','--no-renames',receipt.source,draft.source,'--'),'');
     if(unapproved)return result('BOUNDARY_CHANGE','Change outside MODEL-RECEIPTS and UI-02-SOURCE: '+unapproved);
-    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 89 + 1 inventory verified.');
+    const memory=roadmap.memoryScope;
+    const index=roadmap.memoryIndex;
+    assert.equal(index.path,'test/e2e-v0/README.md');
+    assert.equal(index.prior,memory.decisionSha256);
+    assert.equal(index.after,'81b22b565766a9acacfa60ac5f277739fff53879201b7f2cbeb1f8759b84c04c');
+    assert([index.after,'a1e20ca0830c4f394a0f669061950457ed1f4c7daad0c89a060be251c49a15f6'].includes(hash(read(index.path))));
+    const excess=outsideServiceScope([...memory.paths,index.path],git('diff','--name-only','-z','--no-renames',draft.source,'--'),diffs[1]);
+    if(excess)return result('BOUNDARY_CHANGE','Change outside PROJECT-MEMORY-01: '+excess);
+    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 113 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
     if(!key || request.mode!=='gate')return result('UNKNOWN','Expected runtime-v0.11/Mn: specific work');
@@ -540,9 +600,18 @@ export function evaluateV011(root,request) {
     verifyScopedDecision(a.receiptDecisionRef,receipt,receiptSubject);
     const approval=verifyScopedDecision(a.ui02DecisionRef,card,cardSubject);
     assert.equal(hash(readFileSync(a.ui02ReviewRef)),approval.reviewSha256);
-    if(files!==card.paths)return result('BOUNDARY_CHANGE','Require scoped UI-02-SOURCE decision');
+    const reviewed=verifyScopedDecision(a.ui10DecisionRef,draft,draftIntent);
+    assert.equal(hash(readFileSync(a.ui10ReviewRef)),reviewed.reviewSha256);
+    assert.equal(hash(readFileSync(a.ui10ScopeRef)),reviewed.scopeSha256);
+    const local=verifyScopedDecision(a.memoryDecisionRef,memory,memoryIntent);
+    for(const [ref,digest] of [['memoryReviewRef','reviewSha256'],['memoryScopeRef','scopeSha256'],
+      ['memoryPlanRef','plan'],['memoryMatrixRef','matrix'],['efficiencyDecisionRef','efficiencyDecision']])
+      assert.equal(hash(readFileSync(a[ref])),local[digest]);
+    assert.equal(hash(readFileSync(a.indexRef)),'1a97112301728c47b39cdbe278bdb0636f86ba8b621a7863e9c9e04476fe542f');
+    assert.deepEqual(JSON.parse(readFileSync(a.indexRef)),index);
+    if(request.intent!==memoryIntent || files.length!==80)return result('BOUNDARY_CHANGE','Require scoped PROJECT-MEMORY-01 decision');
     if(request.files.length!==files.length || new Set(request.files).size!==files.length ||
-       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact UI-02-SOURCE files');
+       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact PROJECT-MEMORY-01 files');
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
 }

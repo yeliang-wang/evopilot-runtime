@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {ApiError,readMonitorPages} from './api';
-import {summarizeInstance} from './model';
+import {memoryLabel,summarizeInstance} from './model';
 import type {Session} from './types';
 
 interface Snapshot {revision:number;observedAt:string;rows:ReturnType<typeof summarizeInstance>[]}
@@ -46,10 +46,15 @@ export function Overview({session,onAuthLost}:{session:Session;onAuthLost:()=>vo
      <input type="search" aria-label="筛选实例或角色" placeholder="搜索实例或角色" value={query} onChange={e=>setQuery(e.target.value)}/>
     </div>
     {visible.length?<div className="table-scroll"><table><thead><tr>
-     <th>实例</th><th>状态</th><th>已通过阶段</th><th>任务数</th><th>创建时间</th>
+     <th>实例</th><th>状态</th><th>已通过阶段</th><th>任务数</th><th>复盘与证据</th><th>调整效果</th><th>创建时间</th>
     </tr></thead><tbody>{visible.map(row=><tr key={row.id} data-instance-id={row.id}>
      <td><a className="run-link" href={'/monitor?instance='+encodeURIComponent(row.id)}>{row.id} ↗</a></td>
      <td>{row.state}</td><td>{row.passed} / {row.total}</td><td>{row.tasks}</td>
+     <td className="memory-cell">{row.memory?<>{error||row.memory.stale?<span className="status UNKNOWN">快照待更新</span>:null}
+      <span>阻塞 {row.memory.blocked.length} · 待核对 {row.memory.unknown.length}</span>
+      <small>{memoryLabel(row.memory.diagnosis)}</small></>:'暂无复盘'}</td>
+     <td className="memory-cell">{row.memory?<>{row.memory.effect?memoryLabel(row.memory.effect):'尚无结论'}
+      <small>{row.memory.adjustment?memoryLabel(row.memory.adjustment):'无调整记录'}</small></>:'—'}</td>
      <td><time dateTime={row.createdAt}>{new Date(row.createdAt).toLocaleString()}</time></td>
     </tr>)}</tbody></table></div>:<p role="status">{rows.length?'没有符合筛选条件的实例。':'项目暂无生命周期实例。'}</p>}
    </section>
