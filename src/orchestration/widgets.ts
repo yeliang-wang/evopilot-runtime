@@ -212,24 +212,43 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
   }
   async function fetchSource() {
     const info = await tool('lifecycle.definition.inspect');
-    const id = info.draft?.id ?? info.active?.id;
-    if (!id) return show(await tool('lifecycle.base.inspect'));
-    const bytes:number[] = [];
+    const summary = info.draft ?? info.active;
+    if (!summary) return show(await tool('lifecycle.base.inspect'));
+    const {id,sourceDigest} = summary;
+    if (typeof id !== 'string' || !id || typeof sourceDigest !== 'string' || !/^sha256:[a-f0-9]{64}$/.test(sourceDigest))
+      throw new Error('INVALID_RESPONSE');
+    const pageSize = 32768;
+    let bytes:Uint8Array<ArrayBuffer>|undefined;
     let offset = 0;
     for (;;) {
       const page = await tool('lifecycle.definition.source.read',{revisionId:id,offset});
-      if (page.revisionId !== id || page.offset !== offset || page.totalBytes > 262144)
-        throw new Error('SOURCE_CHANGED');
-      for (const c of atob(page.data)) bytes.push(c.charCodeAt(0));
-      if (bytes.length > page.totalBytes) throw new Error('INVALID_RESPONSE');
-      if (page.nextOffset === null && bytes.length === page.totalBytes) break;
-      if (page.nextOffset !== bytes.length || bytes.length <= offset) throw new Error('INVALID_RESPONSE');
-      offset = bytes.length;
+      // The service returns a continuation cursor. An offset echo is optional.
+      if (page.revisionId !== id || page.sourceDigest !== sourceDigest ||
+          (Object.hasOwn(page,'offset') && page.offset !== offset)) throw new Error('SOURCE_CHANGED');
+      if (!Number.isSafeInteger(page.totalBytes) || page.totalBytes < 0 || page.totalBytes > 262144 ||
+          page.encoding !== 'base64' || typeof page.data !== 'string' || page.data.length > 4*Math.ceil(pageSize/3))
+        throw new Error('INVALID_RESPONSE');
+      bytes ??= new Uint8Array(page.totalBytes);
+      if (page.totalBytes !== bytes.length) throw new Error('SOURCE_CHANGED');
+      const chunk = atob(page.data);
+      const end = offset + chunk.length;
+      if (chunk.length > pageSize || btoa(chunk) !== page.data || end > bytes.length ||
+          (!chunk.length && bytes.length) || page.nextOffset !== (end === bytes.length ? null : end))
+        throw new Error('INVALID_RESPONSE');
+      for (let i=0; i<chunk.length; i++) bytes[offset+i] = chunk.charCodeAt(i);
+      if (page.nextOffset === null) break;
+      offset = end;
     }
-    set('source',new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(bytes)));
+    const hash = new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
+    const hex = Array.from(hash,b=>b.toString(16).padStart(2,'0')).join('');
+    if ('sha256:'+hex !== sourceDigest) throw new Error('SOURCE_CHANGED');
+    // A multi-byte character may span pages. Decode only after byte verification.
+    const source = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
     const base = await tool('lifecycle.base.inspect');
     graph(base.stages);
+    set('source',source);
     show(info);
+    note('已回读并校验项目配置。');
   }
   async function receipt() {
     const requestId = pending || get('request');

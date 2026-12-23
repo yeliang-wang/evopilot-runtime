@@ -162,6 +162,46 @@ class VersionTest(PrivateTest):
 
 
 class PreparationTest(PrivateTest):
+    def test_card_source_retains_desktop_and_the_local_receipt_baseline(self):
+        import acceptance_v011
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        contract = acceptance_v011.registry()
+        check = lambda: current.check_card_source(policy, roadmap, target, contract)
+        check()
+        scope = policy['ui02Scope']
+        frozen = policy['receiptSnapshot'].keys() - set(scope['paths'])
+        self.assertEqual(frozen, {'test/ci/release-acceptance-v011.test.py', 'test/e2e-v0/product_v011.py',
+                                  'test/e2e-v0/cases/product/lifecycle-v011.json',
+                                  'test/test-common/e2e/runner/acceptance_v011.py'})
+        for obj, changes in (
+                (scope, dict(paths=scope['paths'] + ['src/lifecycle/service.ts'])),
+                (target, dict(ui02DecisionDigest='')), (target, dict(releaseAuthorized=True)),
+                (roadmap['preparationGroups'], dict(desktop=['UI-02'])),
+                (policy['ui02Acceptance'], dict(serviceChange=0)),
+                (contract['ui02Acceptance'], dict(offsetEcho='required')),
+                (roadmap['ui02Acceptance'], dict(desktop='simulated')),
+                (policy['receiptSnapshot'], {'governance/target-v011.json': '0' * 64})):
+            with self.subTest(changes=changes), patch.dict(obj, changes), self.assertRaises(ValueError):
+                check()
+        with patch.object(current, '_pin', return_value='0' * 64), self.assertRaisesRegex(ValueError, 'snapshot'):
+            check()
+
+    def test_model_exchange_limits_and_decision_are_pinned(self):
+        import acceptance_v011
+        contract = acceptance_v011.registry()
+        roadmap = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        policy = contract['receiptAcceptance']
+        self.assertEqual(policy, roadmap['receiptAcceptance'])
+        self.assertEqual((policy['taskCount'], policy['maxExchanges']), (1, 2))
+        self.assertFalse(policy['redispatch'])
+        scope = roadmap['receiptScope']
+        self.assertEqual(scope['decisionSha256'], current.read(current.GOV / 'target-v011.json')['receiptDecisionDigest'])
+        self.assertFalse(any(name.startswith('src/') for name in scope['paths']))
+        self.assertEqual((len(contract['pre']), len(contract['requiredSubscenarios']), contract['post']),
+                         (89, 8, ['DEL-04']))
+
     def test_stream_compatibility_preserves_real_dual_role_gate(self):
         import acceptance_v011
         contract = acceptance_v011.registry()

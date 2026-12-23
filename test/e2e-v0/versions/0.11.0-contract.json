@@ -234,8 +234,8 @@
     "SELF-01"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "8fcafeaddfc9849b675467912530ea241d0e18286d30cd721804633cad556eaf",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "689544fe1aae0fe5c8c8546133c2268dc2c28869dbc5627a7711d2b4426afa65",
+    "governance/acceptance-v011.json": "9f17b415081f9f01c91c689197f5a38dd391767bedebdf380032a46281839148",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "628e83ef07abeab05af12058073cb7ec8a9fe5f1af0fe3572e84fd08c40bfa2b",
     "test/e2e-v0/profiles/acceptance-v011.json": "a96035de4bd29954cc7cd62d06ce6bb47f70eb9c1251e920df7de1aed3ee37d2",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
@@ -360,5 +360,30 @@
     "nullArguments": "identified-continuation-only",
     "rewriteStream": false,
     "redispatch": false
+  },
+  "receiptAcceptance": {
+    "provider": "runtime-v011-provider/v3",
+    "grant": "runtime-v011-api-key-grant/v2",
+    "maxExchanges": 2,
+    "taskCount": 1,
+    "continuation": "tool-result-only",
+    "billing": "per-request",
+    "redispatch": false,
+    "changeCase": "LLM-08"
+  },
+  "ui02Acceptance": {
+    "caseId": "UI-02",
+    "relatedCase": "UI-10",
+    "offsetEcho": "optional-exact",
+    "continuity": "requested-offset-and-nextOffset",
+    "encoding": "base64",
+    "pageBytes": 32768,
+    "maxBytes": 262144,
+    "revision": "fixed",
+    "sourceDigest": "sha256",
+    "decode": "utf8-after-assembly",
+    "failure": "preserve-input",
+    "serviceChange": false,
+    "desktop": "required"
   }
 }

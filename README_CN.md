@@ -14,7 +14,11 @@ Runtime 管理项目定义、目标、Target、实例、执行门禁、回执和
 
 按角色选择 `host-subagent` 或 `opencode`。前者由获授权的 Host 启动子代理，后者由 Runtime 在本机执行。通过 `/mcp` 管理工作流，在只读的 `/overview` 和 `/monitor` 查看进度。真实模型和登录态 Desktop 仍需单独验收。
 
+[项目卡片](docs/zh-CN/runtime-v011-preview.md#项目卡片回读)在回填前校验已保存的 YAML，读取失败时保留当前编辑内容。
+
 OpenCode Worker 支持千问的工具流分片。只有同一索引已绑定有效工具 ID 后，才接受后续空 ID。详见[工具流校验](docs/zh-CN/runtime-v011-preview.md#stream-01-工具流校验)。
+
+本地验收按请求核对 [OpenCode 回执](docs/zh-CN/runtime-v011-preview.md#model-receipts)。工具任务只有在明确获准时才能用第二轮回传结果。LLM-08 单独验证降级。
 
 [Python 沙箱接入指南](docs/zh-CN/runtime-v011-project-pipeline.md#无需模型的项目接入)介绍新建和兼容两种模式。隔离控制器无需模型，项目自行提供验收项、选测策略和适配器。
 

@@ -1338,7 +1338,11 @@
         "testerActualModel": "@testerModel",
         "testerRequestId": "@testerRequest",
         "testerBilledBudget": "@testerBudget",
-        "verifiedBindings": 2
+        "verifiedBindings": 2,
+        "developerLedgerDigest": ":sha",
+        "testerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha",
+        "testerExecutionDigest": ":sha"
       },
       "compare": [
         "developerModel != testerModel",
@@ -1435,7 +1439,11 @@
         "testerBilledBudget": "@testerBudget",
         "devInstance": "@instanceId",
         "testInstance": "@instanceId",
-        "toolResults": 2
+        "toolResults": 2,
+        "developerLedgerDigest": ":sha",
+        "testerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha",
+        "testerExecutionDigest": ":sha"
       },
       "compare": [
         "developerModel != testerModel",
@@ -1584,7 +1592,11 @@
         "developerTotal": "@developerTokens",
         "testerTotal": "@testerTokens",
         "missingCost": null,
-        "crossBudgetDebits": 0
+        "crossBudgetDebits": 0,
+        "developerLedgerDigest": ":sha",
+        "testerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha",
+        "testerExecutionDigest": ":sha"
       },
       "cleanup": "Release only test-owned resources and retain the immutable receipts.",
       "providers": [
@@ -2252,7 +2264,9 @@
         "publishes": 0,
         "runningService": "@service",
         "hostCredentialImports": 0,
-        "hostDelegations": 0
+        "hostDelegations": 0,
+        "developerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha"
       },
       "compare": [
         "before != after"
@@ -2423,8 +2437,11 @@
         "developerRequestId": "@developerRequest",
         "developerBilledBudget": "@developerBudget",
         "owner": ":id",
-        "authorizedCalls": 1,
-        "legacyImports": 0
+        "authorizedCalls": ":positive",
+        "legacyImports": 0,
+        "developerLedgerDigest": ":sha",
+        "authorizedTasks": 1,
+        "developerExecutionDigest": ":sha"
       },
       "providers": [
         "developer"
@@ -2476,7 +2493,9 @@
         "testerTotal": "@testerTokens",
         "firstBudgetDebits": 0,
         "nonKeyDenials": "@nonKeyAttempts",
-        "missingReferenceDispatches": 0
+        "missingReferenceDispatches": 0,
+        "testerLedgerDigest": ":sha",
+        "testerExecutionDigest": ":sha"
       },
       "providers": [
         "tester"
@@ -2528,7 +2547,9 @@
         "developerBilledBudget": "@developerBudget",
         "principal": "@owner",
         "afterExpiry": "BLOCKED",
-        "dispatchesAfterExpiry": 0
+        "dispatchesAfterExpiry": 0,
+        "developerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha"
       },
       "providers": [
         "developer"
@@ -2625,10 +2646,13 @@
         "developerActualModel": "@developerModel",
         "developerRequestId": "@developerRequest",
         "developerBilledBudget": "@developerBudget",
-        "authorizedCalls": 1,
+        "authorizedCalls": ":positive",
         "oldUses": 0,
         "foreignUses": 0,
-        "legacyImports": 0
+        "legacyImports": 0,
+        "developerLedgerDigest": ":sha",
+        "authorizedTasks": 1,
+        "developerExecutionDigest": ":sha"
       },
       "cleanup": "Release only test-owned resources and retain the immutable receipts.",
       "providers": [
@@ -3068,7 +3092,11 @@
         "testerBilledBudget": "@testerBudget",
         "testerUsage": "@testerTokens",
         "runningService": "@service",
-        "hostDelegations": 0
+        "hostDelegations": 0,
+        "developerLedgerDigest": ":sha",
+        "testerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha",
+        "testerExecutionDigest": ":sha"
       },
       "compare": [
         "devTask != testTask",
@@ -3149,7 +3177,9 @@
         "developerActualModel": "@developerModel",
         "developerRequestId": "@developerRequest",
         "developerBilledBudget": "@developerBudget",
-        "developerUsage": "@developerTokens"
+        "developerUsage": "@developerTokens",
+        "developerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha"
       },
       "compare": [
         "designEnd <= devStart",
@@ -3391,7 +3421,11 @@
         "testerActualModel": "@testerModel",
         "testerRequestId": "@testerRequest",
         "testerBilledBudget": "@testerBudget",
-        "testerUsage": "@testerTokens"
+        "testerUsage": "@testerTokens",
+        "developerLedgerDigest": ":sha",
+        "testerLedgerDigest": ":sha",
+        "developerExecutionDigest": ":sha",
+        "testerExecutionDigest": ":sha"
       },
       "compare": [
         "devReservation != testReservation",

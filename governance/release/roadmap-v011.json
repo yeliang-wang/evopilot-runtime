@@ -290,5 +290,32 @@
     "rewriteStream": false,
     "redispatch": false
   },
-  "streamDecisionSha256": "210c23c6ab219a0df3b4ff89c6891ebd0c026c43ba0883cae2e94fd09c6c0153"
+  "streamDecisionSha256": "210c23c6ab219a0df3b4ff89c6891ebd0c026c43ba0883cae2e94fd09c6c0153",
+  "receiptDecisionSha256": "7cd71bec5e3c85bbf599cdbe7dba8d3cb6dcf5ed13847747f31c2a141bff1396",
+  "receiptAcceptance": {
+    "provider": "runtime-v011-provider/v3",
+    "grant": "runtime-v011-api-key-grant/v2",
+    "maxExchanges": 2,
+    "taskCount": 1,
+    "continuation": "tool-result-only",
+    "billing": "per-request",
+    "redispatch": false,
+    "changeCase": "LLM-08"
+  },
+  "ui02DecisionSha256": "5aa33c0790411acadd2798ac45dfb101b746427ed2024fc5e022ddd2adeb53af",
+  "ui02Acceptance": {
+    "caseId": "UI-02",
+    "relatedCase": "UI-10",
+    "offsetEcho": "optional-exact",
+    "continuity": "requested-offset-and-nextOffset",
+    "encoding": "base64",
+    "pageBytes": 32768,
+    "maxBytes": 262144,
+    "revision": "fixed",
+    "sourceDigest": "sha256",
+    "decode": "utf8-after-assembly",
+    "failure": "preserve-input",
+    "serviceChange": false,
+    "desktop": "required"
+  }
 }

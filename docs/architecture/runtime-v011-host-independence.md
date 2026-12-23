@@ -144,3 +144,57 @@ Keep the original wire data and receipt digest. This affects parsing only.
 No database, credential or installation migration is needed. Rollback
 restores stricter rejection of these providers' continuations. Reconcile
 previously uncertain requests individually without replay or regrading.
+
+## MODEL-RECEIPTS replacement ADR
+
+A tool task can produce two service request IDs. Assigning the role total to
+either response misstates usage. For local acceptance of OpenCode tool tasks
+outside LLM-08, replace the single-request assumption with one task and one
+attempt per role execution. Require matching `runtime-v011-api-key-grant/v2`
+and `runtime-v011-provider/v3` originals. Verify each outbound exchange against
+its ordered authorization and remaining budget. Allow one exchange, or two
+only when explicitly granted. The first invokes the tool. A second may only
+return that tool's actual result. A one-call limit still blocks continuation.
+No retry, grant extension or model switch is implicit. LLM-08 retains its
+separate failed attempt and independently approved new attempt.
+
+For each exchange match operation, attempt, role, principal, credential
+reference, provider, exact requested and observed model, request ID, response
+digest, tool evidence and usage. Reject missing, reordered, repeated or
+cross-role requests. Reconcile unique request amounts with role and ledger
+totals. Preserve unknown usage and cost separately. Missing required usage
+blocks acceptance. Unknown cost alone stays unknown. Keep authentication
+negatives, role isolation, terminal state and cleanup checks.
+
+### Migration and compatibility for MODEL-RECEIPTS
+
+Preserve historical originals. Reject legacy or mixed formats on this path.
+Revalidate against the exact source, verifier and candidate without copying
+passes, transferring grants or budgets, rewriting receipts or replaying calls.
+Rollback restores the earlier verifier with its matching contract for
+historical checks only. No production Runtime, OpenCode, API, storage or
+billing change is required. This decision permits local verification only.
+
+## UI-02-SOURCE replacement ADR
+
+The project card previously required the server to echo a request offset.
+The source API returns the next offset and the immutable revision identity.
+Requiring the echo prevented even a single valid page from reaching the editor.
+
+Use the inspected draft, falling back to the active revision when no draft
+exists. Bind each page to its ID and SHA-256. Request the exact number of
+bytes already received. If an offset is returned, it must match. Require
+canonical Base64, a stable total of at most 262144 bytes, pages of at most
+32768 bytes, strict progress and a null cursor at the exact end. Verify the
+assembled bytes against the inspected digest before decoding UTF-8 once.
+Reject malformed data without replacing the editor contents. The card has
+no new activation or write privileges.
+
+### Migration and compatibility for UI-02-SOURCE
+
+No server, schema or stored draft migration is needed. Reopen the card from
+the updated package in a secure context with Web Crypto available. The old
+card can still reject a valid reply after rollback. Preserve unsaved edits
+and use the read-only source operation to inspect the original revision.
+No save or activation should be replayed to repair a read failure. Recheck
+the updated card on Desktop before crediting the new candidate.

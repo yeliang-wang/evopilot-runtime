@@ -44,6 +44,11 @@ def registry():
             and c['inputs'] == {str(p.relative_to(ROOT)): sha256(p)[7:] for p in required},
             'Version or input drift')
     official, catalog, profiles = read_json(SOURCE), read_json(SCENARIOS), read_json(PROFILE)
+    policy = dict(provider='runtime-v011-provider/v3', grant='runtime-v011-api-key-grant/v2',
+                  maxExchanges=2, taskCount=1, continuation='tool-result-only',
+                  billing='per-request', redispatch=False, changeCase='LLM-08')
+    require(all(canonical_sha(source.get('receiptAcceptance')) == canonical_sha(policy)
+                for source in (c, official)), 'Model exchange contract drift')
     rows = catalog['cases']
     require(all(source['revision'] == 'R3' and source['executionRoutes'] == product.EXECUTION_ROUTES
                 and source['requiredSubscenarios'] == list(product.SUBSCENARIOS)
@@ -113,6 +118,15 @@ def registry():
             files = [r + s for r in roles for s in ('.json', '-grant.json')]
             if row['id'] == 'LLM-08':
                 files.append('change.json')
+            else:
+                require(all(row['audit'].get(r + key) == ':sha'
+                            for r in roles for key in ('LedgerDigest', 'ExecutionDigest')),
+                        'Missing independent role ledger')
+                if row['id'] in ('AUTH-01', 'AUTH-06'):
+                    require(type(row['audit'].get('authorizedTasks')) is int
+                            and row['audit']['authorizedTasks'] == 1
+                            and row['audit'].get('authorizedCalls') == ':positive',
+                            'Task and exchange authorization counts must be separate')
             require(row['kind'] == 'live' and row['native']['executor'] == 'opencode'
                     and row['native']['route'] == 'api' and row['audit']['authentication'] == 'apiKey'
                     and row['audit']['credentialSource'] == 'scopedReference'

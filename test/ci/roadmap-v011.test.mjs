@@ -17,12 +17,13 @@ test('roadmap check cannot authorize promotion',()=>{
 });
 for (const file of ['governance/acceptance-v011.json','governance/target-v011.json','governance/roadmap-v011.json',
                     'docs/architecture/runtime-v011-project-pipeline.md','docs/zh-CN/runtime-v011-project-pipeline.md',
-                    'governance/release/target-v011.json']){
+                    'governance/release/target-v011.json','test/e2e-v0/versions/0.11.0-contract.json']){
   test('reject changed '+file,t=>{
     const dir=mkdtempSync(join(tmpdir(),'v011-check-'));
     t.after(()=>rmSync(dir,{recursive:true,force:true}));
     const target='governance/target-v011.json';
-    const paths=[target,...Object.keys(JSON.parse(readFileSync(join(root,target))).pins)];
+    const paths=[target,...Object.keys(JSON.parse(readFileSync(join(root,target))).pins),
+      'test/regression/cli.test.mjs','test/regression/reference.test.mjs','test/e2e-v0/versions/0.11.0-contract.json'];
     for(const p of paths){
       mkdirSync(dirname(join(dir,p)),{recursive:true});
       copyFileSync(join(root,p),join(dir,p));
@@ -258,4 +259,100 @@ test('STREAM-01 binds only the reviewed tool parser, case and decision',async()=
     change(bad);
     assert.throws(()=>checkStreamScope(...bad));
   }
+});
+
+test('MODEL-RECEIPTS covers only the reviewed acceptance changes after STREAM-01',async()=>{
+  const {implementationPaths,outsideServiceScope}=await import('../../scripts/roadmap-v011.mjs');
+  const target=JSON.parse(readFileSync(join(root,'governance/target-v011.json')));
+  const roadmap=JSON.parse(readFileSync(join(root,'governance/roadmap-v011.json')));
+  const intent='runtime-v0.11/M12: MODEL-RECEIPTS reconcile each authorized provider exchange, tool result and role total';
+  const paths=implementationPaths(target,roadmap,'M12',intent);
+  assert.equal(paths,roadmap.receiptScope.paths);
+  assert.equal(paths.length,23);
+  assert.deepEqual(implementationPaths(target,roadmap,'M1',intent),[]);
+  for(const bad of [intent+' STREAM-01',intent+' LLM-08',intent.replace('MODEL-RECEIPTS','model_receipts'),
+    intent.replace('MODEL-RECEIPTS','MODEL RECEIPTS'),intent.replace('M12','M1'),intent.split(' reconcile')[0]])
+    assert.deepEqual(implementationPaths(target,roadmap,'M12',bad),[]);
+  const parser='src/orchestration/executor.ts', verifier='test/e2e-v0/product_v011.py';
+  assert.equal(outsideServiceScope(roadmap.streamScope.paths,parser+'\0',''),undefined);
+  assert.equal(outsideServiceScope(roadmap.streamScope.paths,verifier+'\0',''),verifier);
+  assert.equal(outsideServiceScope(paths,verifier+'\0',''),undefined);
+  assert.equal(outsideServiceScope(paths,parser+'\0',''),parser);
+  assert.equal(outsideServiceScope(paths,'',parser+'\0'),parser);
+});
+
+test('MODEL-RECEIPTS binds both targets and keeps billing per request and LLM-08 independent',async()=>{
+  const {checkReceiptScope}=await import('../../scripts/roadmap-v011.mjs');
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json'].map(
+    path=>JSON.parse(readFileSync(join(root,path))));
+  checkReceiptScope(...docs);
+  for(const change of [
+    v=>v[1].receiptScope.paths.push('src/orchestration/executor.ts'),
+    v=>v[1].receiptScope.source=v[1].streamScope.source,
+    v=>v[1].receiptScope.priorTarget=v[1].streamScope.priorTarget,
+    v=>v[1].receiptScope.decisionSha256=v[1].streamScope.decisionSha256,
+    v=>v[0].receiptDecisionDigest='',
+    v=>v[4].receiptDecisionDigest='',
+    v=>v[4].releaseAuthorized=true,
+    v=>v[2].receiptDecisionSha256='',
+    v=>v[1].receiptAcceptance.provider='runtime-v011-provider/v2',
+    v=>v[2].receiptAcceptance.grant='runtime-v011-api-key-grant/v1',
+    v=>v[3].receiptAcceptance.maxExchanges=3,
+    v=>v[5].receiptAcceptance.taskCount=2,
+    v=>v[3].receiptAcceptance.continuation='retry',
+    v=>v[1].receiptAcceptance.billing='role-total',
+    v=>v[2].receiptAcceptance.redispatch=true,
+    v=>v[5].receiptAcceptance.changeCase='LLM-01',
+    v=>v[3].pre=v[3].pre.filter(id=>id!=='LLM-08'),
+    v=>v[3].modelChangeAcceptance.independentApproval=false,
+  ]){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkReceiptScope(...bad));
+  }
+});
+
+test('UI-02-SOURCE permits only the reviewed M12 intent and two M11 files beyond the prior scope',async()=>{
+  const {implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const [t,r]=['target','roadmap'].map(name=>JSON.parse(readFileSync(join(root,'governance',name+'-v011.json'))));
+  const intent='runtime-v0.11/M12: UI-02-SOURCE restore verified card source readback';
+  const paths=implementationPaths(t,r,'M12',intent);
+  assert.equal(paths,r.ui02Scope.paths);
+  assert.equal(paths.length,21);
+  assert.deepEqual(paths.filter(p=>!r.receiptScope.paths.includes(p)),
+    ['src/orchestration/widgets.ts','test/regression/runtime-v011-m11.test.mjs']);
+  assert.deepEqual(implementationPaths(t,r,'M11',intent),[]);
+  for(const bad of [intent+' MODEL-RECEIPTS',intent+' STREAM-01',intent.replace('M12','M11'),
+    intent.replace('UI-02-SOURCE','ui_02_source'),intent.replace('UI-02','ＵＩ－０２'),intent.split(' restore')[0]])
+    assert.deepEqual(implementationPaths(t,r,'M12',bad),[]);
+});
+
+test('UI-02-SOURCE preserves real Desktop requirements and verifies the uncommitted MODEL-RECEIPTS snapshot',async()=>{
+  const {checkCardSourceScope}=await import('../../scripts/roadmap-v011.mjs');
+  const read=path=>readFileSync(join(root,path));
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json'].map(path=>JSON.parse(read(path)));
+  checkCardSourceScope(...docs,read);
+  for(const change of [
+    v=>v[1].ui02Scope.paths.push('src/lifecycle/service.ts'),
+    v=>v[1].ui02Scope.priorTarget=v[1].receiptScope.priorTarget,
+    v=>v[1].ui02Scope.previousPins='0'.repeat(64),
+    v=>v[1].receiptSnapshot['governance/target-v011.json']='0'.repeat(64),
+    v=>v[0].ui02DecisionDigest='',v=>v[4].ui02DecisionDigest='',v=>v[2].ui02DecisionSha256='',
+    v=>v[4].releaseAuthorized=true,v=>v[1].ui02Acceptance.offsetEcho='required',
+    v=>v[2].ui02Acceptance.sourceDigest='optional',v=>v[3].ui02Acceptance.failure='replace-input',
+    v=>v[5].ui02Acceptance.serviceChange=true,v=>v[2].preparationGroups.desktop=['UI-02'],
+    v=>v[3].pre=v[3].pre.filter(id=>id!=='UI-02'),
+  ]){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkCardSourceScope(...bad,read));
+  }
+  const frozen=docs[1].receiptScope.paths.filter(p=>!docs[1].ui02Scope.paths.includes(p));
+  assert.equal(frozen.length,4);
+  for(const file of frozen)
+    assert.throws(()=>checkCardSourceScope(...docs,p=>p===file?'changed':read(p)),/MODEL-RECEIPTS drift/);
 });

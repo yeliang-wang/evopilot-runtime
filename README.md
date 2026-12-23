@@ -14,7 +14,11 @@ Runtime owns project definitions, goals, targets, instances, execution gates, re
 
 Choose `host-subagent` or `opencode` per role. The authorized host starts its own subagent. Runtime launches OpenCode locally. Manage workflows through `/mcp` and follow progress on the read-only `/overview` and `/monitor` pages. Real models and signed-in Desktop still require separate acceptance.
 
+The [project card](docs/runtime-v011-preview.md#project-card-readback) verifies the saved YAML before filling the editor. A failed read leaves your edits in place.
+
 OpenCode workers accept Qwen-style empty continuation IDs only after a valid call ID at the same index. See [tool stream checks](docs/runtime-v011-preview.md#stream-01-tool-stream-checks).
+
+Local acceptance checks [OpenCode receipts](docs/runtime-v011-preview.md#model-receipts) per request. A tool task may return its result in a second exchange only with explicit authorization. LLM-08 covers fallback separately.
 
 The [Python onboarding guide](docs/architecture/runtime-v011-project-pipeline.md#deterministic-onboarding) covers new and existing project sandboxes. The isolated controller works without a model. Each project supplies its tests, selection policy and adapter.
 

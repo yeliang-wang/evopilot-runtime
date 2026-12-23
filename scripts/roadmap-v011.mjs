@@ -4,9 +4,13 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '698b9e686694e6ce75549005293f19042621ee8a5e76de93c555e94981b8912f';
+const pin = '704c96239e047fba624cffe2e4d6b45d1a9d61f6058b895f8d703ad927e14129';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
+const receiptSubject='runtime-v0.11/M12: MODEL-RECEIPTS';
+const receiptIntent=receiptSubject+' reconcile each authorized provider exchange, tool result and role total';
+const cardSubject='runtime-v0.11/M12: UI-02-SOURCE';
+const cardIntent=cardSubject+' restore verified card source readback';
 
 // A string such as "M12" must never confer M1 through substring matching.
 export function coversMilestone(grants,key,packets) {
@@ -60,6 +64,10 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/UI[\W_]*02/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===cardIntent ? roadmap.ui02Scope.paths : [];
+  if (/MODEL[\W_]*RECEIPTS?/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===receiptIntent ? roadmap.receiptScope.paths : [];
   if (/STREAM[\W_]*01/i.test(intent.normalize('NFKC')))
     return key==='M12' && intent==='runtime-v0.11/M12: STREAM-01 verify tool continuations' ? roadmap.streamScope.paths : [];
   if (/LLM[\W_]*08/i.test(intent.normalize('NFKC')))
@@ -277,6 +285,54 @@ export function checkStreamScope(target,roadmap,engineering,contract) {
   assert(contract.pre.includes('LLM-01'));
 }
 
+export function checkReceiptScope(target,roadmap,engineering,contract,releaseTarget,acceptance) {
+  const expected={provider:'runtime-v011-provider/v3',grant:'runtime-v011-api-key-grant/v2',
+    maxExchanges:2,taskCount:1,continuation:'tool-result-only',billing:'per-request',
+    redispatch:false,changeCase:'LLM-08'};
+  for(const doc of [roadmap,engineering,contract,acceptance])assert.deepEqual(doc.receiptAcceptance,expected);
+  const scope=roadmap.receiptScope;
+  assert.equal(hash(JSON.stringify(scope)),'0a45fa3cbcf068f2cf030b587228663742b4c522524aab0e2541ba95e24207c4');
+  for(const binding of [target,releaseTarget]){
+    assert.equal(binding.receiptDecisionDigest,scope.decisionSha256);
+    assert.equal(binding.releaseAuthorized,false);
+  }
+  assert.equal(engineering.receiptDecisionSha256,scope.decisionSha256);
+  assert(contract.pre.includes(expected.changeCase));
+  assert.deepEqual(contract.modelChangeAcceptance,roadmap.modelChangeAcceptance);
+}
+
+export function checkCardSourceScope(target,roadmap,engineering,contract,releaseTarget,acceptance,read) {
+  const expected={caseId:'UI-02',relatedCase:'UI-10',offsetEcho:'optional-exact',
+    continuity:'requested-offset-and-nextOffset',encoding:'base64',pageBytes:32768,maxBytes:262144,
+    revision:'fixed',sourceDigest:'sha256',decode:'utf8-after-assembly',failure:'preserve-input',
+    serviceChange:false,desktop:'required'};
+  for(const doc of [roadmap,engineering,contract,acceptance])assert.deepEqual(doc.ui02Acceptance,expected);
+  const {ui02Scope:scope,receiptScope,receiptSnapshot:pins}=roadmap;
+  assert.equal(hash(JSON.stringify(scope)),'4dc2583c65ea954fafcfe1057defee544fc583c56dcd5031ffe42e02ab73d744');
+  assert.equal(scope.source,receiptScope.source);
+  assert.equal(engineering.ui02DecisionSha256,scope.decisionSha256);
+  for(const binding of [target,releaseTarget]){
+    assert.equal(binding.ui02DecisionDigest,scope.decisionSha256);
+    assert.equal(binding.releaseAuthorized,false);
+  }
+  for(const id of [expected.caseId,expected.relatedCase]){
+    assert(contract.pre.includes(id) && engineering.preparationGroups.desktop.includes(id));
+    assert(acceptance.cases.some(row=>row.id===id && row.phase==='pre'));
+    assert(target.workPackets.M11.acceptance.includes(id));
+  }
+  // Both approvals share a Git baseline. The later approval binds the earlier
+  // uncommitted Target through the exact manifest, never through HEAD.
+  assert.deepEqual(Object.keys(pins),receiptScope.paths);
+  assert.equal(hash(receiptScope.paths.map(name=>pins[name]+' '+name+'\n').join('')),scope.previousPins);
+  assert.equal(pins['governance/target-v011.json'],scope.priorTarget);
+  for(const name of receiptScope.paths){
+    if(!scope.paths.includes(name))assert.equal(hash(read(name)),pins[name],'MODEL-RECEIPTS drift in '+name);
+  }
+  const additions=scope.paths.filter(name=>!receiptScope.paths.includes(name));
+  assert.deepEqual(additions,['src/orchestration/widgets.ts','test/regression/runtime-v011-m11.test.mjs']);
+  assert(additions.every(name=>target.workPackets.M11.paths.includes(name)));
+}
+
 function verifyScopedDecision(path,scope,subject) {
   const st=lstatSync(path);
   assert(isAbsolute(path)&&realpathSync(path)===path&&st.isFile()&&st.nlink===1&&
@@ -285,13 +341,16 @@ function verifyScopedDecision(path,scope,subject) {
   assert.equal(hash(raw),scope.decisionSha256);
   const decision=JSON.parse(raw);
   assert.equal(decision.subject,subject);
-  if(subject==='runtime-v0.11/M12: LLM-08'||subject==='runtime-v0.11/M12: STREAM-01'){
+  if(['runtime-v0.11/M12: LLM-08','runtime-v0.11/M12: STREAM-01',receiptSubject,cardSubject].includes(subject)){
     assert.equal(decision.answer,'Y');
     assert.equal(decision.modelDispatch,false);
   }
+  if(subject===receiptSubject || subject===cardSubject)assert.equal(decision.pushAuthorized,false);
+  if(subject===cardSubject)assert.equal(decision.previousPins,scope.previousPins);
   for(const field of ['source','priorTarget','paths'])assert.deepEqual(decision[field],scope[field]);
   for(const field of ['releaseAuthorized','extraSpendAuthorized','productionWrite','otherProjectAccess'])
     assert.equal(decision[field],false);
+  return decision;
 }
 
 export function evaluateV011(root,request) {
@@ -323,7 +382,13 @@ export function evaluateV011(root,request) {
     checkSelfScope(target,roadmap,engineering,acceptance);
     checkServiceScope(target,roadmap,engineering,acceptance);
     checkModelChangeScope(target,roadmap,engineering,acceptance);
-    checkStreamScope(target,roadmap,engineering,JSON.parse(read('test/e2e-v0/versions/0.11.0-contract.json')));
+    const releaseTarget=JSON.parse(read('governance/release/target-v011.json'));
+    const contractBytes=read('test/e2e-v0/versions/0.11.0-contract.json');
+    assert.equal(hash(contractBytes),releaseTarget.contractDigest,'Contract drift in v0.11 acceptance');
+    const contract=JSON.parse(contractBytes);
+    checkStreamScope(target,roadmap,engineering,contract);
+    checkReceiptScope(target,roadmap,engineering,contract,releaseTarget,acceptance);
+    checkCardSourceScope(target,roadmap,engineering,contract,releaseTarget,acceptance,read);
     const {cases,subscenarios}=acceptance;
     assert.equal(acceptance.revision,roadmap.revision);
     assert.deepEqual(acceptance.executionRoutes,roadmap.executionRoutes);
@@ -357,9 +422,13 @@ export function evaluateV011(root,request) {
     const {source,priorTarget,paths}=roadmap.serviceScope;
     git('merge-base','--is-ancestor',source,'HEAD');
     assert.equal(hash(git('show',source+':governance/target-v011.json')),priorTarget);
-    // Close each previous authorization at the reviewed STREAM-01 baseline.
+    // The service and model-change scopes closed at STREAM-01.
     const stream=roadmap.streamScope;
-    git('merge-base','--is-ancestor',stream.source,'HEAD');
+    const receipt=roadmap.receiptScope;
+    const card=roadmap.ui02Scope;
+    git('merge-base','--is-ancestor',stream.source,receipt.source);
+    git('merge-base','--is-ancestor',receipt.source,'HEAD');
+    assert.equal(hash(git('show',receipt.source+':governance/target-v011.json')),receipt.priorTarget);
     assert.equal(hash(git('show',stream.source+':governance/target-v011.json')),stream.priorTarget);
     const delta=git('diff','--name-only','-z','--no-renames',source,stream.source,'--');
     const extra=outsideServiceScope(paths,delta,'');
@@ -370,8 +439,11 @@ export function evaluateV011(root,request) {
     assert.equal(hash(git('show',modelScope.source+':governance/target-v011.json')),modelScope.priorTarget);
     const outside=outsideServiceScope(modelScope.paths,git('diff','--name-only','-z','--no-renames',modelScope.source,stream.source,'--'),'');
     if(outside)return result('BOUNDARY_CHANGE','Change outside LLM-08 scope: '+outside);
-    const unexpected=outsideServiceScope(stream.paths,git('diff','--name-only','-z','--no-renames',stream.source,'--'),diffs[1]);
+    const unexpected=outsideServiceScope(stream.paths,git('diff','--name-only','-z','--no-renames',stream.source,receipt.source,'--'),'');
     if(unexpected)return result('BOUNDARY_CHANGE','Change outside STREAM-01 scope: '+unexpected);
+    const cumulative=[...receipt.paths,...card.paths];
+    const unapproved=outsideServiceScope(cumulative,git('diff','--name-only','-z','--no-renames',receipt.source,'--'),diffs[1]);
+    if(unapproved)return result('BOUNDARY_CHANGE','Change outside MODEL-RECEIPTS and UI-02-SOURCE: '+unapproved);
     if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 89 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
@@ -465,8 +537,12 @@ export function evaluateV011(root,request) {
     verifyScopedDecision(a.serviceDecisionRef,roadmap.serviceScope,'runtime-v0.11/M12: SERVICE-INDEPENDENCE');
     verifyScopedDecision(a.modelChangeDecisionRef,modelScope,'runtime-v0.11/M12: LLM-08');
     verifyScopedDecision(a.streamDecisionRef,stream,'runtime-v0.11/M12: STREAM-01');
-    if(files!==stream.paths)return result('BOUNDARY_CHANGE','Require scoped STREAM-01 decision');
-    if(!files.length || request.files.some(file=>!files.includes(file))) return result('BOUNDARY_CHANGE','File outside '+key);
+    verifyScopedDecision(a.receiptDecisionRef,receipt,receiptSubject);
+    const approval=verifyScopedDecision(a.ui02DecisionRef,card,cardSubject);
+    assert.equal(hash(readFileSync(a.ui02ReviewRef)),approval.reviewSha256);
+    if(files!==card.paths)return result('BOUNDARY_CHANGE','Require scoped UI-02-SOURCE decision');
+    if(request.files.length!==files.length || new Set(request.files).size!==files.length ||
+       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact UI-02-SOURCE files');
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
 }

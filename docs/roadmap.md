@@ -339,3 +339,28 @@ to Worker parsing and LLM-01 regression coverage. Pin the change to the
 reviewed source and file list, preserving earlier amendment boundaries.
 A parser check cannot replace live paired evidence. The 89 pre-release
 checks and one post-release check remain required.
+
+### v0.11 M12 MODEL-RECEIPTS
+
+Apply the [replacement ADR](architecture/runtime-v011-host-independence.md#model-receipts-replacement-adr)
+to local acceptance only. Validate the sandbox guards first. For each OpenCode
+tool task outside LLM-08, match grant v2 and provider v3 for one authorized
+exchange or an explicitly allowed second exchange returning the tool result.
+Reconcile per-request evidence before aggregation. Keep 89 pre-release cases,
+eight R3 pairs and post-release DEL-04. This grants no model calls, spending,
+push, CI or release.
+
+本次仅修订本地验收，先验证沙箱守卫。除 LLM-08 外，OpenCode 工具任务须逐轮匹配
+grant v2 与 provider v3。仅在明确授权时允许第二轮回传工具结果。按请求核对后再汇总。
+保留发布前 89 项、8 组 R3 配对及发布后 DEL-04。本次不授权模型调用、新增费用、推送、CI 或发布。
+
+### v0.11 M12 UI-02-SOURCE
+
+Apply the [card readback ADR](architecture/runtime-v011-host-independence.md#ui-02-source-replacement-adr)
+after the local sandbox checks. Keep the service API unchanged. Verify that
+the M11 editor loads a draft without an offset echo and retains user input
+on a page or digest error. Keep all 89 pre-release cases, eight R3 pairs and
+post-release DEL-04. Browser regression cannot satisfy the Desktop gate.
+
+先验证本地发布沙箱，再修复项目卡片的草稿回填。服务接口不变。响应可以省略请求偏移，
+分页或摘要异常时保留编辑内容。真实桌面验收仍需独立留证。

@@ -267,3 +267,120 @@ test('Runtime Expert observation rejects incomplete, changed or misdirected inst
   }
   assert.deepEqual(check().codexExpert, codexExpert);
 });
+
+// Drive the shipped inline script through its MCP Apps messages and click handler.
+// Use the service's actual pages, changing only the fields under test.
+test('UI-02 source read accepts omitted or exact offsets and never replaces edits with unverified bytes', async t => {
+  const {RuntimeStore} = await import('../../dist/server/store.js');
+  const {createDefinitionService} = await import('../../dist/lifecycle/service.js');
+  const root = mkdtempSync(join(realpathSync(tmpdir()),'runtime-widget-source-'));
+  const store = new RuntimeStore(root,'fixture');
+  t.after(() => { store.close(); rmSync(root,{recursive:true,force:true}); });
+  const service = createDefinitionService(store);
+  const inspect = 'lifecycle.definition.inspect', read = 'lifecycle.definition.source.read', base = 'lifecycle.base.inspect';
+  async function draft(yaml) {
+    const revision = store.revision('alpha');
+    await service.write(actor,'alpha','lifecycle.draft.save',{yaml},'source-'+revision,revision,() => actor);
+    const info = await service.read(actor,'alpha',inspect,{});
+    const pages = [];
+    for (const offset of Buffer.byteLength(yaml) > 32768 ? [0,32768] : [0]) {
+      const page = await service.read(actor,'alpha',read,{revisionId:info.draft.id,offset});
+      assert.equal(Object.hasOwn(page,'offset'),false);
+      pages.push(page);
+    }
+    return {info,pages};
+  }
+  const empty = await draft('');
+  const source = '#'.padEnd(32767,'x')+'界\nprojectId: alpha\n';
+  const original = await draft(source);
+  assert.deepEqual(original.pages.map(p => p.nextOffset),[32768,null]);
+  const stages = await service.read(actor,'alpha',base,{});
+  const {text} = readWidgetResource(widgetResource.uri);
+  const elements = Object.fromEntries([...text.matchAll(/ id="([^"]+)"/g)].map(([,id]) => [id,{value:''}]));
+  const events = {}, addEventListener = (name,listener) => { events[name] = listener; };
+  const document = {addEventListener,getElementById:id => elements[id],querySelectorAll:() => [],createElement:() => ({})};
+  elements.graph = {replaceChildren(){},append(){}};
+  elements.project.value = 'alpha';
+  const click = action => events.click({target:{dataset:{action}}});
+  const deliver = data => events.message({source:parent,origin:'https://host.invalid',data:{jsonrpc:'2.0',...data}});
+  const calls = [], writes = [];
+  let fixture, index;
+  const parent = {postMessage({method,id,params}) {
+    if (method === 'ui/initialize') return deliver({id,result:{protocolVersion:params.protocolVersion}});
+    if (method === 'ui/notifications/initialized') return;
+    calls.push(structuredClone(params));
+    const {operation} = params.arguments;
+    const result = operation === 'runtime.card.select' ? {selected:true,projectId:'alpha'}
+      : operation === 'runtime.status' ? {projectId:'alpha',revision:store.revision('alpha')}
+      : operation === 'lifecycle.instance.list' ? []
+      : operation === inspect ? fixture.info : operation === base ? stages
+      : operation === read ? fixture.pages[index++] : undefined;
+    deliver({id,result:{content:[{type:'text',text:JSON.stringify({result})}]}});
+  }};
+  new Script(text.match(/<script>([\s\S]*?)<\/script>/)[1]).runInNewContext({
+    window:{parent,addEventListener,crypto},document,crypto,atob,btoa,TextDecoder,TextEncoder,setTimeout(){}});
+  await click('select');
+  async function check(label,input,expected,offsets) {
+    fixture = input;
+    index = calls.length = writes.length = 0;
+    elements.note.textContent = 'SOURCE_CHANGED';
+    elements.source = {get value(){return writes.at(-1) ?? 'unsaved';},set value(value){writes.push(value);}};
+    await click('source');
+    const request = (operation,input={}) => ({name:'runtime_read',arguments:{projectId:'alpha',operation,input}});
+    const revisionId = (input.info.draft ?? input.info.active).id;
+    assert.deepEqual(calls,[request(inspect),...offsets.map(offset => request(read,{revisionId,offset})),
+      ...(expected === null ? [] : [request(base)])],label);
+    assert.deepEqual(writes,expected === null ? [] : [expected],label);
+    if (expected === null) assert.match(elements.note.textContent,/^[A-Z_]+/,label);
+    else assert.match(elements.note.textContent,/已回读并校验/,label);
+  }
+  await check('empty draft',empty,'',[0]);
+  await check('split UTF-8 without offset',original,source,[0,32768]);
+  const echoed = structuredClone(original);
+  echoed.info.active = echoed.info.draft;
+  echoed.info.draft = null;
+  echoed.pages[0].offset = 0;
+  echoed.pages[1].offset = 32768;
+  await check('active source with echoed offsets',echoed,source,[0,32768]);
+
+  const other = valueDigest('different');
+  for (const [label,page,change] of [
+    ['wrong offset',1,{offset:0}],['null offset',0,{offset:null}],['wrong revision',1,{revisionId:other}],
+    ['early end',0,{nextOffset:null}],['gap',0,{nextOffset:32769}],['overlap',0,{nextOffset:32767}],
+    ['no progress',0,{data:'',nextOffset:0}],['extra page',1,{nextOffset:Buffer.byteLength(source)}],
+    ['oversized source',0,{totalBytes:262145}],['non-integer total',0,{totalBytes:32768.5}],
+    ['total changed',1,{totalBytes:Buffer.byteLength(source)+1}],['too short',0,{totalBytes:32767}],
+    ['encoding changed',1,{encoding:'hex'}],['invalid base64',1,{data:'!'}],
+    ['noncanonical base64',1,{data:original.pages[1].data+' '}],
+    ['missing cursor',1,{nextOffset:undefined}],['wrong page digest',1,{sourceDigest:other}],
+  ]) {
+    const altered = structuredClone(original);
+    Object.assign(altered.pages[page],change);
+    await check(label,altered,null,page ? [0,32768] : [0]);
+  }
+  // The last page still has the correct total. Trusting each total in isolation would accept this.
+  const inconsistent = structuredClone(original);
+  inconsistent.pages[0].totalBytes++;
+  await check('first total disagrees with final total',inconsistent,null,[0,32768]);
+  for (const [label,byte] of [['changed content',65],['invalid UTF-8 with matching digest',255]]) {
+    const altered = structuredClone(original);
+    const bytes = Buffer.from(source);
+    bytes[bytes.length-1] = byte;
+    altered.pages[1].data = bytes.subarray(32768).toString('base64');
+    if (byte === 255) {
+      altered.info.draft.sourceDigest = 'sha256:'+sha(bytes);
+      for (const page of altered.pages) page.sourceDigest = altered.info.draft.sourceDigest;
+    }
+    await check(label,altered,null,[0,32768]);
+  }
+  // Exercise the read limit without sending a maximum-sized YAML in a larger write envelope.
+  const limit = 'x'.repeat(262144);
+  const offsets = Array.from({length:8},(_,i)=>i*32768);
+  const sourceDigest = 'sha256:'+sha(limit);
+  const info = structuredClone(original.info);
+  info.draft.sourceDigest = sourceDigest;
+  const pages = offsets.map(offset=>({...original.pages[0],sourceDigest,totalBytes:limit.length,
+    data:Buffer.from(limit.slice(offset,offset+32768)).toString('base64'),nextOffset:offset+32768<limit.length?offset+32768:null}));
+  await check('eight pages at read limit',{info,pages},limit,offsets);
+  assert.equal(store.revision('alpha'),2);
+});

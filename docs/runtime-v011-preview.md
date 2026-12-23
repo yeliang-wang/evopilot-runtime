@@ -104,3 +104,28 @@ Runtime retains the original response digest and validates the complete
 arguments, tool, path, model and stream ending before forwarding a call.
 Reconcile incomplete responses against their request IDs before any further
 action. Do not replay a request to recover a missing receipt.
+
+### MODEL-RECEIPTS
+
+For local verification of one OpenCode tool task in one attempt, match
+`runtime-v011-api-key-grant/v2` with `runtime-v011-provider/v3`. Check the
+authorization and remaining budget before each request. Allow one exchange,
+or two if explicitly approved. Only the first may invoke the tool. The
+second may only return its actual result. LLM-08 keeps the failed attempt
+and the independently approved replacement separate.
+
+In order, verify each operation, attempt, role, credential identity, provider,
+requested and observed model, request ID, response digest, tool result and
+usage. Reject mixed versions, missing rounds, replay and cross-role entries.
+Count each request once when reconciling role and ledger totals. Never assign
+a combined total to one response. Preserve unknowns. Missing required usage
+blocks acceptance even when cost is known. Keep unknown cost explicitly
+unknown. This check grants no calls, retries, model switches or spending.
+
+### Project card readback
+
+Select the project, expand the configuration section and reload the source.
+The card prefers the saved draft over the active revision. It checks each
+page and the full SHA-256 before displaying the YAML. On a read error,
+preserve your edits, inspect the revision and reload. Reading a draft does
+not save or activate it. See the [readback rules](architecture/runtime-v011-host-independence.md#ui-02-source-replacement-adr).

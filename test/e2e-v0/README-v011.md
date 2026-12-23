@@ -136,9 +136,33 @@ The [product verifier](product_v011.py) interprets each scenario's native and au
 | --- | --- |
 | native.json | schema runtime-v011-observation/v1, scenario origin and exact native facts |
 | audit.json | schema runtime-v011-audit/v1, origin runtime-audit, independent audit facts, files and cleanup |
-| developer.json or tester.json when listed | schema runtime-v011-provider/v2, origin model-service, role, authentication, route, model, requestId, identityId and toolResultSha256. Include tokens for LLM-07, AUTH-02 and all R3 provider observations |
-| developer-grant.json or tester-grant.json when listed | schema runtime-v011-api-key-grant/v1, origin credential-store. Bind the authorization to the same role, authentication, route, model, requestId and identityId as the provider response |
+| developer.json or tester.json when listed | schema runtime-v011-provider/v3 for tool tasks, origin model-service, role, authentication, route, model, requestId, identityId and toolResultSha256. Include tokens for LLM-07, AUTH-02 and all R3 provider observations |
+| developer-grant.json or tester-grant.json when listed | schema runtime-v011-api-key-grant/v2 for tool tasks, origin credential-store. Bind the authorization to the same role, authentication, route, model, requestId and identityId as the provider response |
 | capture.png when listed | Redacted static PNG from the actual interaction, bound by its file digest |
+
+### MODEL-RECEIPTS tool tasks
+
+Apply the following rules to all provider roles except LLM-08. LLM-08 keeps its separate provider/v2 and api-key-grant/v1 records for the original failure and independently approved change. It requires the original response digests and the decision timeline. Never upgrade a historical record by relabeling it.
+
+Each role file and its matching grant include `workspaceId`, `principalId`, `provider`, `requestedModel`, `taskId`, `attemptId`, `runtimeOperationId` and an ordered `exchanges` array. The envelope binds the whole series to the same role, identity and model. The header request ID identifies the first exchange. Use the actual worker operation ID inside the evidence and a distinct case operation ID for the outer envelope. Each task has a separate attempt. Set grant `maxCalls` to the reviewed exchange count, one or two. Both arrays must match this count exactly. The grant also carries the positive integer token cap `maxTokens`. Preserve the requested name independently of the observed model in `model`. The authorization event precedes dispatch. Join its operation, sequence and request digest to the response ID on readback. The service assigns that ID after dispatch. AUTH-01 and AUTH-06 require one authorized task and the actual number of authorized requests.
+
+| Entry | Required fields and checks |
+| --- | --- |
+| Both arrays | Matching one-based integer `sequence`, unique `grantId` and `requestId`, bare hex `requestSha256`, `purpose`, `toolResultSha256` |
+| First exchange | `purpose` is `tool`. The exchange's tool digest is null. The provider header retains the independently verified tool result digest |
+| Optional second exchange | `purpose` is `tool-result`. Both records bind the same tool digest as the provider header. Both include the original `toolCallSha256` and the separate `returnedStatusSha256` of the normalized status sent to the model. Raw tool output and outbound status need not match |
+| Grant only | `authorizedAt` in UTC, no earlier than the previous response. The first matches the grant's capture time. Each `remainingTokens` equals the cap less prior usage and must cover this exchange |
+| Provider only | UTC `receivedAt` after or at authorization, distinct bare hex `responseSha256`, positive integer `tokens` and nonnegative integer or null `costMicros`. The last receipt time matches provider capture and precedes or coincides with observation |
+
+The tool receipt's provider header includes `toolCallSha256` for the original tool call ID, `toolCompletedAt`, `toolExit` and `workerExit` equal to integer zero, and `state` equal to `SUBMITTED`. Check the successful tool operation after the first response and before any continuation authorization. Independently check the tool output against the worktree or execution proof. A submitted result alone does not establish acceptance.
+
+Read the original authorization events, wire digests, tool output and settled budget independently. The role's `ExecutionDigest` is the bare canonical SHA-256 of the joined grant envelope under `grant`, the first service response digest under `firstResponse`, the second request digest or null under `continuation`, and the exact `toolCallSha256`, `toolCompletedAt`, `toolResultSha256`, `toolExit`, `workerExit` and `state` values from the execution evidence. Derive it from the original allocation and checked tool events before comparing the exported files.
+
+Derive the audit fact named by the role plus `LedgerDigest` from the independently reconciled ledger, using the bare SHA-256 of canonical JSON with keys `workspaceId`, `projectId`, `instanceId`, `principalId`, `provider`, `requestedModel`, `bindingId`, `profileId`, `keyRefDigest`, `role`, `model`, `identityId`, `budgetId`, `taskId`, `attemptId`, `runtimeOperationId` and `exchanges` in provider format. A digest comparison checks consistency. It cannot establish the provenance of a self-reported ledger. Retain the original records for independent review.
+
+For example, a tool request using 306 tokens and its result submission using 331 contribute 637 to the role. Keep both amounts under their own request IDs. Where a role token total is required, the provider header, native observation and audit must all match the sum. Missing token evidence blocks qualification. Keep unknown cost as null. LLM-07 and R3-BUD-01 require an observed missing cost. Reconcile uncertain outcomes before any further action. No automatic retry or increase in allowed calls follows from this format.
+
+### Evidence identity and pairing
 
 Each required R3 directory uses its own complete set of files. Use caseId R3- followed by the parent ID, such as R3-HOST-08. Each submission has its own operation and receipt IDs, observed host and instance, the same candidate pins, an independent audit and cleanup proof. The original audit covers only the parent files. Compute parentDigest as the bare SHA-256 of the canonical JSON map of original file names to sha256-prefixed digests, including audit.json and excluding the r3 directory. Use sorted keys, compact separators and UTF-8. Include it in child native facts and as parentProof in child audit facts. Freeze and recheck both inventories independently. Reusing a receipt, changing a binding or omitting an attachment prevents credit.
 
@@ -166,3 +190,13 @@ identify its call. Empty continuation IDs and a null argument terminator
 must leave that call unchanged. Reject conflicting or unidentified fragments
 before tool execution. The regression fixture qualifies the parser only.
 LLM-01 still requires two actual role receipts from the same candidate.
+
+### UI-02-SOURCE local regression
+
+Exercise the embedded card with the service response that omits the request
+offset. Confirm that the incomplete draft reaches validation, the missing
+branch is reported and the corrected source reads back. Include a UTF-8
+character across pages and verify that a bad offset, truncated source or
+digest mismatch leaves the editor intact. Keep these local results separate
+from UI-02 and UI-10 Desktop evidence. Preserve the original candidate and
+collect fresh evidence for the repaired package.

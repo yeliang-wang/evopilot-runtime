@@ -4,6 +4,8 @@
 
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
+- Fix project card readback when the service omits the request offset. Check page boundaries and the complete draft digest before updating the editor.
+- Verify OpenCode tool receipts per request in local acceptance. A second exchange requires explicit authorization to return the tool result. LLM-08 retains separate attempts.
 - Accept empty continuation IDs and null argument terminators on identified tool calls without rewriting provider bytes or weakening tool authorization.
 - Require both LLM-08 checks for permanent refusal and independently approved fallback after a confirmed failure. Keep the original task policy unchanged.
 - Verify background service independence through CLI and generic HTTP MCP on the current Mac. Codex may remain installed. Repeat the affected checks and retain real Desktop exit and reconnect, OpenCode GLM and distinct-model coverage.

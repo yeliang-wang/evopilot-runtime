@@ -265,7 +265,97 @@ def distinct(first, second):
             'Expected two independent model calls, bindings, API identities and budgets in one project')
 
 
-def _verify_api_call(folder, role, native, audit, receipts):
+def _verify_exchanges(role, native, audit, grant, provider, grant_fields, provider_fields, receipts, seen):
+    """Bind one tool task to every approved exchange and to the independent billing export."""
+    facts, observed = native['facts'], audit['facts']
+    grants, calls = grant.get('exchanges'), provider.get('exchanges')
+    limit = grant.get('maxCalls')
+    require(type(limit) is int and 1 <= limit <= 2 and isinstance(grants, list)
+            and isinstance(calls, list) and len(grants) == len(calls) == limit,
+            'Missing or unauthorized model exchange')
+    task = {key: grant.get(key) for key in ('taskId', 'attemptId', 'runtimeOperationId')}
+    require(all(matches(value, ':id', {}) for value in task.values())
+            and task['taskId'] not in seen['tasks']
+            and task['taskId'] == observed.get(role + 'Task', task['taskId']),
+            'Missing or reused role task')
+    # Registration and authorization precede the response. The provider request ID
+    # on the grant is a readback join, never evidence of pre-authorization by itself.
+    route = {k: grant.get(k) for k in ('workspaceId', 'principalId', 'provider', 'requestedModel')}
+    require(all(matches(v, ':model' if k == 'requestedModel' else ':id', {}) for k, v in route.items()),
+            'Invalid grant route')
+    cap = grant.get('maxTokens')
+    require(matches(cap, ':positive', {}) and cap <= 2**53 - 1, 'Invalid token authorization')
+    grant_fields.update(route, maxTokens=cap)
+    tool_id = provider.get('toolCallSha256')
+    finished = provider.get('toolCompletedAt')
+    require(matches(tool_id, ':sha', {}), 'Missing original tool identity')
+    completed = timestamp(finished)
+    provider_fields.update(route, toolCallSha256=tool_id, toolCompletedAt=finished,
+                           toolExit=0, workerExit=0, state='SUBMITTED')
+    seen['tasks'].add(task['taskId'])
+    receipts.extend((task['attemptId'], task['runtimeOperationId']))
+    if native['caseId'] in ('AUTH-01', 'AUTH-06'):
+        require(observed['authorizedTasks'] == 1 and observed['authorizedCalls'] == limit,
+                'Authorization count does not match task or exchanges')
+
+    grant_fields.update(task, schema='runtime-v011-api-key-grant/v2', maxCalls=limit, exchanges=grants)
+    provider_fields.update(task, schema='runtime-v011-provider/v3', exchanges=calls)
+    prev = timestamp(grant['capturedAt'])
+    total = 0
+    for seq, (permit, call) in enumerate(zip(grants, calls), 1):
+        require(isinstance(permit, dict) and isinstance(call, dict), 'Invalid exchange record')
+        pair = dict(sequence=seq, requestId=call.get('requestId'), grantId=call.get('grantId'),
+                    requestSha256=call.get('requestSha256'), purpose='tool' if seq == 1 else 'tool-result',
+                    toolResultSha256=None if seq == 1 else provider_fields['toolResultSha256'])
+        if seq == 2:
+            # The authorized wire status can differ from the local tool output.
+            status = call.get('returnedStatusSha256')
+            require(matches(status, ':sha', {}), 'Missing returned tool status')
+            pair.update(toolCallSha256=tool_id, returnedStatusSha256=status)
+        require(matches(pair['grantId'], ':id', {}) and matches(pair['requestId'], ':id', {})
+                and (seq != 1 or pair['requestId'] == provider_fields['requestId']),
+                'Unbound exchange identity')
+        response = call.get('responseSha256')
+        for digest in (pair['requestSha256'], response):
+            require(matches(digest, ':sha', {}) and digest not in seen['messages'], 'Reused or invalid exchange')
+            seen['messages'].add(digest)
+        tokens, cost = call.get('tokens'), call.get('costMicros')
+        require(matches(tokens, ':positive', {}) and (cost is None or type(cost) is int and cost >= 0),
+                'Missing or invalid exchange usage')
+        allowed, received = permit.get('authorizedAt'), call.get('receivedAt')
+        require(total + tokens <= cap, 'Authorized token budget exceeded')
+        require(canonical_sha(permit) == canonical_sha(dict(pair, authorizedAt=allowed, remainingTokens=cap-total))
+                and canonical_sha(call) == canonical_sha(dict(pair, receivedAt=received, responseSha256=response,
+                                                            tokens=tokens, costMicros=cost)),
+                'Grant does not match provider exchange')
+        require(prev <= timestamp(allowed) <= timestamp(received)
+                and (seq != 1 or allowed == grant['capturedAt']), 'Out-of-order model exchange')
+        prev = timestamp(received)
+        if seq == 1:
+            require(prev <= completed <= timestamp(native['capturedAt']), 'Unbound tool execution')
+            prev = completed if limit == 2 else prev
+        receipts.extend((pair['grantId'], pair['requestId']))
+        total += tokens
+        if cost is None:
+            seen['missingCost'] = True
+
+    require(prev == timestamp(provider['capturedAt']) <= timestamp(native['capturedAt'])
+            and total == provider_fields.get('tokens', total), 'Incomplete role usage or late model result')
+    proof = dict(grant=grant, firstResponse=calls[0]['responseSha256'], toolCallSha256=tool_id,
+                 toolCompletedAt=finished, toolResultSha256=provider_fields['toolResultSha256'],
+                 toolExit=0, workerExit=0, state='SUBMITTED',
+                 continuation=calls[1]['requestSha256'] if limit == 2 else None)
+    require(canonical_sha(proof) == 'sha256:' + observed[role + 'ExecutionDigest'],
+            'Independent grant and tool execution mismatch')
+    ledger = dict(task, **route, role=role, model=facts[role + 'Model'], identityId=facts[role + 'Identity'],
+                  projectId=facts['projectId'], instanceId=native['instanceId'], bindingId=facts[role + 'Binding'],
+                  profileId=facts[role + 'Profile'], keyRefDigest=facts[role + 'KeyRefDigest'],
+                  budgetId=facts[role + 'Budget'], exchanges=calls)
+    require(canonical_sha(ledger) == 'sha256:' + observed[role + 'LedgerDigest'],
+            'Independent role ledger mismatch')
+
+
+def _verify_api_call(folder, role, native, audit, receipts, seen):
     facts = native['facts']
     grant = read_json(folder / (role + '-grant.json'))
     provider = read_json(folder / (role + '.json'))
@@ -296,6 +386,7 @@ def _verify_api_call(folder, role, native, audit, receipts):
     else:
         require(matches(provider.get('toolResultSha256'), ':sha', {}), 'Missing provider tool result')
         provider_fields['toolResultSha256'] = provider['toolResultSha256']
+        _verify_exchanges(role, native, audit, grant, provider, grant_fields, provider_fields, receipts, seen)
     envelope = {k: native[k] for k in SUBJECT}
     for row, fields in ((grant, grant_fields), (provider, provider_fields)):
         require(set(row) == set(fields) | set(SUBJECT) | {'receiptId', 'capturedAt'}
@@ -311,7 +402,8 @@ def _verify_api_call(folder, role, native, audit, receipts):
                     'First response must precede settlement')
         else:
             require(decision_at <= timestamp(grant['capturedAt']), 'Replacement predates approval')
-    receipts.extend((grant['receiptId'], provider['receiptId'], request))
+        receipts.append(request)
+    receipts.extend((grant['receiptId'], provider['receiptId']))
     return dict(project=canonical_sha(dict(id=facts['projectId'])),
                 **{k: canonical_sha(dict(id=facts[role + k].casefold())) for k in BINDING_FIELDS})
 
@@ -503,7 +595,10 @@ def verify_local(case, c, folder, *, tool=None):
     receipts = [native['receiptId'], audit['receiptId']]
     roles = PROVIDER_ROLES.get(case['id'], [])
     require(case.get('providers', []) == roles, 'Unexpected model verification profile')
-    bindings = [_verify_api_call(folder, role, native, audit, receipts) for role in roles]
+    seen = dict(tasks=set(), messages=set(), missingCost=False)
+    bindings = [_verify_api_call(folder, role, native, audit, receipts, seen) for role in roles]
+    if case['id'] in ('LLM-07', 'R3-BUD-01'):
+        require(seen['missingCost'], 'Missing price must be observed in the original ledger')
     if case['id'] in ('R3-HOST-03', 'R3-BUD-01'):
         first, second = bindings
         require(first['Request'] != second['Request'] and

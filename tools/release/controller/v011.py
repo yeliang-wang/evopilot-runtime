@@ -152,6 +152,12 @@ def gate(rs):
             and policy.get('delegationReviewDigest') == roadmap['delegationReviewSha256']
             and policy.get('requiredSubscenarios') == roadmap['requiredSubscenarios'],
             'Execution policy and engineering evidence mismatch')
+    decision = policy['receiptScope']['decisionSha256']
+    require(decision == roadmap['receiptDecisionSha256'] == target['receiptDecisionDigest']
+            == read(ROOT / 'governance/target-v011.json')['receiptDecisionDigest']
+            and canonical_sha(policy['receiptAcceptance']) == canonical_sha(roadmap['receiptAcceptance'])
+            == canonical_sha(read(SUITE / '0.11.0-contract.json')['receiptAcceptance']),
+            'Model exchange policy or reviewed scope mismatch')
     integration = policy['integrationScope']
     protocol = read(GOV / 'project-pipeline-v1.json')
     require(integration['answers'] == dict.fromkeys('ABCDE', 'Y')
@@ -216,6 +222,7 @@ def gate(rs):
     require(canonical_sha(c['serviceIndependence']) == canonical_sha(roadmap['serviceIndependence'])
             == canonical_sha(policy['serviceIndependence']), 'Service independence policy mismatch')
     check_model_change(policy, roadmap, target, c)
+    check_card_source(policy, roadmap, target, c)
     check_service_guides(c, ROOT)
     return c, tool
 
@@ -227,6 +234,35 @@ def check_model_change(policy, roadmap, target, contract):
                 for doc in (policy, roadmap, contract)) and 'LLM-08' in contract['pre']
             and policy['modelChangeScope']['decisionSha256'] == target['modelChangeDecisionDigest']
             == roadmap['modelChangeDecisionSha256'], 'LLM-08 branch or decision mismatch')
+
+
+def check_card_source(policy, roadmap, target, contract):
+    expected = dict(caseId='UI-02', relatedCase='UI-10', offsetEcho='optional-exact',
+                    continuity='requested-offset-and-nextOffset', encoding='base64', pageBytes=32768,
+                    maxBytes=262144, revision='fixed', sourceDigest='sha256', decode='utf8-after-assembly',
+                    failure='preserve-input', serviceChange=False, desktop='required')
+    official = read(ROOT / 'governance/acceptance-v011.json')
+    product = read(ROOT / 'governance/target-v011.json')
+    scope = policy['ui02Scope']
+    require(canonical_sha(scope) == 'sha256:2cc1bcad2e1bc039bd44ab37872a1c31f343403d8c2a66bc1ddea8243ea3c78e'
+            and scope['decisionSha256'] == roadmap['ui02DecisionSha256']
+            == target['ui02DecisionDigest'] == product['ui02DecisionDigest']
+            and product['releaseAuthorized'] is target['releaseAuthorized'] is False
+            and all(canonical_sha(doc.get('ui02Acceptance', {})) == canonical_sha(expected)
+                    for doc in (policy, roadmap, contract, official))
+            and all(case in contract['pre'] and case in roadmap['preparationGroups']['desktop']
+                    and case in product['workPackets']['M11']['acceptance'] for case in ('UI-02', 'UI-10')),
+            'UI-02 card or Desktop qualification drift')
+    # The previous local amendment shares a Git baseline with the card repair.
+    # Bind its full manifest and retain its four out-of-scope inputs byte for byte.
+    pins = policy['receiptSnapshot']
+    manifest = ''.join(f'{digest} {name}\n' for name, digest in pins.items()).encode()
+    require(sha256(manifest).hexdigest() == scope['previousPins']
+            and list(pins) == policy['receiptScope']['paths']
+            and scope['source'] == policy['receiptScope']['source']
+            and pins['governance/target-v011.json'] == scope['priorTarget']
+            and all(_pin(ROOT / name) == pins[name] for name in pins.keys() - set(scope['paths'])),
+            'MODEL-RECEIPTS snapshot drift')
 
 
 def check_service_guides(contract, root):

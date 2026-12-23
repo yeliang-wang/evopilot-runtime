@@ -611,5 +611,30 @@
     "independentApproval": true,
     "automaticSwitch": false,
     "providerAttempts": 2
+  },
+  "receiptAcceptance": {
+    "provider": "runtime-v011-provider/v3",
+    "grant": "runtime-v011-api-key-grant/v2",
+    "maxExchanges": 2,
+    "taskCount": 1,
+    "continuation": "tool-result-only",
+    "billing": "per-request",
+    "redispatch": false,
+    "changeCase": "LLM-08"
+  },
+  "ui02Acceptance": {
+    "caseId": "UI-02",
+    "relatedCase": "UI-10",
+    "offsetEcho": "optional-exact",
+    "continuity": "requested-offset-and-nextOffset",
+    "encoding": "base64",
+    "pageBytes": 32768,
+    "maxBytes": 262144,
+    "revision": "fixed",
+    "sourceDigest": "sha256",
+    "decode": "utf8-after-assembly",
+    "failure": "preserve-input",
+    "serviceChange": false,
+    "desktop": "required"
   }
 }

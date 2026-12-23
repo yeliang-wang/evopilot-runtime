@@ -271,7 +271,59 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             check('EXEC-02', dict(launches=False, children=0), dict(denial='NO_AUTHORITY', dispatches=0))
 
-    def api_observations(self, key, **overrides):
+    @staticmethod
+    def ledger_digest(rows, role):
+        facts, provider = rows['native.json']['facts'], rows[role + '.json']
+        return canonical_sha(dict(role=role, model=facts[role + 'Model'], identityId=facts[role + 'Identity'],
+                                  workspaceId=provider['workspaceId'], projectId=facts['projectId'],
+                                  instanceId=provider['instanceId'], principalId=provider['principalId'],
+                                  requestedModel=provider['requestedModel'], provider=provider['provider'],
+                                  bindingId=facts[role + 'Binding'], profileId=facts[role + 'Profile'],
+                                  keyRefDigest=facts[role + 'KeyRefDigest'],
+                                  budgetId=facts[role + 'Budget'], taskId=provider['taskId'],
+                                  attemptId=provider['attemptId'], runtimeOperationId=provider['runtimeOperationId'],
+                                  exchanges=provider['exchanges']))[7:]
+
+    @staticmethod
+    def execution_digest(rows, role):
+        provider = rows[role + '.json']
+        calls = provider['exchanges']
+        proof = {k: provider[k] for k in ('toolCallSha256', 'toolCompletedAt', 'toolResultSha256',
+                                        'toolExit', 'workerExit', 'state')}
+        proof.update(grant=rows[role + '-grant.json'], firstResponse=calls[0]['responseSha256'],
+                     continuation=calls[1]['requestSha256'] if len(calls) == 2 else None)
+        return canonical_sha(proof)[7:]
+
+    def add_exchanges(self, rows, role, calls):
+        provider, grant = rows[role + '.json'], rows[role + '-grant.json']
+        prefix = provider['caseId'] + '-' + role
+        for item in (provider, grant):
+            item.update(workspaceId='workspace', principalId='test-user', provider='vendor',
+                        requestedModel=provider['model'], taskId='task-' + prefix, attemptId='attempt-' + prefix,
+                        runtimeOperationId='operation-' + prefix, exchanges=[])
+        grant.update(schema='runtime-v011-api-key-grant/v2', maxCalls=calls, maxTokens=256)
+        provider.update(schema='runtime-v011-provider/v3', toolResultSha256=canonical_sha(dict(tool=prefix))[7:],
+                        toolCallSha256=canonical_sha(dict(call=prefix))[7:], toolExit=0, workerExit=0,
+                        toolCompletedAt='2026-01-01T11:59:55Z', state='SUBMITTED')
+        for i in range(calls):
+            request = provider['requestId'] if not i else provider['requestId'] + '-' + str(i + 1)
+            pair = dict(sequence=i + 1, requestId=request, grantId=f'grant-{prefix}-{i}',
+                        requestSha256=canonical_sha(dict(request=request))[7:],
+                        purpose='tool-result' if i else 'tool',
+                        toolResultSha256=provider['toolResultSha256'] if i else None)
+            if i:
+                pair.update(toolCallSha256=provider['toolCallSha256'], returnedStatusSha256='9' * 64)
+            grant['exchanges'].append(dict(pair, remainingTokens=256-i, authorizedAt=f'2026-01-01T11:59:{54 + 2 * i}Z'))
+            tokens = 1 if i + 1 < calls else provider.get('tokens', 12) - i
+            provider['exchanges'].append(dict(pair, receivedAt=f'2026-01-01T11:59:{55 + 2 * i}Z',
+                                              responseSha256=canonical_sha(dict(response=request))[7:],
+                                              tokens=tokens, costMicros=None))
+        grant['capturedAt'] = grant['exchanges'][0]['authorizedAt']
+        provider['capturedAt'] = provider['exchanges'][-1]['receivedAt']
+        rows['audit.json']['facts'][role + 'LedgerDigest'] = self.ledger_digest(rows, role)
+        rows['audit.json']['facts'][role + 'ExecutionDigest'] = self.execution_digest(rows, role)
+
+    def api_observations(self, key, *, calls=1, **overrides):
         # Test-only identifiers in an isolated folder. Never export them as product evidence.
         fields = dict(caseId=key, version=suite.VERSION, sourceCommit=self.c['sourceCommit'],
                       artifactSha256=self.c['artifactSha256'], instanceId='fixture', hostId='test-host',
@@ -288,9 +340,10 @@ class AcceptanceTest(unittest.TestCase):
         for role in ALL_CASES[key].get('providers', []):
             profile = 'shared' if key in ('R3-HOST-03', 'R3-BUD-01') else role
             model = 'beta-2' if profile == 'tester' else 'alpha-1'
+            request = 'request-' + role if key == 'LLM-08' else f'request-{key}-{role}'
             data = dict(Model='glm-1-test' if key == 'HOST-03' else model, Binding='svc-' + profile,
                         Profile='profile-' + profile, Identity='identity-' + profile, Budget='budget-' + profile,
-                        KeyRefDigest=('b' if profile == 'tester' else 'a') * 64, Request='request-' + role)
+                        KeyRefDigest=('b' if profile == 'tester' else 'a') * 64, Request=request)
             if role == 'tester' or key == 'HOST-03':
                 data.update(overrides)
             n.update({role + k: v for k, v in data.items()})
@@ -314,9 +367,11 @@ class AcceptanceTest(unittest.TestCase):
                 n[role + 'Tokens'] = a[role + unit] = provider['tokens'] = tokens
             rows[role + '.json'] = provider
             rows[role + '-grant.json'] = grant
+            if key != 'LLM-08':
+                self.add_exchanges(rows, role, calls)
         if key == 'AUTH-01':
             n.update(exit=0)
-            a.update(owner='test-user', authorizedCalls=1, legacyImports=0)
+            a.update(owner='test-user', authorizedTasks=1, authorizedCalls=calls, legacyImports=0)
         elif key == 'AUTH-02':
             n.update(exit=0, nonKeyAttempts=5, missingReference='BLOCKED')
             a.update(firstBudgetDebits=0, nonKeyDenials=5, missingReferenceDispatches=0)
@@ -325,7 +380,7 @@ class AcceptanceTest(unittest.TestCase):
             a.update(principal='test-user', afterExpiry='BLOCKED', dispatchesAfterExpiry=0)
         elif key == 'AUTH-06':
             n.update(old='REVOKED', new='ACTIVE', oldKeyRefDigest='e' * 64, foreignProject='DENIED', otherUser='DENIED')
-            a.update(authorizedCalls=1, oldUses=0, foreignUses=0, legacyImports=0)
+            a.update(authorizedTasks=1, authorizedCalls=calls, oldUses=0, foreignUses=0, legacyImports=0)
         elif key == 'LLM-01':
             n.update(toolResults=2)
             a.update(verifiedBindings=2)
@@ -447,6 +502,176 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             PRODUCT.verify(CASES[key], self.c, self.pre / key)
 
+    def test_tool_continuation_keeps_one_task_and_both_receipts_per_role(self):
+        for key, case in ALL_CASES.items():
+            if not case.get('providers') or key == 'LLM-08':
+                continue
+            with self.subTest(case=key):
+                rows = (self.r3_observations(case['parent'], calls=2) if 'parent' in case
+                        else self.api_observations(key, calls=2))
+                proof = self.verify_api(key, rows)
+                self.assertEqual(len(proof['apiBindings']), len(case['providers']))
+                for role in case['providers']:
+                    service = rows[role + '.json']
+                    for field in ('attemptId', 'runtimeOperationId'):
+                        self.assertIn(canonical_sha(dict(id=service[field])), proof['receipts'])
+                    for exchange in service['exchanges']:
+                        for field in ('requestId', 'grantId'):
+                            self.assertIn(canonical_sha(dict(id=exchange[field])), proof['receipts'])
+
+    def reject_rehashed(self, rows, role='developer'):
+        # Rebuild both audit layers so a stale hash alone cannot satisfy a negative.
+        digest = self.ledger_digest(rows, role)
+        with patch.dict(rows['audit.json']['facts'], {role + 'LedgerDigest': digest}), self.assertRaises(ValueError):
+            self.verify_api(rows['native.json']['caseId'], rows)
+
+    def test_execution_is_bound_even_if_billing_and_file_hashes_are_rebuilt(self):
+        single = self.api_observations('LLM-03')
+        for field in ('toolCallSha256', 'toolResultSha256'):
+            with patch.dict(single['developer.json'], {field: single['tester.json'][field]}):
+                self.reject_rehashed(single)
+        rows = self.api_observations('LLM-03', calls=2)
+        p, g = rows['developer.json'], rows['developer-grant.json']
+        for field in ('principalId', 'workspaceId', 'provider', 'requestedModel'):
+            with patch.dict(g, {field: 'other'}), patch.dict(p, {field: 'other'}):
+                self.reject_rehashed(rows)
+        with patch.dict(p, exchanges=p['exchanges'][:1], capturedAt=p['exchanges'][0]['receivedAt']), patch.dict(
+                g, maxCalls=1, exchanges=g['exchanges'][:1]):
+            self.reject_rehashed(rows)
+
+    def test_tool_continuation_requires_completion_and_remaining_budget(self):
+        rows = self.api_observations('AUTH-01', calls=2)
+        p, g = rows['developer.json'], rows['developer-grant.json']
+        for item, change in ((p, dict(workerExit=1)), (p, dict(toolExit=True)), (p, dict(state='UNKNOWN')),
+                             (p, dict(toolCompletedAt=g['capturedAt'])), (p, dict(toolCompletedAt=p['capturedAt'])),
+                             (g['exchanges'][1], dict(remainingTokens=256)), (g, dict(maxTokens=True)),
+                             (p['exchanges'][1], dict(tokens=256)), (p['exchanges'][1], dict(toolCallSha256='4'*64))):
+            with self.subTest(change=change), patch.dict(item, change), patch.dict(
+                    rows['audit.json']['facts'], developerExecutionDigest=self.execution_digest(rows, 'developer')):
+                self.reject_rehashed(rows)
+
+    def test_tool_exchange_limits_and_exact_envelopes(self):
+        for key in ('AUTH-01', 'AUTH-06'):
+            for calls in (1, 2):
+                rows = self.api_observations(key, calls=calls)
+                grant, service = rows['developer-grant.json'], rows['developer.json']
+                for target, changes in (
+                    (rows['audit.json']['facts'], [dict(authorizedTasks=True), dict(authorizedTasks=2),
+                        dict(authorizedCalls=3 - calls), dict(authorizedCalls=True)]),
+                    (rows['audit.json']['cleanup'], [dict(openResources=1), dict(unownedDeletions=1)]),
+                    (grant, [dict(maxCalls=True), dict(maxCalls=3 - calls), dict(maxCalls=0),
+                             dict(schema='runtime-v011-api-key-grant/v1'), dict(exchanges=[])]),
+                    (service, [dict(schema='runtime-v011-provider/v2'), dict(exchanges=[])]),
+                ):
+                    for change in changes:
+                        with self.subTest(case=key, calls=calls, change=change), patch.dict(target, change):
+                            self.reject_rehashed(rows)
+                with patch.dict(rows['audit.json']['facts'], developerLedgerDigest='0' * 64), self.assertRaises(ValueError):
+                    self.verify_api(key, rows)
+        self.reject_rehashed(self.api_observations('LLM-01', calls=3))
+
+    def test_tool_exchange_order_scope_and_evidence(self):
+        rows = self.api_observations('AUTH-01', calls=2)
+        grant, service = rows['developer-grant.json'], rows['developer.json']
+        grants, replies = grant['exchanges'], service['exchanges']
+        for item in (grant, service):
+            for field in ('taskId', 'attemptId', 'runtimeOperationId'):
+                with self.subTest(origin=item['origin'], field=field), patch.dict(item, {field: 'other'}):
+                    self.reject_rehashed(rows)
+            for exchanges in (item['exchanges'][0:1], list(reversed(item['exchanges']))):
+                with self.subTest(origin=item['origin'], rows=len(exchanges)), patch.dict(item, exchanges=exchanges):
+                    self.reject_rehashed(rows)
+            for change in (dict(requestId='unbound'), dict(grantId='unbound'), dict(requestSha256='9' * 64),
+                           dict(budgetId='other'), dict(model='other')):
+                with self.subTest(origin=item['origin'], change=change), patch.dict(item['exchanges'][1], change):
+                    self.reject_rehashed(rows)
+        for index, changes in [
+            (0, [dict(sequence=True), dict(requestId='wrong-first'), dict(purpose='tool-result'),
+                 dict(toolResultSha256=service['toolResultSha256'])]),
+            (1, [dict(sequence=1), dict(sequence=3), dict(purpose='tool'), dict(purpose='retry'),
+                 dict(toolResultSha256=None), dict(toolResultSha256='8' * 64), dict(requestSha256='invalid'),
+                 dict(requestId=grants[0]['requestId']), dict(grantId=grants[0]['grantId']),
+                 dict(requestSha256=grants[0]['requestSha256'])]),
+        ]:
+            for change in changes:
+                with self.subTest(index=index, change=change), patch.dict(grants[index], change), patch.dict(
+                        replies[index], change):
+                    self.reject_rehashed(rows)
+        for change in (dict(responseSha256='invalid'), dict(responseSha256=replies[0]['responseSha256']),
+                       dict(responseSha256=replies[1]['requestSha256'])):
+            with self.subTest(change=change), patch.dict(replies[1], change):
+                self.reject_rehashed(rows)
+
+    def test_tool_exchange_timeline_and_cost(self):
+        rows = self.api_observations('AUTH-01', calls=2)
+        grant, service = rows['developer-grant.json'], rows['developer.json']
+        grants, replies = grant['exchanges'], service['exchanges']
+        for item, change in (
+            (grant, dict(capturedAt='2026-01-01T11:59:50Z')),
+            (service, dict(capturedAt='2026-01-01T11:59:58Z')),
+            (rows['native.json'], dict(capturedAt='2026-01-01T11:59:56Z')),
+            (replies[0], dict(receivedAt='2026-01-01T11:59:53Z')),
+            (grants[1], dict(authorizedAt=grants[0]['authorizedAt'])),
+            (grants[1], dict(authorizedAt='2026-01-01T11:59:58Z')),
+            (grants[1], dict(authorizedAt='2026-01-01T11:59:56')),
+            (replies[0], dict(costMicros=False)), (replies[0], dict(costMicros=-1)),
+            (replies[0], dict(costMicros=0.5)), (replies[0], dict(tokens=None)),
+        ):
+            with self.subTest(change=change), patch.dict(item, change):
+                self.reject_rehashed(rows)
+        grants[1]['authorizedAt'] = replies[0]['receivedAt']
+        rows['audit.json']['facts']['developerExecutionDigest'] = self.execution_digest(rows, 'developer')
+        replies[0]['costMicros'], replies[1]['costMicros'] = 0, 42
+        rows['audit.json']['facts']['developerLedgerDigest'] = self.ledger_digest(rows, 'developer')
+        self.verify_api('AUTH-01', rows)
+
+    def test_tool_exchange_replay_across_roles(self):
+        rows = self.r3_observations('HOST-03', calls=2)
+        rows['native.json']['facts']['devTask'] = rows['audit.json']['facts']['developerTask'] = 'foreign-task'
+        self.reject_rehashed(rows)
+        for rows in (self.api_observations('LLM-07', calls=2), self.r3_observations('BUD-01', calls=2)):
+            dev, tester, grant = rows['developer.json'], rows['tester.json'], rows['tester-grant.json']
+            for field in ('taskId', 'attemptId', 'runtimeOperationId'):
+                change = {field: dev[field]}
+                with self.subTest(field=field), patch.dict(tester, change), patch.dict(grant, change):
+                    self.reject_rehashed(rows, 'tester')
+            for field in ('requestId', 'grantId', 'requestSha256', 'responseSha256'):
+                change = {field: dev['exchanges'][1][field]}
+                authorization = {} if field == 'responseSha256' else change
+                with self.subTest(field=field), patch.dict(tester['exchanges'][1], change), patch.dict(
+                        grant['exchanges'][1], authorization):
+                    self.reject_rehashed(rows, 'tester')
+
+    def test_tool_exchange_unknown_price_cannot_be_reported_as_zero(self):
+        for rows in (self.api_observations('LLM-07', calls=2), self.r3_observations('BUD-01', calls=2)):
+            with self.subTest(case=rows['native.json']['caseId']):
+                for role in ('developer', 'tester'):
+                    for exchange in rows[role + '.json']['exchanges']:
+                        exchange['costMicros'] = 0
+                rows['audit.json']['facts']['developerLedgerDigest'] = self.ledger_digest(rows, 'developer')
+                self.reject_rehashed(rows, 'tester')
+
+    def test_tool_exchange_billing_requires_complete_per_role_usage(self):
+        rows = self.api_observations('LLM-07', calls=2)
+        developer, tester = rows['developer.json']['exchanges'], rows['tester.json']['exchanges']
+        for field in ('tokens', 'costMicros'):
+            with self.subTest(missing=field), patch.dict(tester[1]):
+                del tester[1][field]
+                self.reject_rehashed(rows, 'tester')
+        for value in (True, 1.0, None, 0, -1):
+            with self.subTest(tokens=value), patch.dict(tester[0], tokens=value):
+                self.reject_rehashed(rows, 'tester')
+        for item, change in ((rows['tester-grant.json'], dict(budgetId='budget-developer')),
+                             (rows['audit.json']['facts'], dict(testerBilledBudget='budget-developer')),
+                             (rows['audit.json']['facts'], dict(crossBudgetDebits=1))):
+            with self.subTest(change=change), patch.dict(item, change):
+                self.reject_rehashed(rows, 'tester')
+        # Moving a token between roles preserves the overall bill.
+        developer[1]['tokens'] += 1
+        tester[1]['tokens'] -= 1
+        rows['audit.json']['facts']['developerLedgerDigest'] = self.ledger_digest(rows, 'developer')
+        self.reject_rehashed(rows, 'tester')
+
     def test_route_alone_cannot_convert_legacy_grants(self):
         rows = self.api_observations('AUTH-01')
         for bad in ('subscription', 'oauth', 'anonymous', 'host', 'session', 'automatic'):
@@ -467,7 +692,7 @@ class AcceptanceTest(unittest.TestCase):
             for bad in (dict(Model='alpha-1'), dict(Model='ALPHA-1'), dict(Model='alias/alpha-1'),
                         dict(Profile='profile-developer'), dict(Identity='identity-developer'),
                         dict(Binding='svc-developer'), dict(KeyRefDigest='a' * 64),
-                        dict(Budget='budget-developer'), dict(Request='request-developer')):
+                        dict(Budget='budget-developer'), dict(Request=f'request-{key}-developer')):
                 with self.subTest(case=key, change=bad), self.assertRaises(ValueError):
                     self.verify_api(key, self.api_observations(key, **bad))
         rows = self.api_observations('LLM-07')
@@ -506,9 +731,9 @@ class AcceptanceTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify_api('HOST-03', self.api_observations('HOST-03', Model='alpha-1'))
 
-    def r3_observations(self, parent):
+    def r3_observations(self, parent, *, calls=1):
         child = CHILDREN[parent]
-        rows = self.api_observations(child['id'])
+        rows = self.api_observations(child['id'], calls=calls)
         n, a = rows['native.json']['facts'], rows['audit.json']['facts']
         if not child.get('providers'):
             n.clear()
@@ -527,9 +752,10 @@ class AcceptanceTest(unittest.TestCase):
         elif parent == 'HOST-03':
             a.update(runningService='runtime-1', hostDelegations=0)
             n.update(service='runtime-1', devRoute='opencode', testRoute='opencode',
-                     devTask='first', testTask='second', devTree='a', testTree='b', devScope='1' * 64,
+                     devTask=rows['developer.json']['taskId'], testTask=rows['tester.json']['taskId'],
+                     devTree='a', testTree='b', devScope='1' * 64,
                      testScope='2' * 64, devExit=0, testExit=0)
-            a.update(developerTask='first', testerTask='second', developerScope='1' * 64,
+            a.update(developerTask=n['devTask'], testerTask=n['testTask'], developerScope='1' * 64,
                      testerScope='2' * 64, roleLedgerRows=2, permissionLeaks=0)
         elif parent == 'ORCH-01':
             n.update(designRoute='host-subagent', testRoute='host-subagent', devRoute='opencode', designChild='design',
