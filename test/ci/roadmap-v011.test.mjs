@@ -412,3 +412,52 @@ test('memory revision keeps 89 obligations, 8 pairs and 24 fresh cases', async (
     assert.throws(()=>checkDraftScope(...bad));
   }
 });
+
+test('UI-08-REJECT binds the exact reviewed files, original verifier snapshot and terminal outcome',async()=>{
+  const {checkRejectionScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const read=path=>readFileSync(join(root,path));
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json'].map(path=>JSON.parse(read(path)));
+  const [target,roadmap,,contract]=docs;
+  const intent='runtime-v0.11/M12: UI-08-REJECT close only the exact rejected release stage while preserving the original decision, stale replay rejection and zero publish';
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent),roadmap.ui08Scope.paths);
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent+' extra'),[]);
+  assert.deepEqual(implementationPaths(target,roadmap,'M11',intent),[]);
+  checkRejectionScope(...docs,read);
+  for(const mutate of [d=>d[1].ui08Scope.paths.pop(),d=>d[0].ui08DecisionDigest='',
+    d=>d[2].ui08DecisionSha256='',d=>d[4].releaseAuthorized=true,d=>d[5].ui08Acceptance.terminal=false,
+    d=>d[2].ui08Acceptance.publicationAttempts=1,d=>d[1].ui08Acceptance.decision='APPROVE',
+    d=>d[3].ui08Acceptance.pendingOperations=false,d=>d[3].ui08Acceptance.automaticRetry=true,
+    d=>d[3].memoryInputs['test/e2e-v0/product_v011.py']='',d=>d[3].ui08Inputs.extra='']){
+    const bad=structuredClone(docs);
+    mutate(bad);
+    assert.throws(()=>checkRejectionScope(...bad,read));
+  }
+  for(const name of Object.keys(contract.memoryInputs))
+    assert.throws(()=>checkRejectionScope(...docs,p=>p===name?'changed':read(p)),/UI-08 verifier drift/);
+});
+
+test('PROFILE-CHECK-01 keeps paid checks explicit, bounded and separate from vendor key management',async()=>{
+  const {checkRejectionScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const read=path=>readFileSync(join(root,path));
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json'].map(path=>JSON.parse(read(path)));
+  const [target,roadmap]=docs;
+  const intent='runtime-v0.11/M12: PROFILE-CHECK-01 keep GET_MODEL and add explicit bounded paid echo for UI-03 with scoped reference revocation for AUTH-06';
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent),roadmap.profileCheckScope.paths);
+  assert.equal(roadmap.profileCheckScope.paths.length,42);
+  assert.deepEqual(implementationPaths(target,roadmap,'M11',intent),[]);
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent+' extra'),[]);
+  for(const change of [d=>d[1].profileCheckScope.paths.pop(),d=>d[2].profileCheckDecisionSha256='',
+    d=>d[0].profileCheckDecisionDigest='',d=>d[4].profileCheckDecisionDigest='',
+    d=>d[3].profileCheckInputs.extra='',d=>d[3].ui08Inputs['test/e2e-v0/product_v011.py']='',
+    d=>d[5].profileCheckAcceptance.default='PAID_ECHO',d=>d[2].profileCheckAcceptance.requests=2,
+    d=>d[1].profileCheckAcceptance.timeoutMs=46000,d=>d[3].profileCheckAcceptance.maxOutputTokens=65,
+    d=>d[3].profileCheckAcceptance.automaticFallback=true,d=>d[3].profileCheckAcceptance.revokeVendorKey=true]){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkRejectionScope(...bad,read));
+  }
+});

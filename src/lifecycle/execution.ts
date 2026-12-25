@@ -5,9 +5,9 @@ import { RuntimeStore, type Receipt } from '../server/store.js';
 import { valueDigest } from './base.js';
 import { containsInlineSecret, type EffectiveDefinition } from './compiler.js';
 import { validateBindings, type DefinitionBindingProvider } from './bindings.js';
-import { inspectInstance, requestStage, recordStageOutcome, resolveAuthority, stageAdmission, stageBudget, type AuthorityResolver, type ExecutionAuthority, type LifecycleInstance, type ReleaseAuthority, type StageOutcome, type RecoveryLineageService, type RecoveryFailureOrigin, type RecoveryRepairCoverage } from './instance.js';
+import { inspectInstance, requestStage, recordStageOutcome, rejectedReleaseProgress, resolveAuthority, stageAdmission, stageBudget, type AuthorityResolver, type ExecutionAuthority, type LifecycleInstance, type ReleaseAuthority, type StageOutcome, type RecoveryLineageService, type RecoveryFailureOrigin, type RecoveryRepairCoverage } from './instance.js';
 import { readImplementationEvidence } from '../adapters/implementation-stages.js';
-import { readReleaseMaterial } from '../adapters/release-stages.js';
+import { readReleaseMaterial, RELEASE_ADAPTER_ID, type ReleaseRejectionResolver } from '../adapters/release-stages.js';
 import { readPublicationEvidence } from '../adapters/publication-stage.js';
 import {readClosureEvidence} from '../adapters/closure-stage.js';
 import {EXTENSION_REVIEW_ADAPTER_ID,readExtensionReviewEvidence,type ExtensionReviewService} from './extension-review.js';
@@ -84,6 +84,8 @@ export interface StageAdapter {
   prepare(instance:LifecycleInstance,stageId:string,actor:Principal,signal:AbortSignal):Promise<StagePlan>;
   dispatch(request:StageRequest,instance:LifecycleInstance,permit:()=>Promise<Principal>,signal:AbortSignal):Promise<StageObservation>;
   inspect(request:StageRequest,instance:LifecycleInstance,progress:StageProgress,actor:Principal,signal:AbortSignal):Promise<StageObservation>;
+  /** Synchronous retained read in the native release observation transaction. */
+  verifyReleaseObservation?(request:StageRequest,instance:LifecycleInstance,observation:StageObservation,actor:Principal):void;
   /** Explicit continuation of the same retained plan, not a retry of dispatch.
    * Each remaining side effect still needs its own durable action/permit. */
   advance?(request:StageRequest,instance:LifecycleInstance,progress:StageProgress,permit:()=>Promise<Principal>,signal:AbortSignal):Promise<StageObservation>;
@@ -101,6 +103,7 @@ export interface StageAdapter {
 }
 export interface StageServices {
   releaseAuthority:(instance:LifecycleInstance,actor:Principal)=>ReleaseAuthority|undefined;
+  releaseRejection?:ReleaseRejectionResolver;
   authorityPolicy?:AuthorityPolicyProvider;
   extensionReviews?:ExtensionReviewService;
 }
@@ -351,6 +354,8 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
   function recordObservation(r:StageRequest,observation:StageObservation,reason:string|null=null,advanced=false):void{
     const p=progress(r);if(p.terminal)return;
     validateObservation(r,p,observation);const saved=fixedInstance(r);if(observation.phase==='COMPLETE'||observation.phase==='FAILED'&&r.plan.action==='runtime.review.scope')deps.verifyProjectReviewState?.(saved,system(r.projectId),r.stageId,observation.phase==='FAILED'?'REJECT':'APPROVE');const next=recordStageOutcome(saved,r.stageId,observation.outcome);
+    const nativeRelease=r.stageId==='release-decision'&&r.plan.adapterId===RELEASE_ADAPTER_ID;
+    if(nativeRelease&&observation.phase==='FAILED')reason='RELEASE_REJECTED';
     const evidence={schema:'runtime-stage-observation/v1',requestId:r.id,observation,reason,observedAt:new Date().toISOString()},observationRef=valueDigest(evidence);
     const updated:StageProgress={requestId:r.id,phase:observation.phase,terminal:['COMPLETE','FAILED'].includes(observation.phase),handle:observation.handle,observation,observationRef,reason,observedAt:evidence.observedAt};
     const intent=executionIntent(r);
@@ -363,7 +368,16 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
     if(!settled.length&&canonical(p.observation)===canonical(observation)&&p.reason===reason)return;
     // A service observation is not a user decision. This internal identity
     // cannot exist in auth.json (':' is not an allowed principal ID).
-    store.mutate(system(r.projectId),{projectId:r.projectId,operation:'lifecycle.stage.observed',requestId:'observe-'+randomUUID(),expectedRevision:store.revision(r.projectId),input:{stageRequestId:r.id,observationRef,reason},permission:'read'},()=>({objects:[{kind:'lifecycle-instance',id:r.instanceId,value:next},{kind:'stage-progress',id:r.id,value:updated},{kind:'stage-observation',id:observationRef,value:evidence},...settled,...completeNativeRepairCapture(store,r,observation,observationRef,evidence.observedAt)],value:{stageRequestId:r.id,phase:updated.phase,observationRef},event:{type:'stage-observed',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,phase:updated.phase,reason,observationRef,initiatedBy:r.initiatedBy.id}}}));
+    store.mutate(system(r.projectId),{projectId:r.projectId,operation:'lifecycle.stage.observed',requestId:'observe-'+randomUUID(),expectedRevision:store.revision(r.projectId),input:{stageRequestId:r.id,observationRef,reason},permission:'read'},()=>{
+      if(nativeRelease&&updated.terminal){
+        if(!deps.adapter?.verifyReleaseObservation||canonical(progress(r))!==canonical(p)||canonical(fixedInstance(r))!==canonical(saved))
+          reject('RELEASE_OBSERVATION_CHANGED','Reconcile the original release request with its current adapter',409);
+        const observer=system(r.projectId);
+        deps.verifyProjectReviewState?.(saved,observer);
+        deps.adapter.verifyReleaseObservation(r,saved,observation,observer);
+      }
+      return{objects:[{kind:'lifecycle-instance',id:r.instanceId,value:next},{kind:'stage-progress',id:r.id,value:updated},{kind:'stage-observation',id:observationRef,value:evidence},...settled,...completeNativeRepairCapture(store,r,observation,observationRef,evidence.observedAt)],value:{stageRequestId:r.id,phase:updated.phase,observationRef},event:{type:'stage-observed',data:{instanceId:r.instanceId,stageId:r.stageId,stageRequestId:r.id,phase:updated.phase,reason,observationRef,initiatedBy:r.initiatedBy.id}}};
+    });
     if(workerError?.projectId===r.projectId&&workerError.requestId===r.id)workerError=null;
   }
   function unknown(r:StageRequest,code:string):void{
@@ -590,6 +604,7 @@ export function createExecutionService(store:RuntimeStore,deps:ExecutionDependen
       const originalInstance=fixedInstance(original),p=progress(original);let saved=originalInstance;
       if(p.phase==='UNKNOWN'||!p.terminal)return{...base,allowed:false,reasons:['RECONCILE_ORIGINAL_REQUEST']};
       if(p.phase!=='FAILED')return{...base,allowed:false,reasons:['STAGE_ALREADY_COMPLETE']};
+      if(rejectedReleaseProgress(original.stageId,p))return{...base,allowed:false,reasons:['RELEASE_REJECTED']};
       if(correctionRef!==undefined){
         const proposal=readCorrectionProposal(store,projectId,correctionRef),selection=proposal.verificationBinding;
         if(!selection||selection.schema!=='runtime-repair-selection/v2'||selection.originalRequestId!==id||selection.originalRequestDigest!==original.digest||selection.originalObservationRef!==p.observationRef||selection.originalInstanceId!==original.instanceId||selection.originalStageId!==original.stageId||selection.verificationInstanceId===original.instanceId||Date.parse(selection.deadlineAt)<=Date.now()||!deps.recovery)reject('CORRECTION_SCOPE','Preview requires the exact live retained successor association',409);

@@ -646,6 +646,61 @@ test('shared OpenCode profile retains one budget identity for independent task r
   });
 });
 
+// node --test-name-pattern=Playwright test/regression/runtime-v011-m12.test.mjs --profile-smoke
+// Real isolated browser and HTTP MCP. Only the upstream provider is synthetic.
+// This fixture cannot supply acceptance evidence.
+if(import.meta.main&&process.argv[2]==='--profile-smoke'){
+  const {browserJourney}=await import('./runtime-v011-m11.test.mjs');
+  test('Playwright UI-03 confirms one bounded synthetic echo and independently saves the binding',async t=>{
+    const {f,key,model}=await sharedProfile(t);
+    await f.write('orchestration.workflow.save',{workflow:f.workflow,draftRevision:0});
+    const role=f.workflow.roles[0],scope={dataClasses:['source'],reservedCostMicros:null};
+    const {bindingDigest}=await f.read('orchestration.profile.inspect',{role,scope});
+    const checkId='synthetic',method='PAID_ECHO';
+    f.protect('profile-check',checkId,{schema:'runtime-profile-check/v2',workspaceId,projectId,checkId,
+      principalId:actor.id,principalRevision:actor.revision,bindingDigest,method,expiresAt:Date.now()+60000,
+      maxRequests:1,maxOutputTokens:64,timeoutMs:45000,maxCostMicros:null});
+    let calls=0,nonce;
+    t.mock.method(https,'request',(url,options,done)=>{
+      calls++;
+      assert.equal(options.method,'POST');
+      assert.ok(options.headers.Authorization==='Bearer '+key);
+      const req=new EventEmitter();
+      let body='';
+      req.write=chunk=>{body+=chunk;return true;};
+      req.end=chunk=>{
+        if(chunk)req.write(chunk);
+        const parsed=JSON.parse(body);
+        nonce=parsed.messages[0].content.match(/^Reply with exactly: ([0-9a-f]{32})$/)?.[1];
+        assert.ok(nonce&&parsed.model===model&&parsed.max_tokens===64);
+        const res=Readable.from([Buffer.from(JSON.stringify({id:'chatcmpl-sample',object:'chat.completion',model,
+          choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:nonce}}],
+          usage:{prompt_tokens:12,completion_tokens:23,total_tokens:35}}))]);
+        res.statusCode=200;
+        res.headers={'content-type':'application/json'};
+        done(res);
+      };
+      return req;
+    });
+    const result=await browserJourney({origin:f.origin,projectId,serviceId:(await f.read('runtime.status')).serviceId,
+      headers:{Authorization:f.headers.authorization},subject:{version:'0.11.0',caseId:'UI-03',instanceId},
+      inputs:{roleId:role.id,checkId,scope,bindingDigest,method}});
+    const {facts,profileProof,trace}=result;
+    assert.equal(calls,1);
+    assert.equal(facts.connections,1);
+    assert.equal(facts.principalId,actor.id);
+    assert.equal(facts.principalRevision,actor.revision);
+    assert.equal(facts.method,method);
+    assert.equal(facts.initialMethod,'GET_MODEL');
+    assert.equal(new Set(Object.values(profileProof.rpc)).size,4);
+    assert.deepEqual(trace.events.filter(e=>e.action==='confirm').map(e=>e.operation),[
+      'orchestration.profile.test','runtime.receipt.read','runtime.status','orchestration.profile.inspect',
+      'orchestration.profile.save','runtime.receipt.read','runtime.status']);
+    for(const secret of [key,nonce,'Reply with exactly','chatcmpl-sample'])
+      assert.ok(!JSON.stringify(result).includes(secret));
+  });
+}
+
 test('UI-03 profile metadata requires exact authority and verified identity, replays safely and saves only a scoped reference',async t=>{
   const {f,key,model}=await sharedProfile(t);
   const input={role:f.workflow.roles[0],scope:{dataClasses:['source'],reservedCostMicros:null}};
@@ -696,6 +751,12 @@ test('UI-03 profile metadata requires exact authority and verified identity, rep
     return (await call('runtime.receipt.read',{requestId})).result;
   };
   await call('runtime.card.select');
+  // A valid free grant never permits a paid test, even with a signed preview.
+  const paid=await f.envelope(testOp,{...args,method:'PAID_ECHO'});
+  const preview=await call('runtime.card.preview',paid);
+  const refusal=await f.post({...paid,operation:'runtime.card.submit',input:preview},'operator',403);
+  assert.equal(refusal.code,'PROFILE_GRANT');
+  assert.equal(calls,0);
   await submit(request);
   await f.post(request);
   assert.equal((await inspect()).connection.status,'VERIFIED');

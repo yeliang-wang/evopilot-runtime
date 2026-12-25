@@ -54,11 +54,125 @@ test('UI-01/11 bind the exact actor, project selection, scope, validity, revisio
   assert.throws(() => submit(w,preview,150),{code:'CARD_SCOPE'});
 });
 
+const profileSubject={
+  role:{id:'design',profileId:'shared',route:'opencode',tools:['read'],paths:['src']},
+  scope:{dataClasses:['source'],reservedCostMicros:null},checkId:'check',bindingDigest:valueDigest('binding')
+};
+
+test('UI-03 signs the exact mode and binding and rejects profile overrides before review',()=>{
+  const w=selected();
+  for(const operation of ['orchestration.profile.test','orchestration.profile.save']){
+    const preview=input=>w.preview(actor,'alpha',{...request,operation,input},3,110);
+    for(const method of ['GET_MODEL','PAID_ECHO']){
+      const input={...profileSubject,method};
+      const reviewed=preview(input);
+      assert.deepEqual(submit(w,reviewed).input,input);
+      for(const alteration of [{method:method==='GET_MODEL'?'PAID_ECHO':'GET_MODEL'},{bindingDigest:valueDigest('other')}]){
+        const changed={...reviewed.card,input:{...input,...alteration}};
+        assert.throws(()=>submit(w,{card:changed}),{code:'CARD_SCOPE'});
+      }
+    }
+    for(const change of [{method:'AUTO'}, {method:null}, {messages:[]}, {tools:[]}, {endpoint:'other'}, {maxOutputTokens:65},
+      {role:{...profileSubject.role,model:'other'}}, {scope:{...profileSubject.scope,prompt:'private'}}])
+      assert.throws(()=>preview({...profileSubject,method:'PAID_ECHO',...change}));
+  }
+});
+
+test('UI-03 requires local paid selection, a matching inspect and an unchanged confirmation',async ()=>{
+  const {text}=readWidgetResource(widgetResource.uri);
+  const fields=Object.fromEntries([...text.matchAll(/ id="([^"]+)"/g)].map(([,id])=>[id,{value:''}]));
+  const listeners={},calls=[],w=selected(),{role,bindingDigest}=profileSubject;
+  const info={provider:'sample',model:'alias',observedModel:'actual',bindingDigest,profileId:role.profileId};
+  const addEventListener=(name,fn)=>{listeners[name]=fn;};
+  const document={addEventListener,getElementById:id=>fields[id],querySelectorAll:()=>[]};
+  fields.graph.replaceChildren=fields.project.replaceChildren=()=>{};
+  let substitute=false,denial='PROFILE_GRANT';
+  const send=msg=>listeners.message({source:parent,origin:'https://host.invalid',data:{jsonrpc:'2.0',...msg}});
+  const content=result=>({content:[{type:'text',text:JSON.stringify({result})}]});
+  const parent={postMessage({method,id,params}){
+    if(method==='ui/initialize')return send({id,result:{protocolVersion:params.protocolVersion}});
+    if(method==='ui/notifications/initialized')return;
+    const {operation,input}=structuredClone(params.arguments);
+    calls.push(operation);
+    const reply=result=>send({id,result:content(result)});
+    if(operation==='runtime.card.select')return reply({selected:true,projectId:'alpha'});
+    if(operation==='runtime.status')return reply({projectId:'alpha',revision:3});
+    if(operation==='lifecycle.instance.list')return reply({instances:[]});
+    if(operation==='orchestration.profile.inspect')return reply(info);
+    if(operation==='runtime.card.preview'){
+      if(substitute)input.input.method='PAID_ECHO';
+      return reply(w.preview(actor,'alpha',input,3));
+    }
+    if(operation==='runtime.card.submit')return send({id,result:{isError:true,
+      content:[{type:'text',text:JSON.stringify({error:{code:denial}})}]}});
+    if(operation==='runtime.receipt.read')return reply({projectId:'alpha',requestId:input.requestId,result:{status:'UNRESOLVED'}});
+    throw Error('UNEXPECTED_OPERATION');
+  }};
+  new Script(text.match(/<script>([\s\S]*?)<\/script>/)[1]).runInNewContext({
+    window:{parent,addEventListener},document,crypto,setTimeout(){},Option:class {}});
+  const click=action=>listeners.click({target:{dataset:{action}}});
+  const operation='orchestration.profile.test',input={...profileSubject,method:'PAID_ECHO'};
+  send({method:'ui/notifications/tool-input',params:{arguments:{projectId:'alpha'}}});
+  send({method:'ui/notifications/tool-result',params:content(w.preview(actor,'alpha',{...request,operation,input},3))});
+  await click('confirm');
+  assert.deepEqual(calls,[]);
+  fields.project.value='alpha';
+  await click('select');
+  assert.equal(fields.profileMethod.value,'GET_MODEL');
+  fields.workflow.value=JSON.stringify({roles:[role]});
+  fields.role.value=role.id;
+  fields.checkId.value=input.checkId;
+  fields.classes.value='source';
+  substitute=true;
+  await click('testProfile');
+  assert.equal(fields.review.hidden,true);
+  substitute=false;
+  await click('testProfile');
+  assert.deepEqual(JSON.parse(fields.action.textContent).input,profileSubject);
+  assert.match(fields.profileReview.textContent,/免费.*GET/);
+  await click('confirm');
+  assert.match(fields.note.textContent,/PROFILE_GRANT/);
+  assert.equal(fields.profileMethod.value,'GET_MODEL');
+  assert.equal(calls.filter(op=>op==='runtime.card.submit').length,1);
+  fields.profileMethod.value='PAID_ECHO';
+  listeners.input();
+  await click('testProfile');
+  assert.deepEqual(JSON.parse(fields.action.textContent).input,input);
+  for(const word of ['sample','alias','actual','可能计费','人民币','1 次 POST','64','45 秒'])
+    assert.ok(fields.profileReview.textContent.includes(word),word);
+  listeners.input();
+  await click('confirm');
+  assert.equal(fields.review.hidden,true);
+  assert.equal(fields.profileReview.textContent,'');
+  await click('testProfile');
+  await click('dismiss');
+  await click('confirm');
+  info.connection={checkId:input.checkId,method:'PAID_ECHO',status:'UNRESOLVED'};
+  await click('saveProfile');
+  assert.equal(fields.review.hidden,true);
+  assert.equal(calls.filter(op=>op==='runtime.card.submit').length,1);
+  await click('select');
+  assert.equal(fields.profileMethod.value,'GET_MODEL');
+  fields.profileMethod.value='PAID_ECHO';
+  denial='MODEL_CREDENTIAL';
+  await click('testProfile');
+  await click('confirm');
+  assert.deepEqual(calls.slice(-3),['runtime.card.submit','runtime.receipt.read','runtime.status']);
+  assert.match(fields.note.textContent,/对账/);
+  denial='MODEL_WORKER_FAILED';
+  await click('testProfile');
+  await click('confirm');
+  assert.match(fields.note.textContent,/请保留原请求并回读/);
+  await click('testProfile');
+  assert.equal(fields.review.hidden,true);
+  assert.equal(calls.filter(op=>op==='runtime.card.submit').length,3);
+});
+
 test('UI-03/04/07/09 management previews unwrap only the original text operation, never arbitrary dispatch or secrets', () => {
   const w = selected();
   for (const [operation,input] of [
-    ['orchestration.profile.test',{checkId:'test',bindingDigest:valueDigest('binding')}],
-    ['orchestration.profile.save',{checkId:'test',bindingDigest:valueDigest('binding')}],
+    ['orchestration.profile.test',profileSubject],
+    ['orchestration.profile.save',profileSubject],
     ['orchestration.workflow.save',{draftRevision:0,workflow:{roles:[]}}],
     ['orchestration.workflow.activate',{validationDigest:valueDigest('preview')}],
     ['orchestration.run.control',{instanceId:'job',action:'TAKE_OVER',reasonDigest:valueDigest('pause')}],
@@ -520,7 +634,7 @@ const bare = hash => {
   return hash.slice(7);
 };
 
-async function browserJourney({origin,projectId,serviceId,headers,subject,inputs,retain}) {
+export async function browserJourney({origin,projectId,serviceId,headers,subject,inputs,retain}) {
   const {caseId,instanceId} = subject;
   assert.ok(Object.hasOwn(cardCases,caseId));
   assert.match(origin,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -557,7 +671,8 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
     assert.equal(resource.mimeType,widgetResource.mimeType);
     const resourceSha256 = sha(resource.text);
     assert.equal(resourceSha256,sha(readWidgetResource(uri).text));
-    const events = [], receipts = [], errors = [];
+    const events = [], receipts = [], errors = [], rpc = {};
+    let profileProof;
     let action, submission, preview, previewReply, clicks;
     const scan = text => {
       assert.ok(!text.includes(headers.Authorization.slice(7)) &&
@@ -591,6 +706,10 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
       scan(JSON.stringify(reply));
       const response = JSON.parse(reply.content[0].text);
       events.push({action,operation,requestSha256:digest(params),responseSha256:digest(reply),at:new Date().toISOString()});
+      if (caseId==='UI-03' && action==='confirm') {
+        if (write) rpc[receipts.length?'save':'test']=response.requestId;
+        if (operation==='runtime.receipt.read') rpc[receipts.length===1?'testRead':'saveRead']=response.requestId;
+      }
       if (action==='replay') {
         assert.equal(response.error.code,'CARD_STALE');
       } else {
@@ -605,7 +724,7 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
       return reply;
     }
     const page = await browser.newPage({serviceWorkers:'block'});
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(caseId==='UI-03'?60000:15000);
     page.on('pageerror',()=>errors.push('Page error'));
     page.on('console',line=>{try{scan(line.text());}catch{errors.push('Console disclosure');}});
     const host = origin+'/isolated-card-host';
@@ -674,7 +793,7 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
       scan(await card.locator('body').innerText());
       assert.doesNotMatch(await field('note').textContent(),/^[A-Z_]+/);
     }
-    async function confirm(name,operation,expected,twice=false) {
+    async function confirm(name,operation,expected,twice=false,inspectPreview) {
       await click(name);
       await field('review').waitFor();
       const displayed=JSON.parse(await field('action').textContent());
@@ -683,6 +802,7 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
       assert.equal(displayed.requestId,preview.requestId);
       assert.deepEqual(displayed.input,expected);
       assert.deepEqual(preview.input,expected);
+      await inspectPreview?.();
       const count=receipts.length;
       await click('confirm',twice);
       assert.equal(receipts.length,count+1);
@@ -719,23 +839,46 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
         await field('classes').fill(scope.dataClasses.join(','));
         if (scope.reservedCostMicros!==null) await field('cost').fill(String(scope.reservedCostMicros));
         const profile=()=>read('orchestration.profile.inspect',{role,scope});
-        const {bindingDigest}=await profile();
+        const {bindingDigest,provider,model,observedModel}=await profile();
         assert.equal(bindingDigest,inputs.bindingDigest);
-        const args={role,scope,checkId,bindingDigest};
-        const tested=await confirm('testProfile','orchestration.profile.test',args);
+        const method=inputs.method;
+        assert.equal(method,'PAID_ECHO','A paid check requires explicit opt-in in the isolated plan');
+        const selector=field('profileMethod'),initialMethod=await selector.inputValue();
+        assert.equal(initialMethod,'GET_MODEL');
+        await selector.selectOption(method);
+        assert.equal(await selector.inputValue(),method);
+        const args={role,scope,checkId,bindingDigest,method};
+        const reviewed=async terms=>{
+          const summary=field('profileReview');
+          assert.ok(await summary.isVisible());
+          const visible=await summary.innerText();
+          for(const term of [provider,model,observedModel,...terms])assert.ok(visible.includes(term));
+        };
+        const tested=await confirm('testProfile','orchestration.profile.test',args,false,
+          ()=>reviewed(['可能计费','人民币','1 次 POST','64','45 秒']));
         const {connection}=await result();
         assert.equal(connection.status,'VERIFIED');
         assert.equal(connection.requestId,tested.requestId);
         assert.equal(connection.checkId,checkId);
+        assert.equal(connection.method,method);
         assert.equal(connection.http,200);
-        await confirm('saveProfile','orchestration.profile.save',args);
+        assert.equal(connection.observedModel,observedModel);
+        const observed=await read('runtime.receipt.read',{requestId:connection.receiptId});
+        const save=await confirm('saveProfile','orchestration.profile.save',args,false,()=>reviewed(['仅保存','不发送']));
         await click('profile');
         const saved=await result();
         assert.deepEqual(saved,await profile());
         assert.equal(saved.saved.checkDigest,valueDigest(connection));
         assert.equal(saved.saved.profileId,role.profileId);
+        assert.equal(connection.ledgerDigest,valueDigest(saved.profileLedger));
+        profileProof={schema:'runtime-ui03-profile-check/v1',subject,rpc,test:tested,observed,save,ledger:saved.profileLedger};
+        scan(JSON.stringify(profileProof));
         Object.assign(facts,{profile:role.profileId,connections:events.filter(e=>e.action==='confirm' &&
-          e.operation==='orchestration.profile.test').length,cardSecrets:0,checkId,metadataResponse:bare(connection.responseDigest)});
+          e.operation==='orchestration.profile.test').length,cardSecrets:0,checkId,workspaceId:before.workspaceId,
+          principalId:connection.principalId,principalRevision:connection.principalRevision,roleId:role.id,
+          bindingDigest:bare(bindingDigest),provider,model,observedModel,initialMethod,method,explicitSelection:true,
+          chargeWarning:true,testRequest:tested.requestId,saveRequest:save.requestId,
+          providerRequestDigest:bare(connection.providerRequestDigest),responseDigest:bare(connection.responseDigest)});
       } else {
         assert.notEqual(role.profileId,inputs.profileId);
         role.profileId=inputs.profileId;
@@ -882,7 +1025,7 @@ async function browserJourney({origin,projectId,serviceId,headers,subject,inputs
     assert.deepEqual(errors,[]);
     const trace={schema:'runtime-card-journey/v1',subject,projectId,client:'playwright',
       transport:'http-mcp',resourceSha256,events};
-    return {trace,facts,requests:receipts.map(r=>r.requestId)};
+    return {trace,facts,requests:receipts.map(r=>r.requestId),profileProof};
   } finally {
     try { await client.close(); } finally { await browser.close(); }
   }
@@ -977,11 +1120,12 @@ if (import.meta.main && process.argv[2]==='--card-plan') test('Playwright instal
     return sha(raw);
   };
   const retain=(requestId,operation)=>save(requestId+'.json',{subject,projectId,serviceId,requestId,operation});
-  const {trace,facts,requests}=await browserJourney({origin:connection.origin,headers:hostHeaders(connection),
+  const {trace,facts,requests,profileProof}=await browserJourney({origin:connection.origin,headers:hostHeaders(connection),
     serviceId,subject,projectId,inputs,retain});
   assert.deepEqual(verify(),connection);
   assert.deepEqual(readPrivateJson(path),plan);
   const traceSha256=save('card.json',trace);
+  if(profileProof)save('profile-check.json',profileProof);
   save('measurements.json',{subject,serviceId,capturedAt:new Date().toISOString(),requests,
     facts:{...facts,traceSha256},productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 });

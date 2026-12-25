@@ -124,3 +124,11 @@ result = controller.execute("resume", state_directory, run_id, host=host)
 用 `python3 -B tools/release/controller/index.py e2e select --version 0.11.0 --binding "$BINDING" --evidence-dir "$EVIDENCE"` 只读检查原包与选测。15 项低风险历史材料仍需逐项复查，无可信来源时全量执行。报告分列实际执行、经复核继承和总覆盖。新增 24 项首次必须实跑。DEL-04 还要求从已下载包跨会话回查报告。原始分母和独立配对均保留。
 
 本地 `node test/regression/runtime-v011-m11.test.mjs --card-smoke` 用 Chromium 和本机 MCP 检查组件。正式浏览器用例使用 `--card-plan` 和受保护的隔离计划。保留五个 Desktop 卡片场景、七个原包浏览器场景和三个指定截图。模拟连接或合成迁移不计入真实证据。
+
+### UI-08
+
+将原始驳回回执和独立终态记录逐项关联到阶段、候选、决定及材料。检查完整项目账本，核对未结束请求、已排队或已领取的意图以及未配对回执。存在无法解释的修订或发布尝试时阻断。汇总填零不能证明清理成功。详见[驳回决策记录](../architecture/runtime-v011-release-rejection.md)。
+
+### PROFILE-CHECK-01
+
+UI-03 要把单次真实回显与独立授权、卡片预览、供应商观测、用量账本及保存回执逐一对应。AUTH-06 要先核实旧授权被拒，再验证新登记。保留供应商密钥，重启后旧授权仍应被拒。采集前先核对[当前规则](../architecture/runtime-v011-profile-check.md)。离线回放不计入实测。

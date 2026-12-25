@@ -382,6 +382,7 @@ class AcceptanceTest(unittest.TestCase):
         elif key == 'AUTH-06':
             n.update(old='REVOKED', new='ACTIVE', oldKeyRefDigest='e' * 64, foreignProject='DENIED', otherUser='DENIED')
             a.update(authorizedTasks=1, authorizedCalls=calls, oldUses=0, foreignUses=0, legacyImports=0)
+            self.add_rotation(rows)
         elif key == 'LLM-01':
             n.update(toolResults=2)
             a.update(verifiedBindings=2)
@@ -416,6 +417,320 @@ class AcceptanceTest(unittest.TestCase):
                     write(folder / name, row)
                 files[name] = sha256(folder / name)
         write(folder / 'audit.json', dict(rows['audit.json'], files=files))
+
+    def add_rotation(self, rows):
+        native, audit = rows['native.json'], rows['audit.json']
+        grant, f, a = rows['developer-grant.json'], native['facts'], audit['facts']
+        f.update(workspaceId='workspace', owner='test-user', principalRevision=2, oldBinding='old-binding',
+                 oldProfile='old-profile', oldModel='alpha-1', oldIdentity='old-identity', oldProvider='vendor',
+                 oldRequested='alpha-1', oldDenial='MODEL_CREDENTIAL')
+        a.update(verifiedOwner='test-user', verifiedWorkspace='workspace', replaysSent=0, aliasUses=0,
+                 modelFallbacks=0, providerMutations=0, dailyMutations=0)
+        scope = dict(workspaceId='workspace', projectId='example', principalId='test-user', principalRevision=2,
+                     role='developer', authentication='apiKey', credentialSource='scopedReference', state='ACTIVE',
+                     provider='vendor', requestedModel='alpha-1', model='alpha-1')
+        before = dict(scope, profileId='old-profile', bindingId='old-binding', identityId='old-identity',
+                      keyRefDigest='e'*64, verificationDigest='1'*64, credentialTag='2'*64, bindingDigest='3'*64)
+        after = dict(scope, profileId='profile-developer', bindingId='svc-developer', identityId='identity-developer',
+                     keyRefDigest='a'*64, verificationDigest='4'*64, credentialTag='5'*64, bindingDigest='6'*64)
+        old, new, revoked = canonical_sha(before), canonical_sha(after), canonical_sha(dict(before, state='REVOKED'))
+        events = []
+
+        def record(action, snapshot, result, **details):
+            index = len(events)
+            events.append(dict(action=action, snapshot=snapshot, outcome=result, sequence=index + 1,
+                               requestId=f'rotation-{index}', at=f'2026-01-01T11:59:{30 + index}Z',
+                               dispatches=0, process='prior' if index < 5 else 'next', **details))
+
+        record('resolve', old, 'ACTIVE')
+        record('stop', old, 'STOPPED', inFlight=0)
+        record('revoke', old, 'REVOKED', after=revoked, affectedReferences=1)
+        record('reread', revoked, 'REVOKED')
+        record('resolve', old, 'MODEL_CREDENTIAL', current=revoked)
+        record('restart', old, 'MODEL_CREDENTIAL', current=revoked)
+        record('replay', old, 'MODEL_CREDENTIAL', current=revoked, originalRequest='rotation-0')
+        record('alias', old, 'MODEL_CONFLICT', aliasRef='7'*64, credentialTag='2'*64)
+        record('register', new, 'ACTIVE', retained=revoked)
+        record('foreign-project', new, 'MODEL_SCOPE', projectId='foreign')
+        record('foreign-user', new, 'MODEL_SCOPE', principalId='other')
+        record('resolve', new, 'ACTIVE', taskId=grant['taskId'], attemptId=grant['attemptId'],
+               runtimeOperationId=grant['runtimeOperationId'], synthetic=True)
+        rows['rotation.json'] = dict(schema='runtime-auth06-rotation/v1', subject={k:native[k] for k in PRODUCT.SUBJECT},
+            origin='credential-store', before=before, after=after, events=events, foreignProject='foreign',
+            otherUser='other', aliasRef='7'*64, priorProcess='prior', nextProcess='next')
+        a['rotationDigest'] = canonical_sha(rows['rotation.json'])[7:]
+
+    def test_auth06_requires_original_binding_revocation_then_scoped_replacement(self):
+        rows = self.api_observations('AUTH-06', calls=2)
+        self.assertEqual(len(self.verify_api('AUTH-06', rows)['apiBindings']), 1)
+        proof, audit = rows['rotation.json'], rows['audit.json']['facts']
+        events = proof['events']
+        for obj, changes in (
+            (proof, dict(origin='manual', nextProcess='prior', events=events[:4] + events[5:], otherUser='test-user')),
+            (proof['subject'], dict(artifactSha256='1'*64, operationId='other')),
+            (proof['before'], dict(credentialTag='5'*64, keyRefDigest='a'*64, state='REVOKED')),
+            (proof['after'], dict(verificationDigest='1'*64, bindingDigest='3'*64, credentialTag='2'*64,
+                                  principalId='other', role='tester', projectId='foreign', principalRevision=1)),
+            (events[1], dict(inFlight=1)), (events[2], dict(affectedReferences=2, outcome='EXPIRED')),
+            (events[3], dict(snapshot=events[0]['snapshot'])),
+            (events[4], dict(outcome='MODEL_SCOPE', snapshot=events[-1]['snapshot'], dispatches=1)),
+            (events[5], dict(process='prior', current='changed')),
+            (events[6], dict(originalRequest='other', dispatches=True)),
+            (events[7], dict(credentialTag='5'*64, aliasRef='e'*64)),
+            (events[8], dict(retained=None, at=events[0]['at'])),
+            (events[9], dict(projectId='example')), (events[10], dict(principalId='test-user')),
+            (events[11], dict(at='2026-01-01T11:59:59Z', taskId='other', synthetic=False)),
+            (audit, dict(replaysSent=1, aliasUses=1, dailyMutations=1, providerMutations=1, modelFallbacks=1)),
+        ):
+            for field, value in changes.items():
+                with self.subTest(field=field), patch.dict(obj, {field:value}), patch.dict(
+                        audit, rotationDigest=canonical_sha(proof)[7:]), self.assertRaises(ValueError):
+                    self.verify_api('AUTH-06', rows)
+
+    def ui03_rows(self):
+        # Offline shape check only. No card, secret, provider API or product credit.
+        rows = self.api_observations('UI-03')
+        native, audit = rows['native.json'], rows['audit.json']
+        subject = {k:native[k] for k in PRODUCT.SUBJECT}
+        pin = lambda c: 'sha256:' + c*64
+        start, expiry = 1767268800000, 1767268860000
+        now = native['capturedAt']
+        common = dict(workspaceId='workspace', projectId='example', principalId='tester', principalRevision=1,
+                      checkId='one-echo', method='PAID_ECHO', bindingDigest=pin('a'), maxRequests=1,
+                      maxOutputTokens=64, timeoutMs=45000, maxCostMicros=None)
+        grant = dict(common, schema='runtime-profile-check/v2', expiresAt=expiry)
+        profile = dict(profileId='profile', roleId='developer', expiresAt=expiry)
+        reply = dict(providerRequestDigest=pin('b'), responseDigest=pin('c'), inputTokens=15, outputTokens=12,
+                     tokens=27, http=200, costMicros=None, observedModel='example-1')
+        rows['echo.json'] = dict(reply, subject=subject, receiptId='provider-read', origin='model-service',
+            schema='runtime-ui03-provider/v1', sentAt=now, receivedAt=now, checkId='one-echo', protocol='openai-chat',
+            provider='vendor', requestedModel='example', method='POST', path='/chat/completions', content='synthetic',
+            stream=False, tools=0, requests=1, redirects=0, retries=0, fallbacks=0, maxOutputTokens=64,
+            finishReason='stop', requestDigest=pin('d'), echoDigest=pin('e'))
+        initial = dict(common, schema='runtime-profile-ledger/v1', requestId='test-request', requestDigest=pin('d'),
+                       challengeDigest=pin('e'), permitDigest=canonical_sha(grant), status='UNRESOLVED',
+                       checkedAt=None, deadline=start+45000, **dict.fromkeys(reply))
+        ledger = dict(initial, status='VERIFIED', checkedAt=start, **reply)
+        intent = dict(initial, **profile, ledgerDigest=canonical_sha(initial), receiptId=None)
+        connection = dict(ledger, **profile, ledgerDigest=canonical_sha(ledger), receiptId='service-reply')
+        saved = dict(profile, method='PAID_ECHO', bindingDigest=pin('a'), permitDigest=canonical_sha(grant),
+                     checkId='one-echo', checkDigest=canonical_sha(connection), ledgerDigest=canonical_sha(ledger))
+
+        def receipt(request, operation, revision, result):
+            return dict(projectId='example', principalId='tester', requestId=request, operation=operation, at=now,
+                        revision=revision, result=dict(result, releaseAuthorized=False),
+                        requestDigest=canonical_sha(dict(operation=operation, projectId='example', input=result))[7:])
+
+        test = receipt('test-request', 'orchestration.profile.test', 3, intent)
+        observed = receipt('service-reply', 'profile-check-result', 4, connection)
+        save = receipt('save-request', 'orchestration.profile.save', 5, saved)
+        rpc = dict(test='rpc-1', testRead='rpc-2', save='rpc-3', saveRead='rpc-4')
+        rows['profile-check.json'] = dict(schema='runtime-ui03-profile-check/v1', subject=subject, rpc=rpc,
+                                          test=test, observed=observed, save=save, ledger=ledger)
+        native['facts'] = dict(client='playwright', profile='profile', connections=1, cardSecrets=0, transport='http-mcp',
+            projectId='example', resourceSha256='1'*64, checkId='one-echo', workspaceId='workspace',
+            principalId='tester', principalRevision=1, roleId='developer', bindingDigest='a'*64, provider='vendor',
+            model='example', observedModel='example-1', initialMethod='GET_MODEL', method='PAID_ECHO',
+            explicitSelection=True, chargeWarning=True, testRequest='test-request', saveRequest='save-request',
+            providerRequestDigest='b'*64, responseDigest='c'*64)
+        audit['facts'] = dict(savedProfile='profile', logSecrets=0, credentialReferences=1, reviewedProject='example',
+            installedResource='1'*64, providerCheck='one-echo', authentication='apiKey', plaintextKeys=0,
+            methodVerified='PAID_ECHO', verifiedBinding='a'*64, providerReply='c'*64, providerRequest='b'*64,
+            credentialSource='scopedReference', taskBudgetDebits=0, executionGrants=0, artifactSecrets=0)
+        events = []
+        for route in ('select/runtime.card.select', 'select/runtime.status', 'select/lifecycle.instance.list',
+                      'testProfile/orchestration.profile.test', 'confirm/orchestration.profile.test',
+                      'confirm/runtime.receipt.read', 'confirm/runtime.status', 'saveProfile/orchestration.profile.save',
+                      'confirm/orchestration.profile.save', 'confirm/runtime.receipt.read', 'confirm/runtime.status',
+                      'profile/orchestration.profile.inspect'):
+            action, operation = route.split('/')
+            events.append(dict(action=action, operation=operation, at=now, requestSha256='1'*64, responseSha256='2'*64))
+        for idx, key, row in ((4, 'test', test), (5, 'testRead', test), (8, 'save', save), (9, 'saveRead', save)):
+            body = json.dumps(dict(requestId=rpc[key], result=row), sort_keys=True, separators=(',', ':'))
+            envelope = json.dumps(dict(content=[dict(type='text', text=body)]), separators=(',', ':'))
+            events[idx]['responseSha256'] = hashlib.sha256(envelope.encode()).hexdigest()
+        rows['card.json'] = dict(schema='runtime-card-journey/v1', subject=subject, projectId='example', events=events,
+                                 client='playwright', transport='http-mcp', resourceSha256='1'*64)
+        return rows
+
+    def verify_ui03(self, rows):
+        proof, audit = rows['profile-check.json'], rows['audit.json']['facts']
+        audit['observedTrace'] = rows['native.json']['facts']['traceSha256'] = hashlib.sha256(
+            json.dumps(rows['card.json']).encode()).hexdigest()
+        audit['ledgerDigest'] = canonical_sha(proof['ledger'])[7:]
+        audit['receiptDigest'] = canonical_sha({k:proof[k] for k in ('test', 'observed', 'save')})[7:]
+        return self.verify_api('UI-03', rows)
+
+    def test_ui03_explicit_paid_check_matches_provider_ledger_receipts_and_separate_save(self):
+        rows = self.ui03_rows()
+        self.assertEqual(len(self.verify_ui03(rows)['receipts']), 12)
+        proof, echo, trace = rows['profile-check.json'], rows['echo.json'], rows['card.json']['events']
+        for obj, changes in (
+            (rows['native.json']['facts'], dict(method='GET_MODEL', initialMethod='PAID_ECHO', explicitSelection=False,
+                                              chargeWarning=False, cardSecrets=1, principalRevision=2, checkId='other')),
+            (rows['audit.json']['facts'], dict(taskBudgetDebits=1, executionGrants=1, artifactSecrets=1, logSecrets=1)),
+            (proof, dict(unknown='body')), (proof['rpc'], dict(testRead='rpc-1', saveRead='other')),
+            (proof['test']['result'], dict(method='GET_MODEL', status='VERIFIED', expiresAt=1, timeoutMs=45001)),
+            (proof['observed'], dict(projectId='foreign', principalId='other', revision=6, requestDigest='8'*64)),
+            (proof['save']['result'], dict(checkDigest='other', method='GET_MODEL', releaseAuthorized=True)),
+            (proof['ledger'], dict(method='GET_MODEL', maxOutputTokens=65, maxRequests=True, timeoutMs=50000,
+                                   maxCostMicros=0, checkedAt=1, deadline=1767268845001, permitDigest='8'*64,
+                                   principalRevision=True, responseDigest='other', costMicros=0)),
+            (echo, dict(origin='fixture', method='GET', content='project', body='private', protocol='other',
+                        path='/models', observedModel='other', requests=2, stream=True, tools=1, finishReason='length',
+                        retries=1, redirects=1, fallbacks=1, inputTokens=True, outputTokens=65, tokens=26, costMicros=0,
+                        echoDigest='sha256:'+'9'*64, providerRequestDigest='sha256:'+'9'*64, responseDigest='other',
+                        requestDigest='other', sentAt='2026-01-01T11:59:59Z', receivedAt='2026-01-01T12:00:01Z')),
+            (trace[3], dict(action='auto')), (trace[5], dict(responseSha256='3'*64)),
+            (trace[8], dict(responseSha256='3'*64)),
+            (rows['card.json'], dict(events=trace[:7]+trace[8:])),
+        ):
+            for field, value in changes.items():
+                with self.subTest(field=field), patch.dict(obj, {field:value}), self.assertRaises(ValueError):
+                    self.verify_ui03(rows)
+
+    def test_profile_check_rejects_legacy_evidence_and_weaker_scenarios(self):
+        for key, target, change in (
+            ('UI-03', 'native', dict(method='GET_MODEL')), ('UI-03', 'audit', dict(providerReply=':sha')),
+            ('AUTH-06', 'native', dict(oldDenial='MODEL_SCOPE')), ('AUTH-06', 'audit', dict(aliasUses=False)),
+        ):
+            with patch.dict(CASES[key][target], change), self.assertRaises(ValueError):
+                PRODUCT.qualification_contract(list(CASES.values()))
+            with patch.dict(CASES[key], evidence=CASES[key]['evidence'][:-1]), self.assertRaises(ValueError):
+                PRODUCT.qualification_contract(list(CASES.values()))
+
+    def ui08_rows(self):
+        # Offline shapes only. No card signature, service database, access or release.
+        rows = self.api_observations('UI-08')
+        native, audit = rows['native.json'], rows['audit.json']
+        subject = {k: native[k] for k in PRODUCT.SUBJECT}
+        now, expiry = native['capturedAt'], '2026-01-01T13:00:00Z'
+        pin = lambda c: 'sha256:' + c * 64
+        scope = dict(projectId='test-project', workspaceId='test-workspace')
+        stage_id, authority = 'release-request', 'authority:' + pin('a')
+        rpc = dict(confirm='rpc-confirm', read='rpc-read', replay='rpc-replay')
+        native['facts'] = dict(scope, client='playwright', transport='http-mcp', resourceSha256='b'*64,
+            candidate='c'*64, action='reject', replays=1, beforeRevision=1, requestId='card-request',
+            stageRequestId=stage_id, reviewDigest='d'*64, materialDigest='e'*64, replayError='CARD_STALE')
+        decision = dict(scope, ref=authority, choice='REJECT', kind='release', principalId='reviewer',
+            reviewDigest=pin('d'), subject=dict(instanceId='fixture', candidateDigest=pin('c'),
+            releaseMaterialDigest=pin('e'), expiresAt=expiry))
+        receipt = dict(projectId=scope['projectId'], requestId='card-request', principalId='reviewer', revision=2,
+            requestDigest='1'*64, operation='lifecycle.authority.record', at=now, result=dict(status='REJECTED',
+            authorityRef=authority, executionDispatched=False, instanceId='fixture', kind='release', reviewDigest=pin('d')))
+        stage = dict(requestId=stage_id, inputDigest=pin('f'))
+        outcome = dict(stage, status='FAILED', expiresAt=expiry, checks=[],
+                       receiptRef='runtime:release-rejected/' + authority + '/' + pin('e'))
+        observation = dict(stage, phase='FAILED', outcome=outcome, adapterDigest=pin('0'),
+                           handle=dict(releaseRequestId=stage_id))
+        evidence = dict(schema='runtime-stage-observation/v1', requestId=stage_id, observedAt=now,
+                        reason='RELEASE_REJECTED', observation=observation)
+        ref = canonical_sha(evidence)
+        progress = dict(requestId=stage_id, observedAt=now, observationRef=ref, phase='FAILED', terminal=True,
+                        handle=observation['handle'], reason='RELEASE_REJECTED', observation=observation)
+        request = dict(operation='lifecycle.stage.observed', projectId=scope['projectId'],
+                       input=dict(stageRequestId=stage_id, observationRef=ref, reason='RELEASE_REJECTED'))
+        observed = dict(projectId=scope['projectId'], requestId='observe-one', principalId='runtime:observer',
+                        operation=request['operation'], at=now, revision=3, requestDigest=canonical_sha(request)[7:],
+                        result=dict(stageRequestId=stage_id, phase='FAILED', observationRef=ref))
+        entries = [['executor', 'preparation', '2'*64]] + [
+            [row['principalId'], row['requestId'], canonical_sha(row)[7:]] for row in (receipt, observed)]
+        ledger = {'stage-request': {'prior': 'verification', stage_id: 'release-decision'},
+                  'stage-progress': {'prior': dict(phase='COMPLETE', terminal=True),
+                                     stage_id: dict(phase='FAILED', terminal=True)},
+                  'stage-execution-intent': {}, 'audit': entries, 'receipts': [row[:] for row in entries],
+                  'releaseDecisions': [authority]}
+        stages = {'publication': dict(attempts=0, status='PENDING', requestId=None),
+                  'release-decision': dict(stage, status='FAILED', attempts=1, expiresAt=expiry,
+                      receiptRef=outcome['receiptRef'], outcomeDigest=canonical_sha(outcome))}
+        rows['rejection.json'] = dict(schema='runtime-ui08-rejection/v1', subject=subject, rpc=rpc, decision=decision,
+            instanceRelease=dict(authorityRef=authority), revocation=None, receipt=receipt, observedReceipt=observed,
+            material=dict(scope, instanceId='fixture', stageRequestId=stage_id, digest=pin('e'),
+                          candidateDigest=pin('c'), releaseAuthorized=False), progress=progress,
+            instance=dict(id='fixture', candidateDigest=pin('c'), requestIds=['prior', stage_id], stages=stages),
+            ledger=ledger)
+        events = []
+        for route in ('select/runtime.card.select', 'select/runtime.status', 'select/lifecycle.instance.list',
+                      'confirm/lifecycle.authority.record', 'confirm/runtime.receipt.read', 'confirm/runtime.status',
+                      'reload/runtime.status', 'replay/lifecycle.authority.record'):
+            action, operation = route.split('/')
+            events.append(dict(action=action, operation=operation, requestSha256='1'*64, responseSha256='2'*64, at=now))
+        for index, key in ((3, 'confirm'), (4, 'read'), (7, 'replay')):
+            packet = dict(requestId=rpc[key], result=receipt)
+            if key == 'replay':
+                packet = dict(requestId=rpc[key], error=dict(code='CARD_STALE',
+                    message='Read the original receipt and review the current project revision'))
+            body = json.dumps(packet, sort_keys=key != 'replay', separators=(',', ':'))
+            reply = dict(content=[dict(type='text', text=body)])
+            if key == 'replay':
+                reply['isError'] = True
+            events[index]['responseSha256'] = hashlib.sha256(json.dumps(reply, separators=(',', ':')).encode()).hexdigest()
+        rows['card.json'] = dict(schema='runtime-card-journey/v1', subject=subject, events=events, client='playwright',
+                                 transport='http-mcp', projectId=scope['projectId'], resourceSha256='b'*64)
+        audit['facts'] = dict(rejected='c'*64, decisions=1, replayEffects=0, productPublishes=0,
+            reviewedProject=scope['projectId'], installedResource='b'*64, afterRevision=3, observationRef=ref[7:])
+        return rows
+
+    def verify_ui08(self, rows):
+        # Re-pin the mutated trace, ledger and every attachment, leaving cleanup at zero.
+        facts = rows['audit.json']['facts']
+        facts['ledgerDigest'] = canonical_sha(rows['rejection.json']['ledger'])[7:]
+        facts['observedTrace'] = rows['native.json']['facts']['traceSha256'] = hashlib.sha256(
+            json.dumps(rows['card.json']).encode()).hexdigest()
+        return self.verify_api('UI-08', rows)
+
+    def test_ui08_requires_rejection_and_original_terminal_observation(self):
+        rows = self.ui08_rows()
+        self.assertEqual(len(self.verify_ui08(rows)['receipts']), 9)
+        proof = rows['rejection.json']
+        progress, instance = proof['progress'], proof['instance']
+        events = rows['card.json']['events']
+        for target, changes in [
+                (rows['native.json']['facts'], dict(action='approve', replayError='CARD_EXPIRED', requestId='other')),
+                (rows['audit.json']['facts'], dict(afterRevision=4, observationRef='9'*64)),
+                (proof['decision'], dict(choice='APPROVE', projectId='other', workspaceId='other', reviewDigest='stale')),
+                (proof['decision']['subject'], dict(expiresAt=proof['receipt']['at'], releaseMaterialDigest='other')),
+                (proof, dict(revocation=dict(reason='REVOKED'), instanceRelease=dict(authorityRef='replacement'))),
+                (proof['material'], dict(stageRequestId='other', candidateDigest='other', releaseAuthorized=0)),
+                (proof['receipt']['result'], dict(status='APPROVED', executionDispatched=True, authorityRef='other')),
+                (proof['observedReceipt'], dict(operation='lifecycle.stage.reconcile', revision=4, requestDigest='8'*64)),
+                (proof['observedReceipt']['result'], dict(phase='UNKNOWN', stageRequestId='other')),
+                (progress, dict(terminal=False, reason='AUTHORITY_REVOKED', observationRef='wrong', phase='RUNNING')),
+                (progress['observation']['outcome'], dict(receiptRef='other', status='COMPLETE')),
+                (instance, dict(candidateDigest='other', requestIds=['release-request'])),
+                (instance['stages']['release-decision'], dict(status='UNKNOWN', attempts=2)),
+                (instance['stages']['publication'], dict(attempts=1, status='RUNNING', requestId='publish')),
+                (events[3], dict(responseSha256='3'*64)), (events[4], dict(responseSha256='4'*64)),
+                (events[-1], dict(requestSha256='5'*64, responseSha256='6'*64)),
+                (rows['card.json'], dict(events=events + [events[-1]]))]:
+            for field, value in changes.items():
+                with self.subTest(field=field), patch.dict(target, {field: value}), self.assertRaises(ValueError):
+                    self.verify_ui08(rows)
+
+    def test_ui08_zero_summary_cannot_hide_unfinished_or_missing_service_rows(self):
+        rows = self.ui08_rows()
+        proof, ledger = rows['rejection.json'], rows['rejection.json']['ledger']
+        for obj in (proof, ledger, proof['progress']):
+            for key in list(obj):
+                if key == 'ledger':
+                    continue
+                with self.subTest(omitted=key), patch.dict(obj), self.assertRaises(ValueError):
+                    del obj[key]
+                    self.verify_ui08(rows)
+        for change in [
+                {'stage-execution-intent': {'prior': state}} for state in ('QUEUED', 'CLAIMED', 'UNKNOWN')
+        ] + [
+                {'stage-progress': {}}, {'stage-request': {}},
+                {'stage-request': dict(ledger['stage-request'], prior='publication')},
+                {'stage-request': dict(ledger['stage-request'], prior='release-decision')},
+                {'stage-progress': dict(ledger['stage-progress'], prior=dict(phase='COMPLETE', terminal=False))},
+                {'stage-progress': dict(ledger['stage-progress'], prior=dict(phase='RUNNING', terminal=False))},
+                dict(releaseDecisions=ledger['releaseDecisions'] * 2), dict(receipts=ledger['receipts'][:-1]),
+                dict(audit=ledger['audit'][::-1]), dict(audit=[], receipts=[])]:
+            with self.subTest(field=next(iter(change))), patch.dict(ledger, change), self.assertRaises(ValueError):
+                self.verify_ui08(rows)
+        with patch.dict(CASES['UI-08'], evidence=['native.json', 'audit.json', 'card.json']), self.assertRaises(ValueError):
+            PRODUCT.qualification_contract(list(CASES.values()))
 
     def model_change_rows(self):
         # Synthetic verifier inputs only. No model, approval store or remote service.

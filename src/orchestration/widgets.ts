@@ -3,6 +3,7 @@ import { containsInlineSecret } from '../lifecycle/compiler.js';
 import { canonical, exact, record, reject, slug, string } from '../server/errors.js';
 import { authorize, type Permission, type Principal } from '../server/security.js';
 import { requireDigest } from './host-delegation.js';
+import { modelDataClasses, validateRole } from './profiles.js';
 
 const actions = new Map<string,Permission>([
   ['lifecycle.draft.save','draft.write'],
@@ -32,6 +33,20 @@ function checkAction(actor:Principal,projectId:string,operation:string,data:Reco
   if (containsInlineSecret(serialized) || (typeof data.yaml === 'string' && containsInlineSecret(data.yaml)) ||
       /"(?:authorization|api[_-]?key|passphrase|privateKey|clientSecret|accessToken|refreshToken)"\s*:/i.test(serialized))
     reject('INLINE_SECRET','Only protected credential references are allowed');
+  if (operation === 'orchestration.profile.test' || operation === 'orchestration.profile.save') {
+    exact(data,['role','scope','checkId','bindingDigest'],['method']);
+    if (data.method!==undefined && data.method!=='GET_MODEL' && data.method!=='PAID_ECHO')
+      reject('PROFILE_METHOD','Select a supported connection check');
+    slug(data.checkId);
+    requireDigest(data.bindingDigest);
+    if (validateRole(data.role).route!=='opencode') reject('MODEL_ROLE','Select a registered model role');
+    const scope=record(data.scope);
+    exact(scope,['dataClasses','reservedCostMicros']);
+    modelDataClasses(scope.dataClasses);
+    if (scope.reservedCostMicros!==null &&
+        (!Number.isSafeInteger(scope.reservedCostMicros) || Number(scope.reservedCostMicros)<1))
+      reject('MODEL_BUDGET','Use a positive reservation or null');
+  }
   if (operation === 'orchestration.retrospective.create') {
     exact(data,['instanceId']);
     slug(data.instanceId);
@@ -190,14 +205,14 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
     if (msg.isError || payload.error) throw new Error(payload.error?.code ?? 'BLOCKED');
     return payload.result;
   };
-  async function tool(operation:string,input:Data={},write?:Data,projectId=selected) {
+  async function tool(operation:string,input:Data={},write?:Data,projectId=selected,timeout=30000) {
     if (!projectId || !origin) throw new Error('SELECT_PROJECT');
     const id = ++seq;
     const result = new Promise<Data>((resolve,reject) => {
       rpc.set(id,{resolve,reject});
       setTimeout(() => {
         if (rpc.delete(id)) reject(new Error('RECEIPT_REQUIRED'));
-      },30000);
+      },timeout);
     });
     send({id,method:'tools/call',params:{name:write?'runtime_write':'runtime_read',
       arguments:{projectId,operation,input,...write}}});
@@ -207,6 +222,8 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
     card = null;
     el('review').hidden = true;
     el('action').textContent = '';
+    el('profileReview').textContent = '';
+    el('confirm').textContent = '确认提交';
   }
   function review(value:Data) {
     if (value.projectId !== selected) throw new Error('CARD_SCOPE');
@@ -216,10 +233,30 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
     el('review').hidden = false;
     note('核对范围、内容与有效期。确认只会提交当前请求。');
   }
-  async function preview(operation:string,input:Data) {
+  async function preview(operation:string,input:Data,profile?:Data) {
     if (pending) throw new Error('RECEIPT_REQUIRED');
     const requestId = 'card-'+Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
     const result = await tool('runtime.card.preview',{operation,input,expectedRevision:revision,requestId});
+    if (profile) {
+      // MCP orders object keys canonically. Compare the entire form, including
+      // the chosen method, without depending on the editor's property order.
+      const ordered = (v:unknown) => JSON.stringify(v,(_,item)=>item && typeof item==='object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(k=>[k,item[k]])) : item);
+      const reviewed=result.card;
+      if (reviewed.operation!==operation || reviewed.requestId!==requestId || reviewed.expectedRevision!==revision ||
+          ordered(reviewed.input)!==ordered(input)) throw new Error('CARD_SCOPE');
+      const {provider,model,observedModel}=profile;
+      if (![provider,model,observedModel].every(id=>typeof id==='string' && id)) throw new Error('MODEL_CHANGED');
+      const paid=input.method==='PAID_ECHO',save=operation==='orchestration.profile.save';
+      const details=save?'仅保存已验证的配置引用，不发送模型请求。':
+        paid?'短消息回显可能计费，费用未知，无人民币硬上限。仅 1 次 POST，最多 64 个输出 token，最多 45 秒。仅回显随机串，不发送项目内容，不调用工具。':
+        '免费查询模型元数据，仅 1 次 GET，不生成内容。';
+      el('profileReview').textContent='供应商 '+provider+' · 请求模型 '+model+' · 已核实模型 '+observedModel+'。'+details+
+        '不会自动重试或切换模式、模型。测试和保存均不授予执行权限。';
+      if (paid && !save) el('confirm').textContent='确认测试（可能计费）';
+    } else if (result.card.operation==='orchestration.profile.test' || result.card.operation==='orchestration.profile.save') {
+      throw new Error('REVIEW_REQUIRED');
+    }
     review(result.card);
   }
   const graph = (nodes:unknown) => {
@@ -285,34 +322,52 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
     pending = '';
     await refresh();
     show(result);
-    note('已回读原始回执。');
+    note(result.result?.status==='UNRESOLVED' && result.operation==='orchestration.profile.test'
+      ? '已回读原始请求。请查看连接结果，未核清时仅对账，不要重发。' : '已回读原始回执。');
   }
   async function execute(action:string) {
     if (action === 'confirm') {
       if (!card || card.projectId !== selected || pending || Number(card.expiresAt) <= Date.now())
         throw new Error('CARD_EXPIRED');
       const reviewed = card;
+      const paidTest=reviewed.operation==='orchestration.profile.test' && data(reviewed.input).method==='PAID_ECHO';
       forgetAdjustment();
       clearReview();
       pending = String(reviewed.requestId);
       set('request',pending);
       note('正在提交。若断连，请按原请求 ID 回读。');
       try {
-        await tool('runtime.card.submit',{card:reviewed},{requestId:pending,expectedRevision:reviewed.expectedRevision});
+        await tool('runtime.card.submit',{card:reviewed},{requestId:pending,expectedRevision:reviewed.expectedRevision},
+          selected,paidTest?55000:30000);
       } catch (error) {
         if (error instanceof Error && (['CARD_SCOPE','CARD_EXPIRED','CARD_STALE'].includes(error.message) ||
           (['orchestration.profile.test','orchestration.profile.save'].includes(String(reviewed.operation)) &&
             ['BINDING_REQUIRED','PROFILE_GRANT','PROFILE_CHECK','MODEL_CHANGED','RECONCILE_REQUIRED',
-              'REVISION_CONFLICT','FORBIDDEN'].includes(error.message)))) pending = '';
+              'REVISION_CONFLICT','FORBIDDEN','MODEL_BUDGET','MODEL_PROTOCOL','MODEL_AUTHORITY',
+              'MODEL_CREDENTIAL','MODEL_SCOPE'].includes(error.message)))) {
+          // Expiry or revocation can occur after the paid intent was recorded.
+          // Read that original request before clearing a refused submission.
+          if (paidTest) {
+            try {
+              await receipt();
+              return note(error.message+' · 已登记原始请求。请查看连接结果，未核清时仅对账，不要重发。');
+            }
+            catch (readError) {
+              if (readError instanceof Error && readError.message==='NOT_FOUND') pending='';
+            }
+          } else pending = '';
+        }
         throw error;
       }
       await receipt();
       if(reviewed.operation==='orchestration.profile.test'){
-        const {role,scope,checkId,bindingDigest}=data(reviewed.input);
+        const {role,scope,checkId,bindingDigest,method='GET_MODEL'}=data(reviewed.input);
         const info=await tool('orchestration.profile.inspect',{role,scope});
-        if(info.bindingDigest!==bindingDigest||info.connection?.checkId!==checkId)throw new Error('PROFILE_CHANGED');
+        if(info.bindingDigest!==bindingDigest || info.connection?.checkId!==checkId ||
+           info.connection.requestId!==reviewed.requestId || (info.connection.method??'GET_MODEL')!==method)
+          throw new Error('PROFILE_CHANGED');
         show(info);
-        note(info.connection.status==='VERIFIED'?'模型元数据已核实，可保存配置引用。':
+        note(info.connection.status==='VERIFIED'?(paidTest?'短消息回显已核实，费用未知。可单独保存配置引用。':'模型元数据已核实，可保存配置引用。'):
           info.connection.status==='REJECTED'?'连接未通过，请检查配置与权限。':'检查未核清。请保留回执，不要重发。');
       }
       return;
@@ -345,6 +400,7 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
       field('automatic').checked = false;
       set('choice','');
       set('control','PAUSE');
+      set('profileMethod','GET_MODEL');
       graph([]);
       show({});
       await refresh();
@@ -380,15 +436,23 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
       case 'saveProfile':
       case 'profile': {
         const role = JSON.parse(get('workflow')).roles.find((r:Data) => r.id === get('role'));
-        if (!role || role.route !== 'opencode') throw new Error('MODEL_ROLE');
+        if (!role || role.route !== 'opencode' ||
+            Object.keys(role).some(k=>!['id','route','profileId','tools','paths','reasoning'].includes(k)))
+          throw new Error('MODEL_ROLE');
         const scope = {dataClasses:get('classes').split(',').map(x => x.trim()).filter(Boolean),
           reservedCostMicros:get('cost') ? Number(get('cost')) : null};
         const current=await tool('orchestration.profile.inspect',{role,scope});
         if(action==='profile')return show(current);
-        const checkId=get('checkId');
-        if(!checkId)throw new Error('PROFILE_CHECK_ID');
+        const checkId=get('checkId'),method=get('profileMethod');
+        if(!/^[a-z0-9][a-z0-9-]{0,63}$/.test(checkId) || /^(sk-|glpat-).{16,}/.test(checkId))
+          throw new Error('PROFILE_CHECK_ID');
+        if(method!=='GET_MODEL' && method!=='PAID_ECHO')throw new Error('PROFILE_METHOD');
+        const last=current.connection;
+        if(action==='saveProfile' && (last?.status!=='VERIFIED' || last.checkId!==checkId ||
+            (last.method??'GET_MODEL')!==method || last.bindingDigest!==current.bindingDigest || last.expiresAt<=Date.now()))
+          throw new Error('PROFILE_CHECK');
         return preview(action==='testProfile'?'orchestration.profile.test':'orchestration.profile.save',
-          {role,scope,checkId,bindingDigest:current.bindingDigest});
+          {role,scope,checkId,bindingDigest:current.bindingDigest,...(method==='PAID_ECHO'?{method}:{})},current);
       }
       case 'saveTeam': return preview('orchestration.workflow.save',{draftRevision,workflow:JSON.parse(get('workflow'))});
       case 'diff':
@@ -502,7 +566,9 @@ function mountWidget(editBranch:typeof editWorkflowBranch) {
         const result = unpack(data(msg.params));
         if (Array.isArray(result?.projects)) options(result.projects.map((p:Data) => p.projectId));
         if (result?.card?.schema === 'runtime-action-card/v1' && result.card.projectId === anchor) {
-          if (result.card.operation==='orchestration.adjustment.decide')
+          if (result.card.operation==='orchestration.adjustment.decide' ||
+              (result.card.operation==='orchestration.profile.test' || result.card.operation==='orchestration.profile.save') &&
+                data(result.card.input).method==='PAID_ECHO')
             throw new Error('REVIEW_REQUIRED');
           selected = anchor;
           el('scope').textContent = selected;
@@ -528,7 +594,7 @@ textarea,pre{font:12px/1.6 ui-monospace,monospace;tab-size:2}textarea{min-height
 button{font-weight:560;cursor:pointer}button:hover,pre,#review{background:var(--wash)}button:disabled{cursor:wait;opacity:.5}
 .primary{background:var(--accent);color:light-dark(white,#082923)}.primary:hover{filter:brightness(.9);background:var(--accent)}
 pre{overflow:auto;padding:10px;max-height:280px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:7px}
-#note{font-size:13px;overflow-wrap:anywhere}#graph{padding-left:20px}#graph:empty,#result:empty{display:none}`;
+#note{font-size:13px;overflow-wrap:anywhere}#profileReview{overflow-wrap:anywhere}#graph{padding-left:20px}#graph:empty,#result:empty,#profileReview:empty{display:none}`;
 
 const layout = `
 <header><h1>EvoPilot Runtime</h1><small id="scope">项目工作流</small></header>
@@ -548,10 +614,14 @@ const layout = `
 <label>工作流 JSON<textarea spellcheck="false" id="workflow"></textarea></label>
 <label>OpenCode 角色 ID<input id="role"></label>
 <label>数据类别，用英文逗号分隔<input id="classes"></label>
-<label>预留费用，单位为百万分之一货币单位<input id="cost" type="number" min="1"></label>
+<label>任务预留费用，单位为百万分之一货币单位<input id="cost" type="number" min="1"></label>
 <label>受保护的连接检查 ID<input id="checkId"></label>
+<label>连接检查方式 <select id="profileMethod" autocomplete="off">
+<option value="GET_MODEL" selected>免费查询模型元数据（GET）</option>
+<option value="PAID_ECHO">短消息回显（POST，可能计费）</option></select></label>
+<p>短消息需单独授权，费用未知，无人民币硬上限。最多 1 次请求、64 个输出 token、45 秒。失败后不会自动切换。</p>
 <section><button data-action="profile">查看连接结果</button>
-<button data-action="testProfile">测试连接（仅读模型元数据）</button>
+<button data-action="testProfile">预览连接测试</button>
 <button data-action="saveProfile">保存已验证的配置引用</button></section>
 <section><button data-action="saveTeam">保存团队草稿</button>
 <button data-action="diff">检查已保存的差异</button><button data-action="activateTeam">审阅启用</button></section>
@@ -581,8 +651,8 @@ const layout = `
 <label>受保护的证据引用<input id="evidence"></label>
 <section><select id="choice" aria-label="发布决定"><option value="">请选择</option><option value="REJECT">拒绝</option><option value="APPROVE">批准</option></select>
 <button data-action="decision">查看候选与决定</button></section></details>
-<aside hidden id="review"><strong>待确认请求</strong><pre id="action"></pre>
-<section><button class="primary" data-action="confirm">确认提交</button><button data-action="dismiss">暂缓</button></section></aside>
+<aside hidden id="review"><strong>待确认请求</strong><p id="profileReview"></p><pre id="action"></pre>
+<section><button id="confirm" class="primary" data-action="confirm">确认提交</button><button data-action="dismiss">暂缓</button></section></aside>
 <label>原请求 ID<input id="request"></label><button data-action="receipt">回读原始回执</button>
 <pre id="result" aria-live="polite"></pre>`;
 

@@ -520,7 +520,7 @@ export async function openRegisteredBindings(configPath:string,workspaceId:strin
       if(stageId.startsWith('project.')){nativeExtension??=createNativeExtensionStageAdapter(store,configPath,{...connections,toolchainLockDigest:toolchain.lockDigest,toolchainManifestDigest:config.nativeToolchain!.digest,source:async(instance,stage,actor,signal)=>{signal.throwIfAborted();return stages!.source(instance,actor,stage);}});return nativeExtension;}
       if(stageId==='release-decision'){
         if(!services.authorityPolicy)reject('AUTHORITY_POLICY_UNAVAILABLE','Release admission requires the service authority policy',409);
-        release??=createReleaseStageAdapter(store,configPath,{platform:connections.platform,verification:stages.ci},services.releaseAuthority,services.authorityPolicy);return release;
+        release??=createReleaseStageAdapter(store,configPath,{platform:connections.platform,verification:stages.ci},services.releaseAuthority,services.authorityPolicy,services.releaseRejection);return release;
       }
       if(stageId==='publication'){publication??=createPublicationStageAdapter(store,configPath,{...connections,toolchainLockDigest:toolchain.lockDigest,toolchainManifestDigest:config.nativeToolchain!.digest},services.releaseAuthority);return publication;}
       if(stageId==='closure'){closure??=createClosureStageAdapter(store,configPath,{...connections,toolchainLockDigest:toolchain.lockDigest,toolchainManifestDigest:config.nativeToolchain!.digest});return closure;}
@@ -530,6 +530,10 @@ export async function openRegisteredBindings(configPath:string,workspaceId:strin
       async prepare(instance,stage,actor,signal){return(await current(signal,stage,instance)).prepare(instance,stage,actor,signal);},
       async dispatch(request,instance,permit,signal){return(await current(signal,request.stageId,instance)).dispatch(request,instance,permit,signal);},
       async inspect(request,instance,progress,actor,signal){return(await current(signal,request.stageId,instance)).inspect(request,instance,progress,actor,signal);},
+      verifyReleaseObservation(request,instance,observed,actor){
+        if(!release?.verifyReleaseObservation)reject('STAGE_ADAPTER_UNAVAILABLE','Original release observer is required',409);
+        release.verifyReleaseObservation(request,instance,observed,actor);
+      },
       async reconcileAdvance(request,instance,progress,actor,signal){
         const adapter=await current(signal,request.stageId,instance);
         if(!adapter.reconcileAdvance)reject('RECONCILE_ORIGINAL_REQUEST','Selected native adapter has no read-only original-receipt recovery',409);

@@ -18,6 +18,10 @@ Runtime 管理项目定义、目标、Target、实例、执行门禁、回执和
 
 [项目卡片](docs/zh-CN/runtime-v011-preview.md#项目卡片回读)在回填前校验已保存的 YAML，读取失败时保留当前编辑内容。
 
+[模型连接卡片](docs/zh-CN/runtime-v011-preview.md#profile-check-01)默认使用免费查询。也可单独选择发送一条可能计费的短消息。免费查询失败时不会自动发消息。
+
+负责人驳回发布后，[UI-08](docs/zh-CN/runtime-v011-preview.md#ui-08) 核对此次请求已结束，发布仍被阻断。
+
 [UI-10](docs/zh-CN/runtime-v011-preview.md#ui-10-draft) 在 Desktop 上核验两组草稿。合法定义经不同方式编辑后须符合预期语义。含未知字段的草稿须保留该字段，服务须拒绝启用。
 
 OpenCode Worker 支持千问的工具流分片。只有同一索引已绑定有效工具 ID 后，才接受后续空 ID。详见[工具流校验](docs/zh-CN/runtime-v011-preview.md#stream-01-工具流校验)。

@@ -202,6 +202,44 @@ class PreparationTest(PrivateTest):
         self.assertEqual(sorted(k for layer,ids in policy['layers'].items() if layer!='L0' for k in ids),
                          sorted(contract['pre']+contract['post']+['R3-'+k for k in contract['requiredSubscenarios']]))
 
+    def test_ui08_release_rejection_requires_current_pins_and_no_outstanding_operations(self):
+        import acceptance_v011
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        contract = acceptance_v011.registry()
+        for doc, change in (
+                (policy['ui08Scope'], dict(paths=[])),
+                (policy['ui08Acceptance'], dict(phase='UNKNOWN')),
+                (roadmap['ui08Acceptance'], dict(terminal=False)),
+                (roadmap['ui08Acceptance'], dict(automaticRetry=True)),
+                (target, dict(ui08DecisionDigest='')),
+                (contract['ui08Acceptance'], dict(publicationAttempts=False)),
+                (contract['ui08Acceptance'], dict(pendingOperations=1)),
+                (contract['memoryInputs'], {'test/e2e-v0/product_v011.py': '0' * 64}),
+                (contract['ui08Inputs'], {'test/e2e-v0/product_v011.py': '0' * 64})):
+            with self.subTest(change=change), patch.dict(doc, change), self.assertRaises(ValueError):
+                current.check_ui10(policy, roadmap, target, contract)
+
+    def test_profile_check_only_accepts_one_explicit_paid_echo_and_scoped_rotation(self):
+        import acceptance_v011
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        contract = acceptance_v011.registry()
+        for doc, change in (
+                (policy['profileCheckScope'], dict(paths=[])),
+                (policy['profileCheckAcceptance'], dict(default='PAID_ECHO')),
+                (roadmap['profileCheckAcceptance'], dict(requests=True)),
+                (roadmap['profileCheckAcceptance'], dict(revokeBeforeReplace=False)),
+                (target, dict(profileCheckDecisionDigest='')),
+                (contract['profileCheckAcceptance'], dict(tools=True)),
+                (contract['profileCheckAcceptance'], dict(liveProvider=False)),
+                (contract['profileCheckAcceptance'], dict(revokeVendorKey=True)),
+                (contract['profileCheckInputs'], {'test/e2e-v0/product_v011.py': '0' * 64})):
+            with self.subTest(change=change), patch.dict(doc, change), self.assertRaises(ValueError):
+                current.check_ui10(policy, roadmap, target, contract)
+
     def test_ui10_policy_rejects_scope_and_observation_drift(self):
         import acceptance_v011
         policy = current.read(current.ROOT / 'governance/roadmap-v011.json')

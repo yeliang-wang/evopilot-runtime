@@ -9,9 +9,11 @@ import {configuredPlatform,readIntegrationConfiguration,type PlatformRegistratio
 import {validateResourceDefinition,type BindingConnections} from './bindings.js';
 import {validateCandidateInput,type CandidateInput} from './artifacts.js';
 import {releaseDocuments,type DocumentObservation,type ReleaseDocument} from './documents.js';
-import type {AuthorityPolicyProvider} from './authority.js';
+import type {AuthorityPolicyProvider,createAuthorityService} from './authority.js';
 
-const ID='runtime-release-admission-v1',ADAPTER_DIGEST=valueDigest({id:ID,documents:'runtime-release-documents/v1',material:'runtime-release-material/v1',decision:'separate-exact-authority',publication:false});
+export const RELEASE_ADAPTER_ID='runtime-release-admission-v1';
+const ID=RELEASE_ADAPTER_ID,ADAPTER_DIGEST=valueDigest({id:ID,documents:'runtime-release-documents/v1',material:'runtime-release-material/v1',decision:'separate-exact-authority',publication:false});
+export type ReleaseRejectionResolver=ReturnType<typeof createAuthorityService>['resolveReleaseRejection'];
 const same=(a:unknown,b:unknown)=>canonical(a)===canonical(b);
 /** All transitive gates, including required project extensions, stay mandatory. */
 export function releasePredecessors(instance:LifecycleInstance,current=true){
@@ -57,7 +59,7 @@ export function readReleaseMaterial(store:RuntimeStore,instance:LifecycleInstanc
   const v=originalRequest(store,instance,'verification');if(v.id!==p.verificationRequestId||v.digest!==p.verificationRequestDigest)reject('CORRUPT_RELEASE_MATERIAL','Original verification request differs',503);
   if(current&&Date.parse(r.deadlineAt)<=Date.now())reject('RELEASE_MATERIAL_EXPIRED','The original release-stage evidence expired',409);return m;
 }
-export function createReleaseStageAdapter(store:RuntimeStore,configPath:string,connections:Pick<BindingConnections,'platform'>&{verification:StageAdapter},resolveRelease:(instance:LifecycleInstance,actor:Principal)=>ReleaseAuthority|undefined,policies:AuthorityPolicyProvider):StageAdapter{
+export function createReleaseStageAdapter(store:RuntimeStore,configPath:string,connections:Pick<BindingConnections,'platform'>&{verification:StageAdapter},resolveRelease:(instance:LifecycleInstance,actor:Principal)=>ReleaseAuthority|undefined,policies:AuthorityPolicyProvider,resolveRejection?:ReleaseRejectionResolver):StageAdapter{
   function config(instance:LifecycleInstance,actor:Principal){
     authorize(actor,instance.pins.projectId,'read');const c=readIntegrationConfiguration(configPath,store.workspaceId),role='config.release-decision.evidencePolicyRef';
     const resource=c.resources.find(r=>r.projectId===instance.pins.projectId&&r.role===role&&r.ref===atPath(instance.definition.semantic,role));
@@ -72,9 +74,13 @@ export function createReleaseStageAdapter(store:RuntimeStore,configPath:string,c
     const verification=originalRequest(store,instance,'verification');
     if(verification.id!==p.verificationRequestId||verification.digest!==p.verificationRequestDigest||!same(candidate(store,instance,p.binding,p.commit),p.candidateInput))reject('RELEASE_EVIDENCE_CHANGED','Original verification or candidate changed',409);return{p,verification};
   }
-  async function verify(r:StageRequest,instance:LifecycleInstance,actor:Principal,signal:AbortSignal){
-    const{p,verification}=original(r,instance,actor),progress=store.object(r.projectId,'stage-progress',verification.id) as StageProgress|null;
+  function retainedVerification(instance:LifecycleInstance,verification:StageRequest){
+    const progress=store.object(verification.projectId,'stage-progress',verification.id) as StageProgress|null;
     if(!progress||!progress.terminal||progress.phase!=='COMPLETE'||progress.requestId!==verification.id||valueDigest(progress.observation?.outcome)!==instance.stages.verification.outcomeDigest)reject('RELEASE_EVIDENCE_REQUIRED','Original verification completion must be retained',409);
+    return progress;
+  }
+  async function verify(r:StageRequest,instance:LifecycleInstance,actor:Principal,signal:AbortSignal){
+    const{p,verification}=original(r,instance,actor),progress=retainedVerification(instance,verification);
     const observed=await connections.verification.inspect(verification,instance,progress,actor,signal);signal.throwIfAborted();
     if(observed.phase!=='COMPLETE'||observed.requestId!==verification.id||observed.inputDigest!==verification.inputDigest||observed.adapterDigest!==verification.plan.adapterDigest||valueDigest(observed.outcome)!==instance.stages.verification.outcomeDigest)reject('RELEASE_VERIFICATION_CHANGED','Original verification no longer independently passes',409);
     return p;
@@ -82,8 +88,31 @@ export function createReleaseStageAdapter(store:RuntimeStore,configPath:string,c
   function observation(r:StageRequest,p:ReleaseParameters,complete:boolean,digest?:string):StageObservation{
     return{requestId:r.id,inputDigest:r.inputDigest,adapterDigest:ADAPTER_DIGEST,phase:complete?'COMPLETE':'RUNNING',handle:{releaseRequestId:r.id},outcome:{requestId:r.id,inputDigest:r.inputDigest,receiptRef:'runtime:release-stage/'+r.id,status:complete?'COMPLETE':'RUNNING',expiresAt:r.deadlineAt,checks:complete?p.expectedChecks.map(id=>({id,status:'PASS',evidenceRef:digest!})):[]}};
   }
+  function rejection(r:StageRequest,instance:LifecycleInstance,verification:StageRequest,actor:Principal):StageObservation|undefined{
+    const refusal=resolveRejection?.(r,instance,actor);
+    if(!refusal)return;
+    retainedVerification(instance,verification);
+    const receiptRef='runtime:release-rejected/'+refusal.decisionRef+'/'+refusal.materialDigest;
+    return{requestId:r.id,inputDigest:r.inputDigest,adapterDigest:ADAPTER_DIGEST,phase:'FAILED',handle:{releaseRequestId:r.id},
+      outcome:{requestId:r.id,inputDigest:r.inputDigest,receiptRef,status:'FAILED',expiresAt:r.deadlineAt,checks:[]}};
+  }
+  // Called synchronously inside the observer transaction after all asynchronous
+  // checks. Never accept a replacement decision, even another explicit REJECT.
+  function verifyReleaseObservation(r:StageRequest,instance:LifecycleInstance,observed:StageObservation,actor:Principal){
+    const {p,verification}=original(r,instance,actor);
+    if(observed.phase==='FAILED'){
+      const expected=rejection(r,instance,verification,actor);
+      if(!expected||!same(observed,expected))reject('AUTHORITY_CHANGED','Exact rejection changed before observation commit',409);
+      return;
+    }
+    const grant=resolveRelease(instance,actor),material=readReleaseMaterial(store,instance);
+    if(!grant||!same(observed,observation(r,p,true,valueDigest({materialDigest:material.digest,decisionRef:grant.decisionRef}))))
+      reject('AUTHORITY_CHANGED','Exact approval changed before observation commit',409);
+  }
   async function inspect(r:StageRequest,instance:LifecycleInstance,_progress:StageProgress,actor:Principal,signal:AbortSignal):Promise<StageObservation>{
-    const{p}=original(r,instance,actor);signal.throwIfAborted();
+    const{p,verification}=original(r,instance,actor);signal.throwIfAborted();
+    const refused=rejection(r,instance,verification,actor);
+    if(refused)return refused;
     if(!store.object(r.projectId,'release-stage-material',r.id))return observation(r,p,false);
     const material=readReleaseMaterial(store,instance),grant=resolveRelease(instance,actor);
     if(!grant)return observation(r,p,false);
@@ -95,6 +124,7 @@ export function createReleaseStageAdapter(store:RuntimeStore,configPath:string,c
   async function execute(r:StageRequest,instance:LifecycleInstance,permit:()=>Promise<Principal>,signal:AbortSignal){
     let actor=await permit();const{p}=original(r,instance,actor);
     if(!store.object(r.projectId,'release-stage-material',r.id)){
+      if(store.object(r.projectId,'instance-release',instance.id))reject('RELEASE_MATERIAL_REQUIRED','A recorded decision requires its original retained material',409);
       await verify(r,instance,actor,signal);
       const documents=await connections.platform(p.binding).documents(actor,{commit:p.commit,documents:p.documentation},signal);
       actor=await permit();original(r,instance,actor);signal.throwIfAborted();
@@ -112,5 +142,5 @@ export function createReleaseStageAdapter(store:RuntimeStore,configPath:string,c
     if(!same(v.candidateInput,candidateInput))reject('RELEASE_EVIDENCE_CHANGED','Verification did not consume the original candidate',409);
     const p:ReleaseParameters={binding,commit,candidateInput,documentation:c.documentation,evidencePolicyDigest:evidencePolicyDigest(c.resource),bindingContextDigest:c.policy.bindingContextDigest,verificationRequestId:verification.id,verificationRequestDigest:verification.digest,predecessors,expectedChecks:instance.definition.nodes.find(n=>n.id===stageId)!.checks};
     return{adapterId:ID,adapterDigest:ADAPTER_DIGEST,action:'base.release-decision',bindingDigest:valueDigest(p),parameters:p as unknown as Record<string,unknown>};
-  },dispatch:execute,inspect,advance:(r,i,_p,permit,signal)=>execute(r,i,permit,signal)};
+  },dispatch:execute,inspect,verifyReleaseObservation,advance:(r,i,_p,permit,signal)=>execute(r,i,permit,signal)};
 }

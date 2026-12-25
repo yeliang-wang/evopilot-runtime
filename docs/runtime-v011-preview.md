@@ -46,6 +46,30 @@ The retrospective uses the service timestamps on `task-prepared`, the first acce
 
 After a timeout or reconnect, use `runtime.receipt.read` with the original `requestId`, then `orchestration.operation.inspect` with `operationId`. Keep conflicting writes on hold. Never redispatch on lease expiry or an uncertain outcome. Reconcile via `orchestration.task.reconcile` with the same operation ID only after independent terminal readback and a protected `task-proof` from a separate verifier with `decision.record`. A host report or process exit alone cannot settle the task.
 
+## PROFILE-CHECK-01
+
+Start with a verified OpenCode registration. Inspect the role and project scope. The card defaults to a free single-model lookup. Use that mode only when the operator knows the exact endpoint is free. Failure never sends a paid message.
+
+For a provider that supports chat, explicitly select the paid message option. Check the provider, requested and observed model, selected role and potential charge. Confirm the preview only if they match. Runtime sends one random echo challenge without project data or tools. The limit is 64 **output** tokens and 45 seconds. Input tokens may also be billed. There is no guaranteed currency ceiling. A missing price stays unknown.
+
+An operator must provision a separate private `runtime-profile-check/v2` record at the check path described below. Use the v1 identity, revision, check ID, binding digest and expiry fields with these limits.
+
+```json
+{
+  "method": "PAID_ECHO",
+  "maxRequests": 1,
+  "maxOutputTokens": 64,
+  "timeoutMs": 45000,
+  "maxCostMicros": null
+}
+```
+
+Keep the check separate from task budgets. A hard cost limit cannot be satisfied by an unknown price. The signed preview, the one-use grant and the binding must agree. The card includes `method` on both test and save. Read back the original request and inspect the matching usage ledger. Save separately only for the same current `VERIFIED` result. Never reuse a check ID, submit a raw key or retry a lost response.
+
+For an unresolved paid request, stop and check the original provider result. An independent reviewer uses the v2 proof and the existing reconciliation operation after the deadline. Record the original intent and ledger digests and any actual usage. Closing an uncertain check does not make it a successful test. See [migration and rollback](runtime-v011-migration.md#moving-to-explicit-message-checks).
+
+For paid reconciliation the protected `runtime-profile-check-proof/v2` includes the original workspace, project, check ID, binding and permit digests, original request ID, reviewer ID and revision, observation time and evidence digest. Include `method: PAID_ECHO`, `requestDigest`, `ledgerDigest`, `providerRequestDigest`, `inputTokens`, `outputTokens`, `tokens`, `costMicros` and `outcome`. Use `NO_EFFECT` only with independent evidence of no effect and null provider reference, usage and cost. `BILLED` requires the provider request digest and token breakdown. Use `REJECTED` for a confirmed refusal. Never infer any of these from a timeout. Read the matching `profileLedger` through `orchestration.profile.inspect` when the binding is current.
+
 ## Protected connections and retries
 
 For an existing verified OpenCode registration, inspect the role and scope first. An operator can authorize one metadata request for that exact `bindingDigest`. Place a private `profile-check` record in the service data root, named `profile-check-<digest>.json`. The file name uses the hex SHA-256 of the canonical JSON array `[workspaceId,projectId,checkId]`. Use schema `runtime-profile-check/v1` with `checkId`, `workspaceId`, `projectId`, `principalId`, `principalRevision`, `bindingDigest`, `expiresAt` in epoch milliseconds, `method` set to `GET_MODEL`, `maxRequests` set to 1 and `maxCostMicros` set to 0. Only authorize a known free endpoint.
@@ -88,6 +112,10 @@ Runtime can run as a background service on the current Mac. Use the CLI or a gen
 - EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
 
 Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) retain real Desktop cards and disconnect recovery. Pair eight R3 checks with their parent cases. The 113 pre-publication cases include SELF-01 for first production registration and release preparation, and [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.
+
+### UI-08
+
+After rejecting the exact candidate, read the original receipt and inspect the release-decision stage. The rejection receipt confirms the choice. The service separately records FAILED with reason RELEASE_REJECTED once it verifies the current decision and its material. Publication stays pending with zero attempts. If the stage remains UNKNOWN, reconcile the original request. Keep it blocked until the outcome is known. Reloading an old card cannot reopen the review.
 
 ### LLM-08 fallback checks
 

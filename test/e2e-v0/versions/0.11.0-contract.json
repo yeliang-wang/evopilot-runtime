@@ -282,8 +282,8 @@
     "RET-18"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "3b7b6e96c8d693ee3fa96577e1f915a7ea9f565ac1c12120a3718f3f65ed5609",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "39152562f2c045cdf940925a9a9fd84ae65eb3673abaf7e0520509509973642f",
+    "governance/acceptance-v011.json": "bc1e3fc0a8b79ff9a44116149a14aa9fb71be63309131144beadf9642c131010",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "8aaa54ee687e497d58cb96f32ac6de612e45d80826f8f9f376b0d3f8ebf284a1",
     "test/e2e-v0/profiles/acceptance-v011.json": "3524672d5ed86aa32215e0e6737bcd9744f3b036b41ef3a132b560f9f20bfa9f",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
@@ -677,5 +677,39 @@
     "test/e2e-v0/product_v011.py": "441e463c8a1af609e12c5578e8d3d91b9faa98930af2b378d7fdb5c1e52c9542",
     "test/test-common/e2e/runner/acceptance_v011.py": "7f554cb77a4b4e721650b0703ae95079bfd00f0404ec9622295ef6aeae93211d",
     "test/ci/release-acceptance-v011.test.py": "6f9409dcfaf6ecd465e14ccc1734caffffca7f0934134ca12f9336d6b3b58828"
+  },
+  "ui08Acceptance": {
+    "caseId": "UI-08",
+    "decision": "REJECT",
+    "stage": "release-decision",
+    "phase": "FAILED",
+    "terminal": true,
+    "exactMaterial": true,
+    "automaticRetry": false,
+    "publicationAttempts": 0,
+    "pendingOperations": 0
+  },
+  "ui08Inputs": {
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "e26e5c2ff6fe098003214781512d857f19fcdc6a1611a91bcc9cb1b12b0bcf00",
+    "test/e2e-v0/product_v011.py": "082830204b9547261d1ce663aa92c24b17330a8f69d2255e5b7c2d3d42423d96",
+    "test/ci/release-acceptance-v011.test.py": "81a984c2f625e0728551bbd95fcfa446c966e2bfd0efc1413197dab28af080a5"
+  },
+  "profileCheckAcceptance": {
+    "default": "GET_MODEL",
+    "optIn": "PAID_ECHO",
+    "requests": 1,
+    "maxOutputTokens": 64,
+    "timeoutMs": 45000,
+    "automaticFallback": false,
+    "tools": false,
+    "liveProvider": true,
+    "revokeBeforeReplace": true,
+    "revokeVendorKey": false
+  },
+  "profileCheckInputs": {
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "8aaa54ee687e497d58cb96f32ac6de612e45d80826f8f9f376b0d3f8ebf284a1",
+    "test/e2e-v0/product_v011.py": "95098edba3fe1d26304497dc776b2ba6d6db71c035d533ee4dd2ffc45c0b9149",
+    "test/test-common/e2e/runner/acceptance_v011.py": "12c5e069586b882daee6f1e8cbbf942677b9c9da6431e51d14fed38f4795967b",
+    "test/ci/release-acceptance-v011.test.py": "50e4fd29cfe833ba76065ddc94ea8a34e9b4aeeffe10b012d4dd3880531c83af"
   }
 }

@@ -208,3 +208,11 @@ Do not copy identities, credentials, tickets or journals into source control.
 Use `python3 -B tools/release/controller/index.py e2e select --version 0.11.0 --binding "$BINDING" --evidence-dir "$EVIDENCE"` to verify the distribution and inspect the plan. Each of the 15 low-risk cases requires independent review of original evidence. With no trusted history execute the full set. Report executed, inherited and covered cases separately. All 24 new cases require first-hand verification. DEL-04 also requires a cross-session report readback on the downloaded package. Keep all independent pairings.
 
 Run `node test/regression/runtime-v011-m11.test.mjs --card-smoke` for a local Chromium and MCP check. Use `--card-plan` with a protected isolated plan for a candidate journey. Retain five Desktop card cases, seven original-package browser cases and three required screenshots. Simulated connections and migration fixtures carry no live credit.
+
+### UI-08
+
+Compare the original rejection receipt and the independent terminal observation with the exact stage, candidate, decision and material. Inspect the complete project ledger for nonterminal requests, queued or claimed intents and unmatched receipts. Reject any unexplained revision or publication attempt. A zero in a summary does not prove cleanup. See the [rejection ADR](runtime-v011-release-rejection.md).
+
+### PROFILE-CHECK-01
+
+UI-03 binds a live one-message check to its own grant, signed card previews, independent provider observation, usage ledger and saved reference. AUTH-06 requires a refusal under the old registration before a replacement can count. Retain the provider keys. Deny stale references after restart. Verify the [current boundaries](runtime-v011-profile-check.md) before collecting either case. An offline run contributes no live credit.

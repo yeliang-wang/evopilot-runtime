@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import hashlib
 from http.client import HTTPException
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -108,7 +109,8 @@ def inventory(folder, case):
 # These checks use an installed candidate and an independent service transcript.
 # Development-only DOM fixtures cannot establish a Desktop or browser observation.
 CARD_ROUTES = {
-    'UI-03': ('confirm/orchestration.profile.test', 'confirm/orchestration.profile.save',
+    'UI-03': ('testProfile/orchestration.profile.test', 'confirm/orchestration.profile.test',
+              'saveProfile/orchestration.profile.save', 'confirm/orchestration.profile.save',
               'profile/orchestration.profile.inspect'),
     'UI-04': ('confirm/orchestration.workflow.save', 'diff/orchestration.workflow.validate',
               'team/orchestration.workflow.inspect'),
@@ -154,9 +156,37 @@ def qualification_contract(rows):
                 and ('capture.png' in row['evidence']) == (key in ('UI-01', 'UI-02', 'UI-10')),
                 'Wrong UI evidence boundary: ' + key)
         if automatic or key in HOST_ROUTES:
-            require(row['evidence'] == ['native.json', 'audit.json', 'card.json' if automatic else 'host.json']
+            files = ['native.json', 'audit.json', 'card.json' if automatic else 'host.json']
+            if key == 'UI-03':
+                files.extend(('profile-check.json', 'echo.json'))
+                require(row['native'].get('method') == 'PAID_ECHO' and row['native'].get('initialMethod') == 'GET_MODEL'
+                        and row['native'].get('explicitSelection') is True and row['native'].get('chargeWarning') is True
+                        and row['audit'].get('providerReply') == '@responseDigest'
+                        and row['audit'].get('providerRequest') == '@providerRequestDigest'
+                        and row['audit'].get('verifiedBinding') == '@bindingDigest'
+                        and all(row['audit'].get(k) == ':sha' for k in ('receiptDigest', 'ledgerDigest'))
+                        and all(matches(row['audit'].get(k), 0, {}) for k in (
+                            'logSecrets', 'plaintextKeys', 'artifactSecrets', 'taskBudgetDebits', 'executionGrants')),
+                        'UI-03 requires an explicit paid check with independent receipts, ledger and provider readback')
+            if key == 'UI-08':
+                files.append('rejection.json')
+                require(row['native'].get('action') == 'reject' and row['native'].get('replayError') == 'CARD_STALE'
+                        and row['audit'].get('rejected') == '@candidate'
+                        and all(row['audit'].get(k) == ':sha' for k in ('observationRef', 'ledgerDigest')),
+                        'UI-08 requires explicit rejection and the original service records')
+            require(row['evidence'] == files
                     and row['audit'].get('observedTrace') == '@traceSha256',
                     'Missing original event transcript: ' + key)
+    rotation = cases['AUTH-06']
+    require(rotation['kind'] == 'live' and rotation['origin'] == 'credential-store'
+            and rotation['evidence'] == ['native.json', 'audit.json', 'developer.json', 'developer-grant.json',
+                                         'rotation.json']
+            and rotation['native'].get('oldDenial') == 'MODEL_CREDENTIAL'
+            and rotation['audit'].get('rotationDigest') == ':sha'
+            and rotation.get('compare') == ['oldKeyRefDigest != developerKeyRefDigest', 'oldBinding != developerBinding']
+            and all(matches(rotation['audit'].get(k), 0, {}) for k in (
+                'oldUses', 'foreignUses', 'replaysSent', 'aliasUses', 'modelFallbacks', 'providerMutations', 'dailyMutations')),
+            'AUTH-06 requires scoped revocation, distinct protected credentials and replay denials')
     require(cases['AUTH-05']['kind'] == 'fault' and cases['LLM-08']['kind'] == 'live'
             and cases['LLM-08']['native'].get('firstOutcome') == 'FAILED'
             and cases['DEL-04']['audit'].get('recoveredReport') == '@reportDigest'
@@ -221,6 +251,226 @@ def _verify_journey(folder, native, pins, receipts):
             require(actions[cursor:cursor+2] == ['confirm/runtime.receipt.read', 'confirm/runtime.status'],
                     'Missing original confirmation receipt')
             cursor += 2
+    return events
+
+
+def _verify_ui03(folder, native, audit, events, receipts):
+    """Join the original one-shot permit, durable ledger and HTTP MCP replies without retaining a body."""
+    f, a = native['facts'], audit['facts']
+    proof, echo = (read_json(folder / name) for name in ('profile-check.json', 'echo.json'))
+    subject = {k: native[k] for k in SUBJECT}
+    require(set(proof) == {'schema', 'subject', 'rpc', 'test', 'observed', 'save', 'ledger'}
+            and proof['schema'] == 'runtime-ui03-profile-check/v1' and proof['subject'] == subject,
+            'UI-03 missing original profile records')
+    test, observed, save, ledger, rpc = (proof[k] for k in ('test', 'observed', 'save', 'ledger', 'rpc'))
+    require(set(rpc) == {'test', 'testRead', 'save', 'saveRead'}
+            and canonical_sha(dict(test=test, observed=observed, save=save)) == 'sha256:' + a['receiptDigest']
+            and canonical_sha(ledger) == 'sha256:' + a['ledgerDigest'],
+            'UI-03 independent receipt or ledger mismatch')
+    common = dict(workspaceId=f['workspaceId'], projectId=f['projectId'], principalId=f['principalId'],
+                  principalRevision=f['principalRevision'], checkId=f['checkId'], bindingDigest='sha256:' + f['bindingDigest'],
+                  method='PAID_ECHO', maxRequests=1, maxOutputTokens=64, timeoutMs=45000, maxCostMicros=None)
+    expires = test['result']['expiresAt']
+    permit = dict(common, schema='runtime-profile-check/v2', expiresAt=expires)
+    permit_digest = canonical_sha(permit)
+    request, challenge = ledger['requestDigest'], ledger['challengeDigest']
+    require(all(isinstance(d, str) and re.fullmatch('sha256:[a-f0-9]{64}', d) for d in (request, challenge))
+            and len({request, challenge, 'sha256:' + f['responseDigest'], 'sha256:' + f['providerRequestDigest']}) == 4,
+            'UI-03 missing or reused provider identifiers')
+    usage = {k: echo[k] for k in ('inputTokens', 'outputTokens', 'tokens')}
+    require(all(matches(v, ':positive', {}) and v <= 2**53 - 1 for v in usage.values())
+            and usage['outputTokens'] <= 64 and usage['tokens'] == usage['inputTokens'] + usage['outputTokens'],
+            'UI-03 invalid or incomplete provider usage')
+    # Independent observer hashes the original request, reply and returned text.
+    # The echoed value is checked against the pre-dispatch challenge without exporting either.
+    reply = dict(usage, responseDigest='sha256:' + f['responseDigest'], costMicros=None, http=200,
+                 providerRequestDigest='sha256:' + f['providerRequestDigest'], observedModel=f['observedModel'])
+    expected = dict(reply, schema='runtime-ui03-provider/v1', subject=subject, origin='model-service',
+                    receiptId=echo['receiptId'], sentAt=echo['sentAt'], receivedAt=echo['receivedAt'],
+                    provider=f['provider'], requestedModel=f['model'], checkId=f['checkId'], protocol='openai-chat',
+                    method='POST', path='/chat/completions', content='synthetic', stream=False, tools=0,
+                    requests=1, redirects=0, retries=0, fallbacks=0, maxOutputTokens=64, finishReason='stop',
+                    requestDigest=request, echoDigest=challenge)
+    require(canonical_sha(echo) == canonical_sha(expected), 'UI-03 independent provider readback mismatch')
+    deadline, checked = ledger['deadline'], ledger['checkedAt']
+    require(all(type(n) is int and 0 < n <= 2**53 - 1 for n in (deadline, checked, expires)),
+            'UI-03 invalid grant or request interval')
+    initial = dict(common, schema='runtime-profile-ledger/v1', permitDigest=permit_digest,
+                   requestId=f['testRequest'], requestDigest=request, challengeDigest=challenge, deadline=deadline,
+                   status='UNRESOLVED', checkedAt=None, **dict.fromkeys(reply))
+    require(canonical_sha(ledger) == canonical_sha(dict(initial, status='VERIFIED', checkedAt=checked, **reply)),
+            'UI-03 grant, billing or provider result differs from the dedicated ledger')
+    profile = dict(profileId=f['profile'], roleId=f['roleId'], expiresAt=expires)
+    intent = dict(initial, **profile, ledgerDigest=canonical_sha(initial), receiptId=None)
+    connection = dict(ledger, **profile, ledgerDigest=canonical_sha(ledger), receiptId=observed['requestId'])
+    saved = dict(profile, checkId=f['checkId'], bindingDigest=common['bindingDigest'], permitDigest=permit_digest,
+                 method='PAID_ECHO', checkDigest=canonical_sha(connection), ledgerDigest=canonical_sha(ledger))
+    revision = test['revision']
+    require(matches(revision, ':positive', {}) and test['requestDigest'] != save['requestDigest']
+            and observed['requestDigest'] == canonical_sha(dict(operation='profile-check-result',
+                projectId=f['projectId'], input=connection))[7:], 'UI-03 missing original result receipt')
+    for i, (row, request_id, operation, result) in enumerate((
+            (test, f['testRequest'], 'orchestration.profile.test', intent),
+            (observed, observed['requestId'], 'profile-check-result', connection),
+            (save, f['saveRequest'], 'orchestration.profile.save', saved))):
+        require(matches(row['requestDigest'], ':sha', {}) and canonical_sha(row) == canonical_sha(dict(
+            requestId=request_id, operation=operation, projectId=f['projectId'], principalId=f['principalId'],
+            revision=revision+i, requestDigest=row['requestDigest'], at=row['at'], result=dict(result, releaseAuthorized=False))),
+            'UI-03 wrong permit, principal, mode, status, revision or saved binding')
+    # Match the signed preview path and the exact two service receipts read
+    # through HTTP MCP. No signed form or credential is exported in the trace.
+    relevant = [e for e in events if e['operation'] in (
+        'orchestration.profile.test', 'orchestration.profile.save', 'runtime.receipt.read')]
+    require([e['action'] for e in relevant] == ['testProfile', 'confirm', 'confirm', 'saveProfile', 'confirm', 'confirm']
+            and not any(e['action'] == 'replay' for e in events), 'UI-03 unexpected preview, retry or replay')
+    for index, key, row in ((1, 'test', test), (2, 'testRead', test), (4, 'save', save), (5, 'saveRead', save)):
+        packet = json.dumps(dict(requestId=rpc[key], result=row), sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+        reply_bytes = json.dumps(dict(content=[dict(type='text', text=packet)]), separators=(',', ':'), ensure_ascii=False)
+        require(hashlib.sha256(reply_bytes.encode()).hexdigest() == relevant[index]['responseSha256'],
+                'UI-03 unbound HTTP MCP submission or receipt readback')
+    def ms(row):
+        return round(timestamp(row['at']).timestamp() * 1000)
+
+    sent, received = (timestamp(echo[k]).timestamp() * 1000 for k in ('sentAt', 'receivedAt'))
+    require(ms(relevant[0]) <= ms(test) <= sent <= received <= checked <= ms(observed)
+            <= ms(relevant[1]) <= ms(relevant[3]) <= ms(save) <= ms(relevant[4]) < expires
+            and checked <= deadline <= min(expires, ms(test) + 45000),
+            'UI-03 missing pre-dispatch intent, timely observation or valid separate save')
+    receipts.extend((f['checkId'], f['testRequest'], f['saveRequest'], observed['requestId'],
+                     f['providerRequestDigest'], echo['receiptId'], *rpc.values()))
+
+
+def _ui08_replies(events, rpc, receipt, replay_error):
+    # Reconstruct the original MCP envelopes without exporting a signed card.
+    def encoded(data, *, ordered=False):
+        return json.dumps(data, ensure_ascii=False, separators=(',', ':'), sort_keys=not ordered)
+
+    require(set(rpc) == {'confirm', 'read', 'replay'}, 'UI-08 missing MCP reply identifiers')
+    selected = [e for e in events if e['action'] == 'replay' or e['operation'] == 'runtime.receipt.read'
+                or (e['operation'] == 'lifecycle.authority.record' and e['action'] == 'confirm')]
+    require([(e['action'], e['operation']) for e in selected] == [
+        ('confirm', 'lifecycle.authority.record'), ('confirm', 'runtime.receipt.read'),
+        ('replay', 'lifecycle.authority.record')]
+        and selected[0]['requestSha256'] == selected[2]['requestSha256']
+        and timestamp(receipt['at']) <= timestamp(selected[0]['at']), 'UI-08 missing or different replay')
+    for event, role in zip(selected, ('confirm', 'read', 'replay')):
+        packet = dict(requestId=rpc[role])
+        if role == 'replay':
+            packet['error'] = dict(code=replay_error,
+                                   message='Read the original receipt and review the current project revision')
+        else:
+            packet['result'] = receipt
+        reply = dict(content=[dict(type='text', text=encoded(packet, ordered=role == 'replay'))])
+        if role == 'replay':
+            reply['isError'] = True
+        require(hashlib.sha256(encoded(reply, ordered=True).encode()).hexdigest() == event['responseSha256'],
+                'UI-08 unbound rejection, readback or stale-card response')
+
+
+def _ui08_ledger(proof, audit, stage_id):
+    ledger, facts = proof['ledger'], audit['facts']
+    require(set(ledger) == {'releaseDecisions', 'stage-request', 'stage-progress', 'stage-execution-intent',
+                            'audit', 'receipts'}
+            and ledger['releaseDecisions'] == [proof['decision']['ref']]
+            and canonical_sha(ledger) == 'sha256:' + facts['ledgerDigest'], 'UI-08 incomplete ledger')
+    requests, progress, intents = (ledger[k] for k in ('stage-request', 'stage-progress', 'stage-execution-intent'))
+    ids = proof['instance']['requestIds']
+    require(isinstance(ids, list) and all(isinstance(x, dict) for x in (requests, progress, intents))
+            and len(ids) == len(requests) and set(ids) == set(requests) == set(progress)
+            and set(intents) <= set(requests) and all(matches(i, ':id', {}) for i in ids)
+            and all(matches(v, ':id', {}) for v in requests.values())
+            and [i for i in ids if requests[i] == 'release-decision'] == [stage_id]
+            and 'publication' not in requests.values(), 'UI-08 missing stage or extra release/publication request')
+    pending = 0
+    for i, row in progress.items():
+        require(set(row) == {'phase', 'terminal'} and type(row['terminal']) is bool
+                and row['phase'] == ('FAILED' if i == stage_id else 'COMPLETE'),
+                'UI-08 unresolved or inconsistent stage progress')
+        pending += int(not row['terminal'])
+    for state in intents.values():
+        require(state in ('QUEUED', 'CLAIMED', 'STOPPED', 'COMPLETED'), 'UI-08 invalid execution intent')
+        pending += int(state in ('QUEUED', 'CLAIMED'))
+
+    # Both projections are ordered by original revision, starting at one.
+    entries, receipts = ledger['audit'], ledger['receipts']
+    require(isinstance(entries, list) and isinstance(receipts, list)
+            and len(entries) == facts['afterRevision'] and entries == receipts
+            and all(isinstance(row, list) and len(row) == 3 and matches(row[0], ':id', {})
+                    and matches(row[1], ':id', {}) and matches(row[2], ':sha', {}) for row in entries)
+            and len({(p, r) for p, r, _ in entries}) == len(entries), 'UI-08 unmatched audit or receipt')
+    for row in (proof['receipt'], proof['observedReceipt']):
+        require(entries[row['revision'] - 1] == [row['principalId'], row['requestId'], canonical_sha(row)[7:]],
+                'UI-08 receipt differs from committed audit')
+    require(audit['cleanup']['pendingOperations'] == pending, 'UI-08 unreported pending operations')
+
+
+def _verify_ui08(folder, native, audit, events, receipts):
+    proof = read_json(folder / 'rejection.json')
+    f, a = native['facts'], audit['facts']
+    require(set(proof) == {'schema', 'subject', 'rpc', 'receipt', 'observedReceipt', 'decision', 'instanceRelease',
+                           'revocation', 'material', 'progress', 'instance', 'ledger'}
+            and proof['schema'] == 'runtime-ui08-rejection/v1'
+            and proof['subject'] == {k: native[k] for k in SUBJECT}, 'UI-08 unbound rejection proof')
+    stage_id, instance_id = f['stageRequestId'], native['instanceId']
+    scope = dict(workspaceId=f['workspaceId'], projectId=f['projectId'])
+    candidate, material = 'sha256:' + f['candidate'], 'sha256:' + f['materialDigest']
+    decision, receipt, observed = proof['decision'], proof['receipt'], proof['observedReceipt']
+    authority = decision['ref']
+    require(isinstance(authority, str) and re.fullmatch('authority:sha256:[a-f0-9]{64}', authority)
+            and proof['instanceRelease'] == dict(authorityRef=authority) and proof['revocation'] is None
+            and decision == dict(scope, ref=authority, kind='release', choice='REJECT', principalId=receipt['principalId'],
+                                 reviewDigest='sha256:' + f['reviewDigest'], subject=dict(instanceId=instance_id,
+                                 candidateDigest=candidate, releaseMaterialDigest=material, expiresAt=decision['subject']['expiresAt']))
+            and proof['material'] == dict(scope, instanceId=instance_id, stageRequestId=stage_id,
+                                         candidateDigest=candidate, digest=material, releaseAuthorized=False)
+            and proof['material']['releaseAuthorized'] is False, 'UI-08 superseded, revoked or unrelated rejection')
+    result = dict(authorityRef=authority, status='REJECTED', kind='release', reviewDigest=decision['reviewDigest'],
+                  instanceId=instance_id, executionDispatched=False)
+    for row, operation, revision in ((receipt, 'lifecycle.authority.record', f['beforeRevision'] + 1),
+                                     (observed, 'lifecycle.stage.observed', f['beforeRevision'] + 2)):
+        require(set(row) == {'projectId', 'requestId', 'operation', 'principalId', 'revision', 'requestDigest', 'result', 'at'}
+                and row['projectId'] == f['projectId'] and row['operation'] == operation
+                and matches(row['revision'], ':positive', {}) and row['revision'] == revision
+                and matches(row['requestDigest'], ':sha', {}), 'UI-08 wrong receipt or intervening write')
+    require(receipt['requestId'] == f['requestId'] and canonical_sha(receipt['result']) == canonical_sha(result)
+            and observed['revision'] == a['afterRevision'] and observed['principalId'] == 'runtime:observer',
+            'UI-08 unexpected release decision, dispatch or replay effect')
+    _ui08_replies(events, proof['rpc'], receipt, f['replayError'])
+
+    progress, instance = proof['progress'], proof['instance']
+    observation = progress['observation']
+    reason, ref = 'RELEASE_REJECTED', 'sha256:' + a['observationRef']
+    evidence = dict(schema='runtime-stage-observation/v1', requestId=stage_id, observation=observation,
+                    reason=reason, observedAt=progress['observedAt'])
+    require(canonical_sha(evidence) == ref and progress['terminal'] is True
+            and progress == dict(requestId=stage_id, phase='FAILED', terminal=True, reason=reason,
+                                observation=observation, observationRef=ref, observedAt=evidence['observedAt'],
+                                handle=dict(releaseRequestId=stage_id))
+            and observed['result'] == dict(stageRequestId=stage_id, phase='FAILED', observationRef=ref)
+            and observed['requestDigest'] == canonical_sha(dict(projectId=f['projectId'], operation=observed['operation'],
+                input=dict(stageRequestId=stage_id, observationRef=ref, reason=reason)))[7:],
+            'UI-08 missing exact immutable rejection observation')
+    outcome = observation['outcome']
+    rejected = 'runtime:release-rejected/' + authority + '/' + material
+    for expiry in (decision['subject']['expiresAt'], outcome['expiresAt']):
+        require(isinstance(expiry, str) and expiry.endswith('Z')
+                and timestamp(observed['at']) < datetime.fromisoformat(expiry[:-1] + '+00:00'),
+                'UI-08 expired decision or request')
+    require(all(re.fullmatch('sha256:[a-f0-9]{64}', observation[k]) for k in ('inputDigest', 'adapterDigest'))
+            and observation == dict(requestId=stage_id, inputDigest=observation['inputDigest'],
+                adapterDigest=observation['adapterDigest'], phase='FAILED', handle=progress['handle'], outcome=outcome)
+            and outcome == dict(requestId=stage_id, inputDigest=observation['inputDigest'], status='FAILED',
+                               checks=[], receiptRef=rejected, expiresAt=outcome['expiresAt'])
+            and timestamp(receipt['at']) <= timestamp(progress['observedAt']) <= timestamp(observed['at'])
+            <= timestamp(audit['capturedAt']), 'UI-08 out-of-order or mismatched terminal outcome')
+    stage = dict(requestId=stage_id, inputDigest=outcome['inputDigest'], status='FAILED', receiptRef=rejected,
+                 attempts=1, outcomeDigest=canonical_sha(outcome), expiresAt=outcome['expiresAt'])
+    publication = dict(attempts=0, status='PENDING', requestId=None)
+    require(canonical_sha(instance) == canonical_sha(dict(id=instance_id, candidateDigest=candidate,
+            requestIds=instance['requestIds'], stages={'release-decision': stage, 'publication': publication})),
+            'UI-08 candidate, terminal state or publication changed')
+    _ui08_ledger(proof, audit, stage_id)
+    receipts.extend([f['requestId'], stage_id, observed['requestId'], authority, *proof['rpc'].values()])
 
 
 def _verify_interruption(native):
@@ -504,6 +754,11 @@ def _verify_api_call(folder, role, native, audit, receipts, seen):
                         legacyImports=0, ambientCredentialUses=0, projectId=facts['projectId'],
                         bindingId=facts[role + 'Binding'], profileId=facts[role + 'Profile'],
                         keyRefDigest=facts[role + 'KeyRefDigest'], budgetId=facts[role + 'Budget'])
+    if native['caseId'] == 'AUTH-06':
+        try:
+            _verify_rotation(folder, native, audit, grant, receipts)
+        except (KeyError, TypeError, AttributeError, IndexError) as error:
+            raise ValueError('AUTH-06 malformed rotation evidence') from error
     if native['caseId'] in ('AUTH-01', 'AUTH-03'):
         grant_fields['owner'] = audit['facts'].get('owner', facts.get('owner'))
     provider_fields = dict(common, schema='runtime-v011-provider/v2', origin='model-service')
@@ -540,6 +795,77 @@ def _verify_api_call(folder, role, native, audit, receipts, seen):
     receipts.extend((grant['receiptId'], provider['receiptId']))
     return dict(project=canonical_sha(dict(id=facts['projectId'])),
                 **{k: canonical_sha(dict(id=facts[role + k].casefold())) for k in BINDING_FIELDS})
+
+
+def _verify_rotation(folder, native, audit, grant, receipts):
+    """Check the isolated store's redacted readbacks against the independent OpenCode grant."""
+    f = native['facts']
+    proof = read_json(folder / 'rotation.json')
+    require(set(proof) == {'schema', 'subject', 'origin', 'before', 'after', 'events', 'foreignProject',
+                           'otherUser', 'aliasRef', 'priorProcess', 'nextProcess'}
+            and proof['schema'] == 'runtime-auth06-rotation/v1' and proof['origin'] == 'credential-store'
+            and proof['subject'] == {k: native[k] for k in SUBJECT}
+            and canonical_sha(proof) == 'sha256:' + audit['facts']['rotationDigest'],
+            'AUTH-06 missing or unbound rotation record')
+    scope = dict(workspaceId=f['workspaceId'], projectId=f['projectId'], principalId=f['owner'],
+                 principalRevision=f['principalRevision'], role='developer')
+    require(all(grant[k] == scope[k] for k in ('workspaceId', 'projectId', 'principalId', 'role'))
+            and all(matches(proof[k], ':id', {}) for k in ('foreignProject', 'otherUser', 'priorProcess', 'nextProcess'))
+            and proof['foreignProject'] != f['projectId'] and proof['otherUser'] != f['owner']
+            and proof['priorProcess'] != proof['nextProcess']
+            and matches(proof['aliasRef'], ':sha', {})
+            and proof['aliasRef'] not in (f['oldKeyRefDigest'], f['developerKeyRefDigest']),
+            'AUTH-06 missing independent restart, alias or foreign scope')
+    # credentialTag is a run-local equality tag from the protected store, never a
+    # digest of the registration ID or an exported secret or reusable key hash.
+    a, b = proof['before'], proof['after']
+    for row, prefix, provider, requested in (
+            (a, 'old', f['oldProvider'], f['oldRequested']),
+            (b, 'developer', grant['provider'], grant['requestedModel'])):
+        expected = dict(scope, provider=provider, requestedModel=requested, model=f[prefix + 'Model'],
+                        profileId=f[prefix + 'Profile'], bindingId=f[prefix + 'Binding'],
+                        identityId=f[prefix + 'Identity'], keyRefDigest=f[prefix + 'KeyRefDigest'],
+                        authentication='apiKey', credentialSource='scopedReference', state='ACTIVE')
+        require(all(matches(row[k], ':sha', {}) for k in ('bindingDigest', 'verificationDigest', 'credentialTag'))
+                and canonical_sha(row) == canonical_sha(dict(expected, bindingDigest=row['bindingDigest'],
+                    verificationDigest=row['verificationDigest'], credentialTag=row['credentialTag'])),
+                'AUTH-06 wrong credential, binding, scope or model')
+    require(all(a[k] != b[k] for k in ('bindingDigest', 'verificationDigest', 'credentialTag',
+                                       'bindingId', 'keyRefDigest'))
+            and len({row[k] for row in (a, b) for k in ('credentialTag', 'keyRefDigest')}) == 4,
+            'AUTH-06 reference or model change alone cannot establish a new credential')
+    # The denial and the restart must still resolve against A's original role,
+    # profile and model. Only after that readback may B be registered.
+    old, new = canonical_sha(a), canonical_sha(b)
+    revoked = canonical_sha(dict(a, state='REVOKED'))
+    events = proof['events']
+    require(isinstance(events, list) and len(events) == 12, 'AUTH-06 incomplete credential timeline')
+    expected = [
+        ('resolve', old, 'ACTIVE', {}),
+        ('stop', old, 'STOPPED', dict(inFlight=0)),
+        ('revoke', old, 'REVOKED', dict(after=revoked, affectedReferences=1)),
+        ('reread', revoked, 'REVOKED', {}),
+        ('resolve', old, 'MODEL_CREDENTIAL', dict(current=revoked)),
+        ('restart', old, 'MODEL_CREDENTIAL', dict(current=revoked)),
+        ('replay', old, 'MODEL_CREDENTIAL', dict(current=revoked, originalRequest=events[0]['requestId'])),
+        ('alias', old, 'MODEL_CONFLICT', dict(aliasRef=proof['aliasRef'], credentialTag=a['credentialTag'])),
+        ('register', new, 'ACTIVE', dict(retained=revoked)),
+        ('foreign-project', new, 'MODEL_SCOPE', dict(projectId=proof['foreignProject'])),
+        ('foreign-user', new, 'MODEL_SCOPE', dict(principalId=proof['otherUser'])),
+        ('resolve', new, 'ACTIVE', dict(taskId=grant['taskId'], attemptId=grant['attemptId'],
+                                       runtimeOperationId=grant['runtimeOperationId'], synthetic=True)),
+    ]
+    previous = None
+    for i, (entry, (action, binding, outcome, extra)) in enumerate(zip(events, expected)):
+        at = timestamp(entry['at'])
+        require((previous is None or previous <= at) and at <= timestamp(grant['capturedAt'])
+                and canonical_sha(entry) == canonical_sha(dict(action=action, at=entry['at'], sequence=i + 1,
+                    requestId=entry['requestId'], snapshot=binding, outcome=outcome, dispatches=0,
+                    process=proof['priorProcess'] if i < 5 else proof['nextProcess'], **extra)),
+                'AUTH-06 invalid credential order, denial, retained binding or dispatch')
+        previous = at
+        receipts.append(entry['requestId'])
+    require(grant['taskId'] not in receipts, 'AUTH-06 task must be independent of prior requests')
 
 
 def _verify_model_change(folder, native, audit, receipts):
@@ -879,7 +1205,17 @@ def verify_local(case, c, folder, *, tool=None):
     docs = _verify_links(c, folder, native) if case['id'] in ('DEL-02', 'DEL-04') else None
     receipts = [native['receiptId'], audit['receiptId']]
     if case['id'] in CARD_ROUTES or case['id'] in HOST_ROUTES:
-        _verify_journey(folder, native, pins, receipts)
+        events = _verify_journey(folder, native, pins, receipts)
+        if case['id'] == 'UI-03':
+            try:
+                _verify_ui03(folder, native, audit, events, receipts)
+            except (KeyError, TypeError, AttributeError, IndexError) as error:
+                raise ValueError('UI-03 missing or malformed paid check evidence') from error
+        if case['id'] == 'UI-08':
+            try:
+                _verify_ui08(folder, native, audit, events, receipts)
+            except (KeyError, TypeError, AttributeError, IndexError) as error:
+                raise ValueError('UI-08 missing or malformed rejection evidence') from error
     elif case['id'] == 'AUTH-05':
         _verify_interruption(native)
     elif case['id'] == 'UI-10':

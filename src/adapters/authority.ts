@@ -1,10 +1,10 @@
 import { verifyDecisionEvidence, type DecisionSubject } from '../../vendor/compatibility/v1/decision-evidence.mjs';
-import { canonical, evidenceValueDigest, exact, record, reject, slug, string } from '../server/errors.js';
+import { canonical, digest as receiptDigest, evidenceValueDigest, exact, record, reject, slug, string } from '../server/errors.js';
 import { authorize, type Principal } from '../server/security.js';
 import { RuntimeStore, type Receipt, type StoredObject } from '../server/store.js';
 import { valueDigest } from '../lifecycle/base.js';
 import { atPath, bindingPattern, containsInlineSecret, type EffectiveDefinition } from '../lifecycle/compiler.js';
-import { inspectInstance, pinInstance, requiredChecksDigest, stageBudget, type RecoveryLineageService, type RecoveryFailureOrigin, type Budget, type AuthorityResolver, type ExecutionAuthority, type LifecycleInstance, type ReleaseAuthority, type LoopBudgetView } from '../lifecycle/instance.js';
+import { inspectInstance, pinInstance, rejectedReleaseProgress, requiredChecksDigest, stageBudget, type RecoveryLineageService, type RecoveryFailureOrigin, type Budget, type AuthorityResolver, type ExecutionAuthority, type LifecycleInstance, type ReleaseAuthority, type LoopBudgetView } from '../lifecycle/instance.js';
 import { readIntegrationConfiguration } from './config.js';
 import { validateResourceDefinition } from './bindings.js';
 import { isPreparationRef, readPreparationPacket, type PreparationVerifier } from '../lifecycle/preparation.js';
@@ -131,6 +131,7 @@ export function readRecoveryFailureOrigins(store:RuntimeStore,projectId:string,i
     if(p.phase==='COMPLETE')continue;if(p.phase!=='FAILED'||p.terminal!==true)reject('RECONCILE_ORIGINAL_REQUEST','Unresolved same-stage originals permit only observation',409);
     const envelope=record(store.object(projectId,'stage-observation',String(p.observationRef)));
     if(valueDigest(envelope)!==p.observationRef||envelope.schema!=='runtime-stage-observation/v1'||envelope.requestId!==r.id||envelope.reason!==p.reason||envelope.observedAt!==p.observedAt||canonical(envelope.observation)!==canonical(p.observation)||p.observation?.phase!=='FAILED'||p.observation.outcome.status!=='FAILED'||p.observation.requestId!==r.id||p.observation.inputDigest!==r.inputDigest||p.observation.adapterDigest!==r.plan.adapterDigest)reject('CORRUPT_REPAIR_HISTORY','Root failure differs from the immutable terminal observation',503);
+    if(rejectedReleaseProgress(stageId,p))continue;
     result.push({request:r,progress:p,candidateDigest:member.saved.candidateDigest,pinsDigest:member.saved.pinsDigest,authorityRef:r.authorityRef});
   }
   return result.sort((a,b)=>a.request.id<b.request.id?-1:a.request.id>b.request.id?1:0);
@@ -151,6 +152,7 @@ export function nativeRepairRoot(store:RuntimeStore,projectId:string,instanceId:
 }
 export function selectNativeRepairCapture(store:RuntimeStore,projectId:string,originalId:string,verification:{instanceId:string;stageId:string}):NativeRepairSelection{
   const r=repairRequest(store,projectId,originalId),p=store.object(projectId,'stage-progress',r.id) as StageProgress|null,source=nativeRepairRoot(store,projectId,r.instanceId),target=nativeRepairRoot(store,projectId,verification.instanceId);
+  if(p&&rejectedReleaseProgress(r.stageId,p))reject('RELEASE_REJECTED','A release decision cannot be repaired',409);
   const stage=target.saved.stages[verification.stageId],node=target.saved.definition.nodes.find(n=>n.id===verification.stageId);
   if(source.rootRef!==target.rootRef||source.rootDigest!==target.rootDigest)reject('REPAIR_ROOT_MISMATCH','Original failure and verification must share the same native root',409);
   const candidate=node?.id==='candidate'&&node.source==='base'&&r.stageId==='verification'&&source.saved.id!==target.saved.id;
@@ -630,7 +632,7 @@ export function createAuthorityService(store:RuntimeStore,policies:AuthorityPoli
       const failed=states.filter(s=>s.entry.stageId===stageId&&s.progress.phase==='FAILED');
       const repairOrigins=failed.length?readRecoveryFailureOrigins(store,root.projectId,saved.id,stageId,requestId):[];
       const covered=!!repair&&repair.rootRef===root.ref&&repair.rootDigest===root.digest&&repair.originsDigest===valueDigest(repairOrigins)&&repair.candidateDigest===saved.candidateDigest&&/^sha256:[a-f0-9]{64}$/.test(repair.subjectDigest)&&/^sha256:[a-f0-9]{64}$/.test(repair.factsDigest)&&Date.parse(repair.expiresAt)>Date.now();
-      for(const {entry,progress:p}of states){if(entry.stageId!==stageId||entry.instanceId===saved.id)continue;if(!p.terminal)reasons.push('RECONCILE_ORIGINAL_REQUEST');else if(p.phase==='FAILED'&&!covered)reasons.push('RECOVERY_REPAIR_EVIDENCE_REQUIRED');}
+      for(const {entry,progress:p}of states){if(entry.stageId!==stageId||entry.instanceId===saved.id)continue;if(!p.terminal)reasons.push('RECONCILE_ORIGINAL_REQUEST');else if(p.phase==='FAILED'&&!rejectedReleaseProgress(stageId,p)&&!covered)reasons.push('RECOVERY_REPAIR_EVIDENCE_REQUIRED');}
       const active=states.filter(s=>!s.progress.terminal),activeBounds=active.flatMap(({entry})=>{
         const owner=instance(root.projectId,entry.instanceId),binding=store.object(root.projectId,'instance-authority',owner.id) as {evidenceRef:string},original=execution(savedDecision(root.projectId,binding.evidenceRef)),stage=owner.definition.nodes.find(n=>n.id===entry.stageId);
         if(!stage||valueDigest(original)!==owner.pins.authorityDigest||member(owner,original)?.ref!==root.ref||!root.stageBudgets[entry.stageId])reject('CORRUPT_RECOVERY_MEMBER','Active claims require their exact original native grant and stage bounds',503);
@@ -664,6 +666,65 @@ export function createAuthorityService(store:RuntimeStore,policies:AuthorityPoli
   function verifyExecution(grant:ExecutionAuthority,effective:EffectiveDefinition,actor:Principal):void{
     const d=savedDecision(effective.projectId,grant.evidenceRef);current(d,actor);
     if(canonical(execution(d))!==canonical(grant)||grant.semanticDigest!==effective.semanticDigest)reject('AUTHORITY_CHANGED','Authority changed before transaction commit',409);
+  }
+  // Walk the audited journal backwards from this transaction's revision. The
+  // mutable selection alone cannot rule out a lost revocation or a stale pointer.
+  function verifyRejectionReceipt(d:DecisionRecord,reviewer:Principal,subject:Record<string,unknown>){
+    const projectId=d.projectId,operation='lifecycle.authority.record';
+    const input={kind:'release',subject,reviewDigest:d.reviewDigest,decision:'REJECT',evidenceRef:d.evidenceRef};
+    for(let end=store.revision(projectId);end>0;end-=50){
+      const start=Math.max(0,end-50),page=store.memoryEvents(reviewer,projectId,start);
+      for(let revision=end;revision>start;revision--){
+        const event=page[revision-start-1];
+        if(event?.revision!==revision)reject('CORRUPT_AUTHORITY','Incomplete release decision history',503);
+        if(event.type!=='authority-recorded'&&event.type!=='authority-revoked')continue;
+        const data=record(event.data);
+        if(event.type==='authority-revoked'){
+          if(data.authorityRef===d.ref)reject('AUTHORITY_REVOKED','The rejection was revoked',409);
+          continue;
+        }
+        if(data.kind!=='release'||data.instanceId!==subject.instanceId)continue;
+        if(data.authorityRef!==d.ref||data.choice!=='REJECT'||data.reviewDigest!==d.reviewDigest||data.principalId!==d.principalId)
+          reject('AUTHORITY_SUPERSEDED','The retained decision is not the latest release rejection',409);
+        const receipt=store.findReceipt(reviewer,projectId,event.requestId);
+        if(!receipt||receipt.operation!==operation||receipt.principalId!==d.principalId||receipt.projectId!==projectId||
+          receipt.revision!==revision||receipt.at!==event.at||receiptDigest(receipt)!==event.receiptDigest||
+          receipt.requestDigest!==receiptDigest({operation,projectId,input})||
+          canonical(receipt.result)!==canonical({authorityRef:d.ref,status:'REJECTED',kind:'release',reviewDigest:d.reviewDigest,instanceId:subject.instanceId,executionDispatched:false}))
+          reject('CORRUPT_AUTHORITY','Original release rejection receipt differs from the decision',503);
+        return;
+      }
+    }
+    reject('CORRUPT_AUTHORITY','The original release rejection has no decision event',503);
+  }
+  /** Never return a ReleaseAuthority for a rejection. Rebuild the actual review
+   * using the current deciding principal and the original retained material. */
+  function resolveReleaseRejection(r:StageRequest,saved:LifecycleInstance,actor:Principal){
+    authorize(actor,r.projectId,'read');
+    const selected=store.object(r.projectId,'instance-release',saved.id);
+    if(!selected)return;
+    const d=savedDecision(r.projectId,record(selected).authorityRef);
+    if(d.choice!=='REJECT')return;
+    if(d.kind!=='release'||d.subject.instanceId!==saved.id||r.workspaceId!==store.workspaceId||r.projectId!==saved.pins.projectId||
+      r.stageId!=='release-decision'||r.instanceId!==saved.id||r.pinsDigest!==saved.pinsDigest||r.id!==saved.stages[r.stageId].requestId||
+      r.releaseAuthorityRef!==null||saved.stages.publication.attempts!==0||saved.stages.publication.status!=='PENDING')
+      reject('AUTHORITY_MISMATCH','The rejection must cover the original unpublished release request',409);
+    if(store.object(d.projectId,'authority-revocation',d.ref))reject('AUTHORITY_REVOKED','The release rejection was revoked',409);
+    const reviewer=principals(d.principalId);
+    if(!reviewer||reviewer.id!==d.principalId||reviewer.revision!==d.principalRevision)
+      reject('AUTHORITY_PRINCIPAL_CHANGED','The deciding principal changed or was removed',403);
+    const original=savedDecision(d.projectId,r.authorityRef);
+    current(original,actor);
+    if(valueDigest(execution(original))!==saved.pins.authorityDigest)reject('AUTHORITY_MISMATCH','The execution grant changed',409);
+    const subject={instanceId:saved.id,candidateDigest:saved.candidateDigest,expiresAt:d.subject.expiresAt};
+    const review=prepare(reviewer,d.projectId,{kind:'release',subject}),material=review.releaseMaterial;
+    if(!material||material.stageRequestId!==r.id||material.requestDigest!==r.digest||material.planDigest!==r.planDigest||
+      review.reviewDigest!==d.reviewDigest||review.policyDigest!==d.policyDigest||review.bindingContextDigest!==d.bindingContextDigest||
+      canonical(review.subject)!==canonical(d.subject))reject('AUTHORITY_REVIEW_STALE','Release rejection differs from the current exact review',409);
+    verifyRejectionReceipt(d,reviewer,subject);
+    verifyEvidence(d);
+    expiry(d.subject.expiresAt);expiry(r.deadlineAt);
+    return{decisionRef:d.ref,materialDigest:material.digest};
   }
   function resolveRelease(saved:LifecycleInstance,actor:Principal):ReleaseAuthority|undefined{
     const selected=store.object(saved.pins.projectId,'instance-release',saved.id) as {authorityRef:string}|null;
@@ -713,5 +774,5 @@ export function createAuthorityService(store:RuntimeStore,policies:AuthorityPoli
       return{objects,value:{authorityRef:d.ref,status:d.choice==='APPROVE'?'APPROVED':'REJECTED',kind:d.kind,reviewDigest:d.reviewDigest,instanceId:d.subject.instanceId,executionDispatched:false,...(window?{loopWindow:{ref:window.ref,digest:window.digest,deadlineAt:window.deadlineAt,maxLoops:window.maxLoops,opened:!!opened}}:{})},event:{type:'authority-recorded',data:{authorityRef:d.ref,kind:d.kind,reviewDigest:d.reviewDigest,instanceId:d.subject.instanceId,choice:d.choice,principalId:fresh.id,executionDispatched:false,...(window?{loopWindowRef:window.ref,windowOpened:!!opened}:{})}}};
     },reauthorize);
   }
-  return{read,write,resolveExecution,verifyExecution,resolveRelease,recovery};
+  return{read,write,resolveExecution,verifyExecution,resolveRelease,resolveReleaseRejection,recovery};
 }

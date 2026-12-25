@@ -201,6 +201,41 @@ digest mismatch leaves the editor intact. Keep these local results separate
 from UI-02 and UI-10 Desktop evidence. Preserve the original candidate and
 collect fresh evidence for the repaired package.
 
+### UI-08-REJECT 拒绝发布
+
+使用同一安装候选、独立的单项目单实例演练服务和原始 Playwright 卡片。合成前置条件只用于演练。
+记录确认前的项目修订号，明确驳回一次，读回原回执，刷新并原样重放旧卡。
+等待服务自行观察原请求。仅允许增加一次决定写入和一次终态观察，旧卡必须返回 `CARD_STALE`。
+不派发、不自动重试、不改候选。结果未明时保留原账本，按原请求核对，不能删除或拼接证据。
+
+按[场景清单](cases/product/lifecycle-v011.json)保留四份文件。用服务 ID 作为 `hostId`。
+`native.json` 的 `requestId` 取确认写入 ID，`stageRequestId` 取原材料里的阶段请求 ID。
+`audit.json` 的 `afterRevision` 取重放和终态后的项目修订号，`observationRef` 取独立读回的不可变
+阶段观察摘要，`ledgerDigest` 取以下账本投影的规范 JSON 摘要。事实表使用无前缀摘要。
+保留原始私有记录供复查，禁止导出签名卡片、凭据、服务数据库及游标密钥。
+
+`rejection.json` 使用 `runtime-ui08-rejection/v1`，`subject` 与 `card.json` 一致。
+从独立读回与关停后的完整账本提取下列字段。保留原生摘要前缀和类型。
+
+| 字段 | 取证要求 |
+| --- | --- |
+| rpc | confirm、read、replay 分别取确认、读回和旧卡响应正文里的 requestId。核验器复算三次 MCP 响应摘要，并比对两次提交的请求摘要 |
+| receipt、observedReceipt | 完整保留 lifecycle.authority.record 和 lifecycle.stage.observed 原始回执。前者必须是 REJECTED 且未派发 |
+| decision | 取当前发布决定的 workspaceId、projectId、ref、kind、choice、principalId、reviewDigest。subject 仅保留 instanceId、candidateDigest、releaseMaterialDigest、expiresAt |
+| instanceRelease、revocation | 取 instance-release 的 authorityRef 对象及决定检查返回的 revocation。必须指向原决定且无撤销 |
+| material | 取原材料的 workspaceId、projectId、instanceId、stageRequestId、candidateDigest、digest、releaseAuthorized |
+| progress | 原请求的完整 stage-progress。终态为 FAILED，原因是 RELEASE_REJECTED，回执引用绑定决定和材料。核对原始 stage-observation 与独立观察回执 |
+| instance | 取 id、candidateDigest、requestIds 及 stages。release-decision 保留除 requestedAt 外的阶段字段。publication 保留 attempts、status、requestId，核对尚未发起 |
+| ledger | 取下述全部六项，空集合也要来自完整查询。缺行、不同项目或未结清均阻断 |
+
+在 `ledger` 中记录所有发布决定引用数组 `releaseDecisions`。以原阶段请求 ID 为键，
+分别从 `stage-request`、`stage-progress`、`stage-execution-intent` 提取 stageId、
+包含 phase 和 terminal 的对象、state，保留这三个原始种类名。逐项比对实例请求清单，
+统计非终态进度及 QUEUED、CLAIMED 意图。分别从 `audit` 和 `receipts` 按原修订号从 1
+起连续导出每行的三元数组 `[principalId, requestId, receiptDigest]`，后者独立复算完整回执的
+规范 JSON SHA-256，均不带前缀。核对每行和最终修订号。清理三项仍须全部为整数零，
+任何汇总都不能替代原始观测。关闭浏览器和服务，撤销临时访问，保留失败证据。
+
 ### UI-10-DRAFT 桌面取证
 
 按[替代 ADR](../../docs/architecture/runtime-v011-host-independence.md#ui-10-draft-replacement-adr)
@@ -232,3 +267,9 @@ collect fresh evidence for the repaired package.
 
 保留原 89 个发布前主项。MEM-01 至 MEM-10 和 RET-05 至 RET-18 全部首次实跑，具体步骤及原始证据见[机器清单](cases/product/lifecycle-v011.json)。MEM-03、RET-11 实测，其余新增项为隔离集成和故障验证。L0 工程检查单列。保持 8 个独立配对和发布后 DEL-04。
 真实 Desktop 执行 UI-01、02、09、10、11。01、02、10 保留截图，09、11 保存 host.json 的原生宿主事件。UI-03 至 08 和 12 用原包卡片及真实 HTTP MCP 自动联测，保存 card.json、服务回执和独立审计。保留 UI-03 连接及脱敏校验和 UI-12 迁移及恢复。模拟 DOM 不产生资格。AUTH-05 受控中断必须证明原请求成功、仅一次结算及零重发。LLM-08 原任务须有确定的失败结算，结果不明停止切换。
+
+## PROFILE-CHECK-01
+
+UI-03 以安装后的原包卡片完成。默认免费查询必须使用已知免费的单模型接口，失败后不得自动发消息。另选 `PAID_ECHO`，核对模型、供应商、一次性授权和可能计费提示，先预览再确认。用真实供应商的一次回显核验请求、响应摘要、模型和用量，再单独确认保存。用 `profile-check.json`、`echo.json`、`card.json`、服务与独立审计记录相互核对。严禁导出密钥、消息原文或未脱敏报文。缺失费用记为未知。未决或超时只查原请求，不重复发送。免费查询、合成回放及旧原包回执均不能替代本项实测。
+
+AUTH-06 在同一隔离项目中核对同一用户与研发角色。先验证旧引用 A 有效，停派并核实无在途任务。仅撤销项目授权 A，保留原模型，直接核实原绑定被拒和零发送，再登记不同凭据 B。独立验证新绑定后由真实 OpenCode 执行一个新的合成任务。保存 `rotation.json` 及原开发任务与许可回执，分别验证跨项目、跨用户、同值别名、旧请求重放和重启后的阻断。不得修改日常配置、撤销供应商后台密钥或用切换模型替代撤销证据。

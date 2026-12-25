@@ -314,7 +314,7 @@
     {
       "id": "UI-03",
       "phase": "pre",
-      "observe": "模型连接测试与保存，卡片和日志无明文密钥"
+      "observe": "原包卡片显式选择 PAID_ECHO 并预览确认，一次独立授权的真实短消息回显与账本一致，单独保存且无敏感信息泄露"
     },
     {
       "id": "UI-04",
@@ -339,7 +339,7 @@
     {
       "id": "UI-08",
       "phase": "pre",
-      "observe": "批准或拒绝准确候选，刷新及旧卡片重放无新副作用"
+      "observe": "精确候选仅一次明确驳回，原请求以 RELEASE_REJECTED 进入 FAILED 终态，刷新及旧卡重放无副作用，无未决请求、在途意图或发布"
     },
     {
       "id": "UI-09",
@@ -429,7 +429,7 @@
     {
       "id": "AUTH-06",
       "phase": "pre",
-      "observe": "轮换并吊销 API Key 后旧引用失效，新引用只供获准项目和用户使用，旧凭据不得回退或迁移复用"
+      "observe": "同项目同用户同角色先停派清零，撤销 A 后原绑定零发送拒绝，登记不同凭据 B 并用真实 OpenCode 完成独立任务，跨项目、跨用户、同密钥别名、重放和重启无越权"
     },
     {
       "id": "AUTH-07",
@@ -990,5 +990,28 @@
         "RET-18"
       ]
     }
+  },
+  "ui08Acceptance": {
+    "caseId": "UI-08",
+    "decision": "REJECT",
+    "stage": "release-decision",
+    "phase": "FAILED",
+    "terminal": true,
+    "exactMaterial": true,
+    "automaticRetry": false,
+    "publicationAttempts": 0,
+    "pendingOperations": 0
+  },
+  "profileCheckAcceptance": {
+    "default": "GET_MODEL",
+    "optIn": "PAID_ECHO",
+    "requests": 1,
+    "maxOutputTokens": 64,
+    "timeoutMs": 45000,
+    "automaticFallback": false,
+    "tools": false,
+    "liveProvider": true,
+    "revokeBeforeReplace": true,
+    "revokeVendorKey": false
   }
 }

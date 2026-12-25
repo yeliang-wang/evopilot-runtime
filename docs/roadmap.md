@@ -381,3 +381,11 @@ for its unknown-field variant. Both groups count as one UI-10 case. Keep
 ### PROJECT-MEMORY-01 · M8 and M12
 
 Keep 89 existing obligations and add MEM-01–10 and RET-05–18 before release. The gate requires 113 main cases, all eight R3 pairs, original PIPE-01 and SELF-01 evidence, and DEL-04 after publication. No carry-over from legacy scores. Qualify the controller before product implementation. Verify the two-version journey on isolated generated projects, preserve unknown outcomes, and prohibit implicit authority. See the [replacement ADR](architecture/runtime-v011-host-independence.md#project-memory-01).
+
+### v0.11 M12 UI-08-REJECT
+
+An explicit, current refusal closes the exact release review with a recorded failure and zero publication. Preserve unknown outcomes for reconciliation. The [replacement ADR](architecture/runtime-v011-release-rejection.md) retains every gate and the original case counts. Verify the sandbox before product changes.
+
+### v0.11 M12 PROFILE-CHECK-01
+
+[Protected connection checks](architecture/runtime-v011-profile-check.md) retain the free metadata default. UI-03 adds an explicit, separately budgeted message check on the original card. AUTH-06 observes project revocation before replacement, with real execution under the new grant. Keep the earlier rejection and recovery requirements, 113 pre-release cases, eight paired observations and DEL-04. Requalify the new tool and candidate before promotion.

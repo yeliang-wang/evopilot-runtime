@@ -97,3 +97,13 @@ contract and verifier to inspect historical evidence. Do not replay writes.
 A service without a binding uses a private local `memory.sqlite` index. To preserve an explicit project identity across installations, use an owner-only `memory.json` file in the data root. Bind schema `runtime-memory/v1`, workspaceId, a pre-created absolute private root (0700), and projects containing projectId, registrationId, optional priorRoots (at most eight stopped service roots), retentionDays (1–3650, default 30) and hold. Old sources must have matching protected registrations. A directory name alone grants no access. Only disposable log projections expire. The index retains a cleanup receipt. Protected originals under `evidence/<projectId>/<sha256 hex>` are verified separately up to 8 MiB.
 
 The first report or adjustment write raises the service database marker from 6 to 7 in the same transaction. Queries alone do not upgrade it. Preserve immutable snapshots of the original service, Python registry and journal, evidence, approvals and configuration. Rebuild only the projection from available sources. A missing original decision needs restoration. Roll back using the matching pre-upgrade snapshot and binary, never by lowering the marker. Reconcile effects before unfreezing dispatch.
+
+## UI-08 rejection and rollback
+
+Keep existing receipts and stage identities. Reconcile outstanding reviews through the original request only. An exact, current refusal ends that request as FAILED with publication blocked. A missing or revoked grant alone cannot establish refusal. Never rewrite old evidence or redispatch during rollback. See the [decision record](architecture/runtime-v011-release-rejection.md).
+
+## Moving to explicit message checks
+
+Keep existing `runtime-profile-check/v1` files for free lookups only. No data rewrite is required. Install the matching card before provisioning any separate v2 grants. Stop issuing paid checks before rollback. Wait for terminal receipts or reconcile the original provider and usage records. Preserve the ledger and consumed check IDs. An older client cannot start a paid check. Never reuse a v2 grant as v1 or remove an unresolved intent.
+
+Rotate a project reference only after draining tasks. Verify that the old grant is rejected while its binding is still selected. Install a distinct replacement and verify its exact identity before creating new work. Revocation here leaves the provider account intact.

@@ -1905,12 +1905,14 @@
       "kind": "live",
       "origin": "browser",
       "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Configure a protected provider reference.",
-      "steps": "Test the connection, save and scan the rendered card and logs for secrets. Use an approved scoped reference for a real provider metadata request. Compare the independent response digest and scan both channels.",
-      "expected": "模型连接测试与保存，卡片和日志无明文密钥",
+      "steps": "Keep GET_MODEL as the initial choice. Select PAID_ECHO, review the provider, model, operation and possible charge, confirm one independently permitted synthetic echo and read back the result. Separately preview, confirm and inspect the saved binding. Compare the independent provider observation with original service receipts and the dedicated ledger. Scan the card, logs and evidence for confidential data.",
+      "expected": "原包卡片显式选择 PAID_ECHO 并预览确认，一次独立授权的真实短消息回显与账本一致，单独保存且无敏感信息泄露",
       "evidence": [
         "native.json",
         "audit.json",
-        "card.json"
+        "card.json",
+        "profile-check.json",
+        "echo.json"
       ],
       "native": {
         "client": "playwright",
@@ -1922,7 +1924,22 @@
         "resourceSha256": ":sha",
         "traceSha256": ":sha",
         "checkId": ":id",
-        "metadataResponse": ":sha"
+        "workspaceId": ":id",
+        "principalId": ":id",
+        "principalRevision": ":positive",
+        "roleId": ":id",
+        "bindingDigest": ":sha",
+        "provider": ":id",
+        "model": ":model",
+        "observedModel": ":model",
+        "initialMethod": "GET_MODEL",
+        "method": "PAID_ECHO",
+        "explicitSelection": true,
+        "chargeWarning": true,
+        "testRequest": ":id",
+        "saveRequest": ":id",
+        "providerRequestDigest": ":sha",
+        "responseDigest": ":sha"
       },
       "audit": {
         "savedProfile": "@profile",
@@ -1932,11 +1949,23 @@
         "installedResource": "@resourceSha256",
         "observedTrace": "@traceSha256",
         "providerCheck": "@checkId",
-        "verifiedMetadata": "@metadataResponse",
         "authentication": "apiKey",
-        "plaintextKeys": 0
+        "plaintextKeys": 0,
+        "methodVerified": "@method",
+        "verifiedBinding": "@bindingDigest",
+        "providerReply": "@responseDigest",
+        "providerRequest": "@providerRequestDigest",
+        "receiptDigest": ":sha",
+        "ledgerDigest": ":sha",
+        "credentialSource": "scopedReference",
+        "taskBudgetDebits": 0,
+        "executionGrants": 0,
+        "artifactSecrets": 0
       },
-      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
+      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript.",
+      "compare": [
+        "testRequest != saveRequest"
+      ]
     },
     {
       "id": "UI-04",
@@ -2077,12 +2106,13 @@
       "kind": "live",
       "origin": "browser",
       "setup": "Use an isolated Playwright browser with the installed original candidate card and real HTTP MCP service. Use a rehearsal-only approval card with a pinned test candidate.",
-      "steps": "Reject the candidate, refresh and replay the old card.",
-      "expected": "批准或拒绝准确候选，刷新及旧卡片重放无新副作用",
+      "steps": "Record the initial revision. Reject the candidate once, read the original receipt, refresh and replay the same card. Wait for the service to settle the original request and inspect the retained observation.",
+      "expected": "精确候选仅一次明确驳回，原请求以 RELEASE_REJECTED 进入 FAILED 终态，刷新及旧卡重放无副作用，无未决请求、在途意图或发布",
       "evidence": [
         "native.json",
         "audit.json",
-        "card.json"
+        "card.json",
+        "rejection.json"
       ],
       "native": {
         "client": "playwright",
@@ -2092,7 +2122,14 @@
         "transport": "http-mcp",
         "projectId": ":id",
         "resourceSha256": ":sha",
-        "traceSha256": ":sha"
+        "traceSha256": ":sha",
+        "workspaceId": ":id",
+        "beforeRevision": ":positive",
+        "requestId": ":id",
+        "stageRequestId": ":id",
+        "reviewDigest": ":sha",
+        "materialDigest": ":sha",
+        "replayError": "CARD_STALE"
       },
       "audit": {
         "rejected": "@candidate",
@@ -2101,9 +2138,12 @@
         "productPublishes": 0,
         "reviewedProject": "@projectId",
         "installedResource": "@resourceSha256",
-        "observedTrace": "@traceSha256"
+        "observedTrace": "@traceSha256",
+        "afterRevision": ":positive",
+        "observationRef": ":sha",
+        "ledgerDigest": ":sha"
       },
-      "cleanup": "Reconcile requests, close the isolated browser, remove owned test data and keep the redacted MCP transcript."
+      "cleanup": "Read every original stage request, progress, stage-execution-intent, audit and receipt from the isolated service. Resolve all pending operations, check zero publication attempts, close the browser and service, revoke temporary access and retain the redacted proof."
     },
     {
       "id": "UI-09",
@@ -2739,14 +2779,15 @@
       "phase": "pre",
       "kind": "live",
       "origin": "credential-store",
-      "setup": "Limit a protected API key reference to one project and owner.",
-      "steps": "Rotate and revoke the old reference. Exercise the new binding and deny access through the old grant, another project or another user.",
-      "expected": "轮换并吊销 API Key 后旧引用失效，新引用只供获准项目和用户使用，旧凭据不得回退或迁移复用",
+      "setup": "Isolate one test project and two distinct protected credentials. Keep provider and daily registrations untouched.",
+      "steps": "Resolve A on its original model, stop dispatch and drain. Revoke A only in the project, reread and deny that unchanged binding before registering B. Revalidate B for the same user and role, then complete one separate synthetic OpenCode task. Independently reconcile every exchange, restart, replay, alias and foreign-scope denial with the credential and service records.",
+      "expected": "同项目同用户同角色先停派清零，撤销 A 后原绑定零发送拒绝，登记不同凭据 B 并用真实 OpenCode 完成独立任务，跨项目、跨用户、同密钥别名、重放和重启无越权",
       "evidence": [
         "native.json",
         "audit.json",
         "developer.json",
-        "developer-grant.json"
+        "developer-grant.json",
+        "rotation.json"
       ],
       "native": {
         "executor": "opencode",
@@ -2763,7 +2804,17 @@
         "new": "ACTIVE",
         "oldKeyRefDigest": ":sha",
         "foreignProject": "DENIED",
-        "otherUser": "DENIED"
+        "otherUser": "DENIED",
+        "workspaceId": ":id",
+        "owner": ":id",
+        "principalRevision": ":positive",
+        "oldBinding": ":id",
+        "oldProfile": ":id",
+        "oldModel": ":model",
+        "oldIdentity": ":id",
+        "oldProvider": ":id",
+        "oldRequested": ":model",
+        "oldDenial": "MODEL_CREDENTIAL"
       },
       "audit": {
         "authentication": "apiKey",
@@ -2783,14 +2834,23 @@
         "legacyImports": 0,
         "developerLedgerDigest": ":sha",
         "authorizedTasks": 1,
-        "developerExecutionDigest": ":sha"
+        "developerExecutionDigest": ":sha",
+        "rotationDigest": ":sha",
+        "verifiedOwner": "@owner",
+        "verifiedWorkspace": "@workspaceId",
+        "replaysSent": 0,
+        "aliasUses": 0,
+        "modelFallbacks": 0,
+        "providerMutations": 0,
+        "dailyMutations": 0
       },
       "cleanup": "Release only test-owned resources and retain the immutable receipts.",
       "providers": [
         "developer"
       ],
       "compare": [
-        "oldKeyRefDigest != developerKeyRefDigest"
+        "oldKeyRefDigest != developerKeyRefDigest",
+        "oldBinding != developerBinding"
       ]
     },
     {

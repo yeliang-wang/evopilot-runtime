@@ -83,6 +83,16 @@ export interface StageOutcome {
   checks:{id:string;status:'PASS'|'FAIL'|'UNKNOWN';evidenceRef:string}[];
   candidate?:CandidateManifest;
 }
+/** Classification of already committed outcomes only. A receipt string cannot
+ * establish a decision during observation or confer any authority. */
+function rejectedRelease(stageId:string,state:StageState|StageOutcome|undefined):boolean{
+  return stageId==='release-decision'&&state?.status==='FAILED'&&
+    /^runtime:release-rejected\/authority:sha256:[a-f0-9]{64}\/sha256:[a-f0-9]{64}$/.test(state.receiptRef??'');
+}
+export function rejectedReleaseProgress(stageId:string,progress:StageProgress):boolean{
+  return progress.terminal&&progress.phase==='FAILED'&&progress.reason==='RELEASE_REJECTED'&&
+    rejectedRelease(stageId,progress.observation?.outcome);
+}
 const hash=(v:unknown)=>typeof v==='string'&&/^sha256:[a-f0-9]{64}$/.test(v);
 function immutable<T>(value:T):T{if(value&&typeof value==='object'){for(const item of Object.values(value))immutable(item);Object.freeze(value);}return value;}
 const cloned=<T>(v:T):T=>JSON.parse(canonical(v)) as T;
@@ -146,6 +156,7 @@ export function stageAdmission(instance:LifecycleInstance,stageId:string,context
   if(!context.bindingsCurrent)reasons.push('BINDINGS_NOT_CURRENT');
   if(['RUNNING','UNKNOWN'].includes(state.status))reasons.push('RECONCILE_ORIGINAL_REQUEST');
   if(state.status==='PASSED')reasons.push('STAGE_ALREADY_COMPLETE');
+  if(rejectedRelease(stageId,state))reasons.push('RELEASE_REJECTED');
   if(state.attempts>=Math.min(limit.maxAttempts,instance.pins.budget.maxAttempts))reasons.push('ATTEMPT_BUDGET_EXHAUSTED');
   if(now-Date.parse(instance.createdAt)>=instance.pins.budget.timeoutSeconds*1000)reasons.push('INSTANCE_TIME_BUDGET_EXHAUSTED');
   const inFlight=Object.values(instance.stages).filter(s=>['RUNNING','UNKNOWN'].includes(s.status)).length;

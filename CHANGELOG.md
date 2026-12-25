@@ -4,6 +4,9 @@
 
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
+- Add an opt-in, separately metered connection check with a single random message. Verify project access revocation before replacement without disabling the underlying provider key.
+- Close a verified release rejection with a terminal failure bound to the decision and its material. The UI-08 sandbox checks the resulting service observation, replay and cleanup against the ledger.
+
 - Add project-scoped memory, restartable projections, retrospective reports and reviewed scheduling changes. Verify outcomes against complete obligations before recommending a lesson. Review [state migration](docs/runtime-v011-migration.md) before the first report write.
 - Separate five Desktop card cases from seven browser integrations. Recheck the original evidence for any of the 15 eligible historical cases. The 24 new memory and retrospective cases require first-hand evidence.
 - Revise UI-10 Desktop acceptance to check valid definitions for semantic agreement and unknown-field drafts for preservation and blocked activation. Both checks count as one case. Runtime behavior is unchanged.

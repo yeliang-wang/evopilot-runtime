@@ -295,6 +295,8 @@ def registry():
         require(row.get('providers', []) == roles, 'Incorrect model roles')
         if roles:
             files = [r + s for r in roles for s in ('.json', '-grant.json')]
+            if row['id'] == 'AUTH-06':
+                files.append('rotation.json')
             if row['id'] == 'LLM-08':
                 files.append('change.json')
             else:

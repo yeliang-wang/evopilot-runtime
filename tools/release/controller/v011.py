@@ -263,12 +263,36 @@ def check_ui10(policy, roadmap, target, contract):
             == target['memoryDecisionDigest'] == product['memoryDecisionDigest']
             and all(canonical_sha(v['efficiencyPolicy']) == 'sha256:99939db9a2961f5f04cb52551a952e79943f7d07b4655fc5537b9573852ac91c'
                     for v in (policy, roadmap, contract, official)), 'Memory scope or policy drift')
-    require(set(contract['memoryInputs']) == paths | {'test/ci/release-acceptance-v011.test.py',
+    review = policy['ui08Scope']
+    expected = dict(caseId='UI-08', decision='REJECT', stage='release-decision', phase='FAILED',
+                    terminal=True, exactMaterial=True, automaticRetry=False, publicationAttempts=0, pendingOperations=0)
+    require(canonical_sha(review) == 'sha256:440bca716ac783bf02c1b0fd9778244ce73fb3f806f380f3d6a741650f26c72c'
+            and review['decisionSha256'] == roadmap['ui08DecisionSha256']
+            == target['ui08DecisionDigest'] == product['ui08DecisionDigest']
+            and all(canonical_sha(doc.get('ui08Acceptance', {})) == canonical_sha(expected)
+                    for doc in (policy, roadmap, contract, official))
+            and 'UI-08' in roadmap['preparationGroups']['browser']
+            and 'UI-08' in contract['pre'], 'UI-08 rejection policy drift')
+    scope = policy['profileCheckScope']
+    expected = dict(default='GET_MODEL', optIn='PAID_ECHO', requests=1, maxOutputTokens=64, timeoutMs=45000,
+                    automaticFallback=False, tools=False, liveProvider=True, revokeBeforeReplace=True, revokeVendorKey=False)
+    require(canonical_sha(scope) == 'sha256:e82909f31c88b926d037bae4b4f8d7c539169b1711d45b1569b4c8ab96c3265c' and scope['priorDecision'] == review['decisionSha256']
+            and scope['decisionSha256'] == roadmap['profileCheckDecisionSha256']
+            == target['profileCheckDecisionDigest'] == product['profileCheckDecisionDigest']
+            and all(canonical_sha(doc.get('profileCheckAcceptance', {})) == canonical_sha(expected)
+                    for doc in (policy, roadmap, contract, official))
+            and {'UI-03', 'AUTH-06'} <= set(contract['pre'])
+            and 'UI-03' in roadmap['preparationGroups']['browser'] and 'AUTH-06' in roadmap['preparationGroups']['model']
+            and canonical_sha(contract['ui08Inputs']) == 'sha256:695be73e9ea306ef01e00ae46aa4dbaee18a8ab3ec53df97e12f1fbbaecdd5ee', 'Profile-check policy drift')
+    current = contract['profileCheckInputs']
+    require(set(current) == set(contract['memoryInputs'])
+            and canonical_sha(contract['memoryInputs']) == 'sha256:f2eefe64eac5acadf1e7d7e4fd90188002936246754ea55e025d3321154b3be3'
+            and set(contract['memoryInputs']) == paths | {'test/ci/release-acceptance-v011.test.py',
             'test/test-common/e2e/runner/acceptance_v011.py'}
-            and all(_pin(ROOT / name) == value for name, value in contract['memoryInputs'].items()),
+            and all(_pin(ROOT / name) == value for name, value in current.items()),
             'Memory verifier snapshot drift')
     require(set(contract.get('ui10Inputs', {})) == paths
-            and contract['inputs'][catalog] == contract['memoryInputs'][catalog]
+            and contract['inputs'][catalog] == current[catalog]
             and canonical_sha(contract['ui10Inputs']) == 'sha256:b8ff69b4df0d84f7c8f53366f82379f0437ab78b5db22c2e20284e7ceae885ed'
             and all(contract['ui10Inputs'][name] != policy['receiptSnapshot'][name]
                     for name in paths),
@@ -295,7 +319,7 @@ def check_card_source(policy, roadmap, target, contract):
     # The previous local amendment shares a Git baseline with the card repair.
     # Keep the original manifest intact. Two files have later UI-10 pins.
     check_ui10(policy, roadmap, target, contract)
-    current = contract['memoryInputs']
+    current = contract['profileCheckInputs']
     pins = policy['receiptSnapshot']
     manifest = ''.join(f'{digest} {name}\n' for name, digest in pins.items()).encode()
     require(sha256(manifest).hexdigest() == scope['previousPins']

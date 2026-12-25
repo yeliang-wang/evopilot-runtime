@@ -556,5 +556,30 @@
         "RET-18"
       ]
     }
+  },
+  "ui08DecisionSha256": "3c82cbb5ab76fc3139714ddb9eb278efe42ccc6fd265e1c273325c35f4b63ab1",
+  "ui08Acceptance": {
+    "caseId": "UI-08",
+    "decision": "REJECT",
+    "stage": "release-decision",
+    "phase": "FAILED",
+    "terminal": true,
+    "exactMaterial": true,
+    "automaticRetry": false,
+    "publicationAttempts": 0,
+    "pendingOperations": 0
+  },
+  "profileCheckDecisionSha256": "10aa21c2b4bb71340ee9c8c38c3bf4afb667f119e65b74a1d0925b05feceddb3",
+  "profileCheckAcceptance": {
+    "default": "GET_MODEL",
+    "optIn": "PAID_ECHO",
+    "requests": 1,
+    "maxOutputTokens": 64,
+    "timeoutMs": 45000,
+    "automaticFallback": false,
+    "tools": false,
+    "liveProvider": true,
+    "revokeBeforeReplace": true,
+    "revokeVendorKey": false
   }
 }

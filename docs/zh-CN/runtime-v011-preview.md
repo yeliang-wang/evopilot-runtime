@@ -46,6 +46,30 @@ Host 任务需保留准备回执。具备当前有效的受保护 `host-session`
 
 超时或重连后，先用原 `requestId` 调用 `runtime.receipt.read`，再用 `operationId` 调用 `orchestration.operation.inspect`。冻结冲突写入。租约到期或结果未知时禁止重发。独立读回终态，并取得具备 `decision.record` 权限的独立核验人提供的受保护 `task-proof` 后，才可用同一操作编号调用 `orchestration.task.reconcile`。仅凭 Host 报告或进程退出无法结案。
 
+## PROFILE-CHECK-01
+
+先核实已验证的 OpenCode 登记、角色及项目范围。卡片默认免费查询。只有确认指定单模型接口免费时才使用该模式。查询失败不会自动发消息。
+
+使用聊天接口时，主动选择可能计费的短消息检查。预览中核对供应商、请求模型、实际模型、角色及费用提示，确认后才会发送一条随机回显消息。消息不含项目数据，不使用工具。上限为 **64 个输出 token、45 秒**，输入也可能计费，无法保证人民币硬上限。没有价格信息时费用保持未知。
+
+操作员须在下文所述的检查路径单独配置私有 `runtime-profile-check/v2`。沿用 v1 的身份、修订、检查编号、绑定摘要和有效期字段，并设置以下限制。
+
+```json
+{
+  "method": "PAID_ECHO",
+  "maxRequests": 1,
+  "maxOutputTokens": 64,
+  "timeoutMs": 45000,
+  "maxCostMicros": null
+}
+```
+
+检查用量与工作任务分开记录。费用未知时无法满足金额硬上限。签名预览、单次授权和实际绑定必须一致。测试和保存都带上相同的 `method`。回读原始请求和用量记录，确认同一绑定的结果仍为 `VERIFIED` 后再单独保存。请勿复用检查编号、输入明文 Key 或因响应丢失重新发送。
+
+付费请求状态不明时先核对原供应商结果。超过截止时间后，由独立审阅人使用 v2 凭证走原对账入口，记录原始意图、账本摘要及实际用量。对账结束不能作为连接成功的证明。详见[迁移和回退](runtime-v011-migration.md#迁移至可选短消息检查)。
+
+付费对账的私有凭证 `runtime-profile-check-proof/v2` 必须包含原工作区、项目、检查编号、绑定和许可摘要、原请求编号、审阅人身份和修订、观测时间和证据摘要。另需 `method: PAID_ECHO`、`requestDigest`、`ledgerDigest`、`providerRequestDigest`、`inputTokens`、`outputTokens`、`tokens`、`costMicros` 和 `outcome`。只有独立确认未发生外部操作时才用 `NO_EFFECT`，供应商请求摘要、用量及费用均为空。已计费用 `BILLED`，须提供供应商请求摘要和用量明细。确认被拒才用 `REJECTED`。超时不能证明任何一种结果。绑定仍有效时，通过 `orchestration.profile.inspect` 核对同一份 `profileLedger`。
+
 ## 受保护的连接与重试
 
 先核对已验证 OpenCode 登记中的角色与范围。操作员可针对这一份 `bindingDigest` 授权一次元数据请求。在服务数据根目录放置私有 `profile-check` 记录，文件名为 `profile-check-<digest>.json`，摘要取规范化 JSON 数组 `[workspaceId,projectId,checkId]` 的 SHA-256 十六进制值。使用 `runtime-profile-check/v1` 格式，填写 `checkId`、`workspaceId`、`projectId`、`principalId`、`principalRevision`、`bindingDigest` 和毫秒时间戳 `expiresAt`。将 `method` 设为 `GET_MODEL`、`maxRequests` 设为 1、`maxCostMicros` 设为 0。只授权已确认免费的端点。
@@ -88,6 +112,10 @@ Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通�
 - EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
 
 本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)保留真实 Desktop 卡片及断线恢复。发布前共 113 项，8 个 R3 子场景分别随对应主项验收。SELF-01 验证首次生产登记和发布准备。[PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
+
+### UI-08
+
+驳回指定候选后，先读取原始回执，再检查发布决定阶段。驳回回执证明决定已保存。服务复核当前决定及材料后，另行记录 FAILED 和原因 RELEASE_REJECTED。发布仍在等待，尝试次数为零。若阶段仍为 UNKNOWN，只对原请求进行对账，确认结果前继续阻断。刷新或重放旧卡不会重新开启审阅。
 
 ### LLM-08 降级检查
 

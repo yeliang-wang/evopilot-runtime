@@ -18,7 +18,7 @@ import { handleMcp, HTTP_PROTOCOLS, READ_OPERATIONS, WRITE_OPERATIONS } from './
 import { createDefinitionService, DEFINITION_READS } from '../lifecycle/service.js';
 import { validateBindings, type DefinitionBindingProvider } from '../lifecycle/bindings.js';
 import type { Compilation } from '../lifecycle/compiler.js';
-import type { AuthorityResolver } from '../lifecycle/instance.js';
+import { rejectedReleaseProgress, type AuthorityResolver } from '../lifecycle/instance.js';
 import { createAuthorityService, AUTHORITY_READS, AUTHORITY_WRITES, type AuthorityPolicyProvider } from '../adapters/authority.js';
 import { createExecutionService, EXECUTION_READS, EXECUTION_WRITES, type StageAdapter, type StageServices, type StageRequest, type StageProgress } from '../lifecycle/execution.js';
 import { createPreparationService, PREPARATION_READS, PREPARATION_WRITES, type PreparationValidator } from '../lifecycle/preparation.js';
@@ -95,10 +95,15 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
   let qualifications:RegisteredQualificationService|undefined;
   try{qualifications=trustedQualification?.(store,id=>currentPrincipal(options.stateRoot,options.workspaceId,id));}catch(error){closeStore([error]);throw error;}
   let execution:ReturnType<typeof createExecutionService>|null;
-  try{execution=limitedPreview?null:createExecutionService(store,{bindings:trustedBindings,authorities:trustedAuthorities??authorities.resolveExecution,verifyAuthority:trustedAuthorities?undefined:authorities.verifyExecution,recovery:trustedAuthorities?undefined:authorities.recovery,releaseAuthority:authorities.resolveRelease,principal:id=>currentPrincipal(options.stateRoot,options.workspaceId,id),verifyProjectReviews:extensionReviews.verifyPassed,verifyProjectReviewState:extensionReviews.verifyCurrentDecisions,adapter:typeof trustedExecutor==='function'?trustedExecutor(store,{releaseAuthority:authorities.resolveRelease,authorityPolicy:trustedPolicy,extensionReviews}):trustedExecutor});}
+  try{execution=limitedPreview?null:createExecutionService(store,{bindings:trustedBindings,authorities:trustedAuthorities??authorities.resolveExecution,verifyAuthority:trustedAuthorities?undefined:authorities.verifyExecution,recovery:trustedAuthorities?undefined:authorities.recovery,releaseAuthority:authorities.resolveRelease,principal:id=>currentPrincipal(options.stateRoot,options.workspaceId,id),verifyProjectReviews:extensionReviews.verifyPassed,verifyProjectReviewState:extensionReviews.verifyCurrentDecisions,adapter:typeof trustedExecutor==='function'?trustedExecutor(store,{releaseAuthority:authorities.resolveRelease,releaseRejection:trustedAuthorities?undefined:authorities.resolveReleaseRejection,authorityPolicy:trustedPolicy,extensionReviews}):trustedExecutor});}
   catch(e){closeStore([e]);throw e;}
   const getExecution=()=>execution??previewUnavailable();
-  const corrections=createCorrectionService(store,{original:(actor,projectId,stageRequestId)=>getExecution().read(actor,projectId,'lifecycle.stage.request.inspect',{stageRequestId}) as {request:StageRequest;progress:StageProgress},stageAdmission:(actor,projectId,instanceId,stageId)=>definitions.read(actor,projectId,'lifecycle.stage.admission',{instanceId,stageId}),repairAdmission:(actor,projectId,stageRequestId,correctionRef)=>getExecution().correctionAdmission(actor,projectId,stageRequestId,correctionRef)});
+  const original=(actor:Principal,projectId:string,stageRequestId:string)=>getExecution().read(actor,projectId,'lifecycle.stage.request.inspect',{stageRequestId}) as {request:StageRequest;progress:StageProgress};
+  const corrections=createCorrectionService(store,{original,stageAdmission:(actor,projectId,instanceId,stageId)=>definitions.read(actor,projectId,'lifecycle.stage.admission',{instanceId,stageId}),repairAdmission:(actor,projectId,stageRequestId,correctionRef)=>getExecution().correctionAdmission(actor,projectId,stageRequestId,correctionRef)});
+  function checkCorrectionSource(actor:Principal,projectId:string,input:Record<string,unknown>){
+    const {request,progress}=original(actor,projectId,string(input.stageRequestId));
+    if(rejectedReleaseProgress(request.stageId,progress))reject('RELEASE_REJECTED','A rejected release requires a new review',409);
+  }
   const agents=createAgentService(store,(actor,projectId,id)=>getExecution().authorizeOriginal(actor,projectId,id));
   const implementationReviews=createImplementationReviewService(store,trustedImplementationReview,id=>currentPrincipal(options.stateRoot,options.workspaceId,id));
   let legacy:ReturnType<typeof createLegacyGateway>|undefined;
@@ -131,7 +136,7 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
   let port = 0, closing = false;
   const status = () => ({ product: 'evopilot-runtime', version: VERSION, developmentTarget: VERSION, contract: 'runtime-service/v1', workspaceId: options.workspaceId, serviceId: store.serviceId, transport: 'streamable-http', protocols: HTTP_PROTOCOLS, operations: supportedOperations([...READ_OPERATIONS,...WRITE_OPERATIONS]), ...(limitedPreview ? {distributionProfile:'limited-preview'} : {}), legacy:legacy?{bound:true,migrationDigest:legacy.inspect().migrationDigest,revisionNamespace:'original-family'}:null, independentLlm: false, productAcceptance: 'NOT_EVALUATED' });
   function principal(req: IncomingMessage) { return authenticate(options.stateRoot,options.workspaceId,req.headers.authorization); }
-  async function dispatch(req: IncomingMessage, value: unknown,reauthenticate=()=>principal(req)): Promise<unknown> {
+  async function dispatch(req: IncomingMessage, value: unknown,reauthenticate=()=>principal(req),reviewed=false): Promise<unknown> {
     const envelope = record(value); exact(envelope,['operation','projectId','input'],['requestId','expectedRevision']);
     const projectId = slug(envelope.projectId), operation = string(envelope.operation), input = record(envelope.input);
     const actor = reauthenticate(); authorize(actor,projectId,'read');
@@ -147,14 +152,17 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
       exact(envelope,['operation','projectId','input','requestId','expectedRevision']);if(!Number.isSafeInteger(envelope.expectedRevision)||Number(envelope.expectedRevision)<0)reject('INVALID_REVISION','Expected a nonnegative revision');
       if(operation==='runtime.card.submit'){
         const next=cards.submit(actor,projectId,input,string(envelope.requestId),Number(envelope.expectedRevision),store.revision(projectId));
-        return dispatch(req,next,reauthenticate);
+        return dispatch(req,next,reauthenticate,true);
       }
       if(ORCHESTRATION_WRITES.some(x=>x===operation))return (orchestration??previewUnavailable()).write(
-        actor,projectId,operation,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate,req.headers['x-runtime-delegation']);
+        actor,projectId,operation,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate,req.headers['x-runtime-delegation'],reviewed);
       if(operation==='lifecycle.stage.request'&&input.stageId==='implementation'&&
           !store.findReceipt(actor,projectId,string(envelope.requestId))){
         if(store.revision(projectId)!==envelope.expectedRevision)reject('REVISION_CONFLICT','Read current project revision',409);
         orchestration?.checkDelivery(actor,projectId,string(input.instanceId));
+      }
+      if(operation==='lifecycle.correction.propose'&&!store.findReceipt(actor,projectId,string(envelope.requestId))){
+        authorize(actor,projectId,'draft.write');checkCorrectionSource(actor,projectId,input);
       }
       if (operation===FEEDBACK_PROJECT_SAVE) return saveFeedbackProjectDraft(store,actor,projectId,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate);
       if (operation===FEEDBACK_ACTIVATE) return feedbackActivation.activate(actor,projectId,input,string(envelope.requestId),Number(envelope.expectedRevision),reauthenticate);
@@ -168,6 +176,9 @@ export async function startRuntimeServer(options: ServerOptions, trustedBindings
     if(operation==='runtime.card.preview')return cards.preview(actor,projectId,input,store.revision(projectId));
     if(ORCHESTRATION_READS.some(x=>x===operation))return (orchestration??previewUnavailable()).read(actor,projectId,operation,input,req.headers['x-runtime-delegation']);
     if(QUALIFICATION_READS.includes(operation as typeof QUALIFICATION_READS[number])){if(!qualifications)reject('QUALIFICATION_UNAVAILABLE','No registered qualification service is configured',409);return qualifications.read(actor,projectId,operation,input);}
+    if(operation==='lifecycle.correction.admission'){
+      authorize(actor,projectId,'execution.request');checkCorrectionSource(actor,projectId,input);
+    }
     if(CORRECTION_READS.includes(operation as typeof CORRECTION_READS[number]))return corrections.read(actor,projectId,operation,input);
     if(USAGE_READS.includes(operation as typeof USAGE_READS[number]))return usage.read(actor,projectId,operation,input);
     if(DEFINITION_READS.includes(operation as typeof DEFINITION_READS[number]))return definitions.read(actor,projectId,operation,input);

@@ -1,3 +1,4 @@
+import { checkNoPendingEcho, inspectPaidLedger, reconcilePaidCheck, writePaidCheck } from './profile-check.js';
 import { createMemoryService } from './memory-service.js';
 import { MEMORY_READS, MEMORY_WRITES } from './operations.js';
 import { validateRole, modelBilling, authorizeModelChange, type ModelBinding, type ModelScope } from './profiles.js';
@@ -111,9 +112,10 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       const role=validateRole(input.role);
       if(role.route==='host-subagent')return {profileId:role.profileId,route:role.route,observedModel:null,verifiedAt:null};
       const binding=broker.resolve(actor,p,role,record(input.scope) as unknown as ModelScope);
-      const {profileId,observedModel,verifiedAt,provider}=binding,bindingDigest=valueDigest(binding);
-      return {profileId,observedModel,verifiedAt,provider,route:role.route,liveRequest:false,bindingDigest,
-        connection:store.object(p,'orchestration-profile-check',bindingDigest),
+      const {profileId,model,observedModel,verifiedAt,provider}=binding,bindingDigest=valueDigest(binding);
+      const connection=store.object(p,'orchestration-profile-check',bindingDigest);
+      return {profileId,model,observedModel,verifiedAt,provider,route:role.route,liveRequest:false,bindingDigest,
+        connection,...inspectPaidLedger(store,p,connection),
         saved:store.object(p,'orchestration-profile-saved',bindingDigest)};
     }
     if(op==='orchestration.retrospective.inspect'){
@@ -462,7 +464,7 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       evidenceDigest,accepted,verifierId:verifier.id,requestedBy:actor.id},objects);
   }
   async function write(actor:Principal,p:string,op:string,input:Record<string,unknown>,requestId:string,expectedRevision:number,
-                       reauthorize:()=>Principal,sessionProof?:string|string[]){
+                       reauthorize:()=>Principal,sessionProof?:string|string[],reviewed=false){
     if(!ORCHESTRATION_WRITES.some(x=>x===op))return reject('UNKNOWN_OPERATION','Unsupported orchestration request',404);
     const request={operation:op,projectId:p,requestId,expectedRevision,input,permission:permission(op)};
     authorize(actor,p,request.permission);
@@ -481,6 +483,7 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
         if(last.checkId!==checkId||last.bindingDigest!==key||last.status!=='UNRESOLVED'||
            last.principalId===actor.id||bounded(last.deadline)>Date.now())
           reject('PROFILE_PENDING','An expired unresolved check requires independent readback',409);
+        if(last.method==='PAID_ECHO')return reconcilePaidCheck(store,actor,p,last);
         const proof=privateRecord(store,'profile-check-proof',p,checkId);
         exact(proof,['schema','workspaceId','projectId','checkId','bindingDigest','permitDigest',
           'requestId','reviewerId','reviewerRevision','evidenceDigest','outcome','observedAt']);
@@ -496,7 +499,12 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       });
     }
     if(op==='orchestration.profile.test'||op==='orchestration.profile.save'){
-      exact(input,['role','scope','checkId','bindingDigest']);
+      exact(input,['role','scope','checkId','bindingDigest'],['method']);
+      if(input.method==='PAID_ECHO'){
+        if(!reviewed)reject('CARD_REQUIRED','Review and confirm the exact paid check first',403);
+        return writePaidCheck(store,actor,request,reauthorize);
+      }
+      if(input.method!==undefined&&input.method!=='GET_MODEL')reject('PROFILE_METHOD','Unknown connection check method');
       const role=validateRole(input.role),scope=record(input.scope) as unknown as ModelScope,checkId=slug(input.checkId);
       const binding=broker.resolve(actor,p,role,scope),bindingDigest=valueDigest(binding);
       if(bindingDigest!==input.bindingDigest)reject('MODEL_CHANGED','Inspect the current binding',409);
@@ -504,9 +512,10 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       const state=()=>store.object(p,kind,bindingDigest) as {checkId:string;status:string;expiresAt:number}|null;
       const grant=()=>{
         const g=privateRecord(store,'profile-check',p,checkId);
+        if(g.schema!=='runtime-profile-check/v1')reject('PROFILE_GRANT','A metadata grant is required',403);
         exact(g,['schema','checkId','workspaceId','projectId','principalId','principalRevision','bindingDigest',
           'expiresAt','method','maxRequests','maxCostMicros']);
-        if(g.schema!=='runtime-profile-check/v1'||g.checkId!==checkId||g.workspaceId!==ws||g.projectId!==p||
+        if(g.checkId!==checkId||g.workspaceId!==ws||g.projectId!==p||
           g.principalId!==actor.id||g.principalRevision!==actor.revision||g.bindingDigest!==bindingDigest||
           g.method!=='GET_MODEL'||g.maxRequests!==1||g.maxCostMicros!==0||bounded(g.expiresAt)<=Date.now())
           reject('PROFILE_GRANT','A current one-shot metadata grant is required',403);
@@ -528,6 +537,7 @@ export function createOrchestrationService(store:RuntimeStore,deps:Orchestration
       const deadline=Math.min(expiresAt,Date.now()+10000);
       let claimed=false;
       const receipt=save(()=>{
+        checkNoPendingEcho(store,p,actor.id,role.id);
         if(store.object(p,used,checkId)||state()?.status==='UNRESOLVED')
           reject('RECONCILE_REQUIRED','Inspect the original profile check',409);
         const data={...ref,status:'UNRESOLVED',requestId,principalId:actor.id,deadline};

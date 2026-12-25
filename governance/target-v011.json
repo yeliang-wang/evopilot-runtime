@@ -3,18 +3,20 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "a4e7942c952e8c91a5e2007351952b7cc029aa4db6ce0ed6bfd4a07acad41d88",
+  "roadmapDigest": "cadceac9b5c10cf588f567eefef7354026d1127deb5c2b0bcd019e2b00f64cc9",
   "pins": {
-    "governance/roadmap-v011.json": "a4e7942c952e8c91a5e2007351952b7cc029aa4db6ce0ed6bfd4a07acad41d88",
-    "governance/acceptance-v011.json": "3b7b6e96c8d693ee3fa96577e1f915a7ea9f565ac1c12120a3718f3f65ed5609",
+    "governance/roadmap-v011.json": "cadceac9b5c10cf588f567eefef7354026d1127deb5c2b0bcd019e2b00f64cc9",
+    "governance/acceptance-v011.json": "bc1e3fc0a8b79ff9a44116149a14aa9fb71be63309131144beadf9642c131010",
     "docs/architecture/runtime-v011-host-independence.md": "f44d60e0a4dc4739f9f0d752081aa3e2e88988c0c65356a90a4593d7a15ba946",
-    "docs/runtime-v011-migration.md": "6f323dd6ef54691be0445668e214ed17ee78424590c7f8a601421a9fe4596c7e",
-    "docs/zh-CN/runtime-v011-migration.md": "e6d8b5570d8f29e9aedea51975df23a0348d4132b5c0ec69e55a49c252e6efce",
-    "governance/release/roadmap-v011.json": "4c2cd9cdd06c19c27efc1bfc4ce7e184f20a25bb3195c2c710eb7a7695ccc8f2",
-    "docs/roadmap.md": "37b0e4ef861eedb8bf49dfb847aa6032779182b184bc6144d18bd973e1f1c168",
+    "docs/runtime-v011-migration.md": "78e378631cc0a360144ccc049e959061757456f1a48fc07c5d62e8e23d7814ce",
+    "docs/zh-CN/runtime-v011-migration.md": "a789344e861ec57607e835b15c39c0d329ef2e135f9923f8348b56401296e220",
+    "governance/release/roadmap-v011.json": "78254f9c25cdd15446f6b20054179211fdd5ad6f8095fbb91cb3062e8d51bc2e",
+    "docs/roadmap.md": "1cadc098388c5093c5a68bad738a8941af1f74fe38b876451ab26ed0e1afb0d1",
     "docs/architecture/runtime-v011-project-pipeline.md": "280b62ce207535b3b3f8a24f4c92ffeb2f67fc8a7dd83f268b2762b24cc74afa",
     "docs/zh-CN/runtime-v011-project-pipeline.md": "2b085e0d6ca949f3bfdde1f8c300590b4f944c81ae29903a034ed43961d05e62",
-    "governance/release/target-v011.json": "96cdefea2d165af3d22721926c41d81b47b5a546e69d39a7416a28cd8ba4455f"
+    "governance/release/target-v011.json": "4bcfaabc9023f906ad76f101e19594165e448dda92db954b44e25343a6bd5db4",
+    "docs/architecture/runtime-v011-release-rejection.md": "f2f8be7bb65442950337efd62bf3baf892794f35ff503118e1d122071471ad05",
+    "docs/architecture/runtime-v011-profile-check.md": "7d81babf6459efe272c8a9da2b9895ceac7e47303ac70f969f562359c20d332f"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -312,7 +314,17 @@
         "tools/release/controller/project.py",
         "tools/release/controller/project_store.py",
         "tools/release/controller/project_protocol.py",
-        "src/adapters/bindings.ts"
+        "src/adapters/bindings.ts",
+        "docs/architecture/runtime-v011-release-rejection.md",
+        "src/adapters/authority.ts",
+        "src/adapters/release-stages.ts",
+        "src/lifecycle/execution.ts",
+        "src/lifecycle/instance.ts",
+        "src/lifecycle/service.ts",
+        "test/regression/execution-v090.test.mjs",
+        "docs/architecture/runtime-v011-profile-check.md",
+        "src/orchestration/profile-check.ts",
+        "test/regression/runtime-v011-profile-check.test.mjs"
       ],
       "acceptance": [
         "DEL-01",
@@ -357,5 +369,7 @@
   "receiptDecisionDigest": "7cd71bec5e3c85bbf599cdbe7dba8d3cb6dcf5ed13847747f31c2a141bff1396",
   "ui02DecisionDigest": "5aa33c0790411acadd2798ac45dfb101b746427ed2024fc5e022ddd2adeb53af",
   "ui10DecisionDigest": "96c246bc26e20062043500c7c5767e705c50e1af8d2eeb9898cb3d2d1b57e28b",
-  "memoryDecisionDigest": "919ec475985c19655d7043792cc0812f3fd785e4ddaffdc325f39331d3a4b451"
+  "memoryDecisionDigest": "919ec475985c19655d7043792cc0812f3fd785e4ddaffdc325f39331d3a4b451",
+  "ui08DecisionDigest": "3c82cbb5ab76fc3139714ddb9eb278efe42ccc6fd265e1c273325c35f4b63ab1",
+  "profileCheckDecisionDigest": "10aa21c2b4bb71340ee9c8c38c3bf4afb667f119e65b74a1d0925b05feceddb3"
 }

@@ -9,7 +9,7 @@ import { BlockList } from 'node:net';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { byteDigest, valueDigest } from '../lifecycle/base.js';
-import { record, reject, ServiceError, string } from '../server/errors.js';
+import { canonical, record, reject, ServiceError, string } from '../server/errors.js';
 import { type Principal, readPrivateJson } from '../server/security.js';
 import { ModelKeyBroker } from './credentials.js';
 import { checkedChatBody, type OpenCodeIntent, type OpenCodeTask, openCodeArgs,
@@ -94,26 +94,96 @@ export function profileMetadataEndpoint(binding:OpenCodeTask['binding']){
   return modelEndpoint(binding.endpoint).replace(/\/$/,'')+'/models/'+encodeURIComponent(binding.observedModel);
 }
 
-export async function checkProfileConnection(root:string,actor:Principal,task:Pick<OpenCodeTask,'projectId'|'role'|'scope'|'binding'>,
+type CheckTask=Pick<OpenCodeTask,'projectId'|'role'|'scope'|'binding'>;
+
+// Direct one-shot TLS for both modes. There is deliberately no fallback,
+// redirect handler, connection pool, SDK retry policy or client-supplied URL.
+function checkRequest(endpoint:string,key:string,timeoutMs:number,body?:string){
+  if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1)reject('PROFILE_GRANT','Expired check permission',403);
+  return new Promise<IncomingMessage>((resolve,fail)=>{
+    const req=https.request(endpoint,{method:body===undefined?'GET':'POST',agent:false,family:4,rejectUnauthorized:true,
+      signal:AbortSignal.timeout(timeoutMs),
+      lookup(host,options,done){
+        lookup(host,{family:4},(error,address)=>{
+          if(error||blocked.check(address))return done(new Error('Destination unavailable'),'',4);
+          done(null,address,4);
+        });
+      },headers:{Authorization:'Bearer '+key,Accept:'application/json',
+        ...(body===undefined?{}:{'Content-Type':'application/json','Content-Length':Buffer.byteLength(body)})}},resolve);
+    req.on('error',fail);
+    if(body===undefined)req.end();else req.end(body);
+  });
+}
+
+export const echoLimits=Object.freeze({maxRequests:1,maxOutputTokens:64,timeoutMs:45000,maxCostMicros:null});
+const noUsage={inputTokens:null,outputTokens:null,tokens:null,costMicros:null} as const;
+const emptyObservation={...noUsage,observedModel:null,providerRequestDigest:null,responseDigest:null};
+function positive(n:unknown):n is number{return typeof n==='number'&&Number.isSafeInteger(n)&&n>0;}
+
+async function observeEcho(response:IncomingMessage,key:string,nonce:string,expected:string){
+  const http=response.statusCode??0;
+  const unknown={...emptyObservation,http,status:'UNRESOLVED'} as const;
+  if(http!==200||!/^application\/json(?:;|$)/i.test(response.headers['content-type']??'')){
+    response.destroy();
+    // Definitive refusals consume the check. Transport failures may have
+    // generated a bill and must stay open for independent reconciliation.
+    return http>=300&&http<500&&http!==408?{...unknown,status:'REJECTED' as const}:unknown;
+  }
+  const bytes=await bounded(response,65536);
+  if(bytes.includes(key))return unknown;
+  try{
+    const data=record(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
+    if(canonical(data).includes(key)||typeof data.id!=='string'||!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(data.id)||
+       data.id===nonce||data.object!=='chat.completion'||data.error!=null)return unknown;
+    const receipt={...unknown,responseDigest:byteDigest(bytes),providerRequestDigest:byteDigest(data.id)};
+    if(!data.usage||typeof data.usage!=='object'||Array.isArray(data.usage))return receipt;
+    const usage=record(data.usage);
+    const {prompt_tokens:inputTokens,completion_tokens:outputTokens,total_tokens:tokens}=usage;
+    if(!positive(inputTokens)||!positive(outputTokens)||!positive(tokens)||inputTokens+outputTokens!==tokens)return receipt;
+    // Preserve real usage even when the provider violated the output limit,
+    // returned another model, or failed the synthetic challenge.
+    const result={...receipt,status:'REJECTED' as const,inputTokens,outputTokens,tokens,
+      observedModel:data.model===expected?expected:null};
+    if(!result.observedModel||outputTokens>echoLimits.maxOutputTokens||
+       !Array.isArray(data.choices)||data.choices.length!==1)return result;
+    const choice=data.choices[0],message=choice?.message;
+    if(choice?.index!==0||choice.finish_reason!=='stop'||message?.role!=='assistant'||message.content!==nonce||
+       message.tool_calls!=null||message.function_call!=null||message.refusal!=null)return result;
+    return {...result,status:'VERIFIED' as const};
+  }catch{return unknown;}
+}
+
+/** Only the two digests leave this closure before the durable one-shot claim.
+ * The message is generated here, never taken from the caller or the project. */
+export function preparePaidEcho(root:string,actor:Principal,task:CheckTask){
+  const {binding,projectId,role,scope}=task;
+  if(binding.protocol!=='openai-chat')reject('PROFILE_CHECK','OpenAI chat protocol required',409);
+  const endpoint=modelEndpoint(binding.endpoint).replace(/\/$/,'')+'/chat/completions';
+  const nonce=randomBytes(16).toString('hex');
+  const body=JSON.stringify({model:binding.model,messages:[{role:'user',content:'Reply with exactly: '+nonce}],
+    max_tokens:echoLimits.maxOutputTokens,stream:false});
+  let spent=false;
+  async function dispatch(authorizeOnce:()=>number){
+    if(spent)reject('RECONCILE_REQUIRED','Read the original check',409);
+    spent=true;
+    let result:Awaited<ReturnType<typeof observeEcho>>|undefined;
+    await new ModelKeyBroker(root,binding.workspaceId).withKey(actor,projectId,role,scope,binding,async key=>{
+      const timeout=Math.min(echoLimits.timeoutMs,authorizeOnce()-Date.now());
+      result=await observeEcho(await checkRequest(endpoint,key,timeout,body),key,nonce,binding.observedModel);
+    });
+    return result??reject('PROFILE_CHECK','Missing connection evidence',409);
+  }
+  return {requestDigest:byteDigest(body),challengeDigest:byteDigest(nonce),dispatch};
+}
+
+export async function checkProfileConnection(root:string,actor:Principal,task:CheckTask,
                                              authorizeOnce:()=>number){
   const {projectId,role,scope,binding}=task;
   const endpoint=profileMetadataEndpoint(binding);
   let result:{status:'VERIFIED'|'REJECTED';responseDigest:string|null;http:number}|undefined;
   await new ModelKeyBroker(root,binding.workspaceId).withKey(actor,projectId,role,scope,binding,async key=>{
     const timeoutMs=Math.min(10000,authorizeOnce()-Date.now());
-    if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1)reject('PROFILE_GRANT','Expired metadata permission',403);
-    const response=await new Promise<IncomingMessage>((resolve,fail)=>{
-      const req=https.request(endpoint,{method:'GET',agent:false,family:4,rejectUnauthorized:true,
-        signal:AbortSignal.timeout(timeoutMs),
-        lookup(host,options,done){
-          lookup(host,{family:4},(error,address)=>{
-            if(error||blocked.check(address))return done(new Error('Destination unavailable'),'',4);
-            done(null,address,4);
-          });
-        },headers:{Authorization:'Bearer '+key,Accept:'application/json'}},resolve);
-      req.on('error',fail);
-      req.end();
-    });
+    const response=await checkRequest(endpoint,key,timeoutMs);
     const http=response.statusCode??0;
     if(!http)reject('PROFILE_CHECK','No provider response',409);
     result={status:'REJECTED',responseDigest:null,http};

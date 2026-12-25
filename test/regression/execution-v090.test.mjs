@@ -191,7 +191,7 @@ async function syntheticVerification(f,g,collect=true){
       store.mutate(actor,{projectId:'alpha',operation:'synthetic-test-stage-fixture',requestId:'synthetic-fixture-'+stage,expectedRevision:store.revision('alpha'),input:{pins:instance.pinsDigest},permission:'execution.request'},()=>({objects:[...objects,...svc.recovery.claim(prior,authority,original,actor)],value:{fixtureOnly:true},event:{type:'synthetic-fixture',data:{fixtureOnly:true}}}));
     }
     f.releaseControls={documentReads:0,verificationReads:0,failVerification:false,failDocuments:false};
-    f.releaseFactory=(s,services)=>createReleaseStageAdapter(s,f.configPath,{verification:{async inspect(r){f.releaseControls.verificationReads++;const p=s.object('alpha','stage-progress',r.id);return f.releaseControls.failVerification?{...p.observation,phase:'UNKNOWN'}:p.observation;}},platform:()=>({async documents(_a,input){f.releaseControls.documentReads++;if(f.releaseControls.failDocuments)throw Error('Synthetic document interruption');const documents=releaseDocuments(input.documents).map(d=>{const text=f.releaseControls.documentText??('# Synthetic '+d.role+'\nDocumentation fixture, not release approval.\n');return{...d,text,digest:byteDigest(text),bytes:Buffer.byteLength(text)};}),facts={provider:binding.provider,projectId:'alpha',repositoryId:binding.repositoryId,bindingDigest:valueDigest(binding),commit:input.commit,documents};return{schema:'runtime-release-documents/v1',...facts,factsDigest:evidenceValueDigest(facts),observedAt:new Date().toISOString(),releaseAuthorized:false};}})},services.releaseAuthority,services.authorityPolicy);
+    f.releaseFactory=(s,services)=>createReleaseStageAdapter(s,f.configPath,{verification:{async inspect(r){f.releaseControls.verificationReads++;const p=s.object('alpha','stage-progress',r.id);return f.releaseControls.failVerification?{...p.observation,phase:'UNKNOWN'}:p.observation;}},platform:()=>({async documents(_a,input){f.releaseControls.documentReads++;if(f.releaseControls.failDocuments)throw Error('Synthetic document interruption');const documents=releaseDocuments(input.documents).map(d=>{const text=f.releaseControls.documentText??('# Synthetic '+d.role+'\nDocumentation fixture, not release approval.\n');return{...d,text,digest:byteDigest(text),bytes:Buffer.byteLength(text)};}),facts={provider:binding.provider,projectId:'alpha',repositoryId:binding.repositoryId,bindingDigest:valueDigest(binding),commit:input.commit,documents};return{schema:'runtime-release-documents/v1',...facts,factsDigest:evidenceValueDigest(facts),observedAt:new Date().toISOString(),releaseAuthorized:false};}})},services.releaseAuthority,services.authorityPolicy,services.releaseRejection);
     if(collect){
       const prior=instance,admitted=svc.recovery.admission(prior,authority,'release-decision',actor);assert.equal(admitted.allowed,true);
       const adapter=f.releaseFactory(store,{releaseAuthority:svc.resolveRelease,authorityPolicy:f.policy}),plan=await adapter.prepare(instance,'release-decision',actor,new AbortController().signal);instance=requestStage(instance,'release-decision','synthetic-release',{authority,bindingsCurrent:true});
@@ -276,8 +276,8 @@ test('expired transitive verification evidence invalidates release authority wit
   }finally{await f.server.close();f.cleanup();}
 });
 
-async function releaseFixture(){
-  const f=fixture();await f.open();try{await activate(f);const g=await grant(f);await create(f,g);const instance=await syntheticVerification(f,g,false);await f.server.close();f.executor=f.releaseFactory;await f.open();return{f,g,instance,subject:{instanceId:'one',candidateDigest:instance.candidateDigest,expiresAt:g.input.subject.expiresAt}};}catch(e){await f.server.close();f.cleanup();throw e;}
+async function releaseFixture(wrap){
+  const f=fixture();await f.open();try{await activate(f);const g=await grant(f);await create(f,g);const instance=await syntheticVerification(f,g,false);await f.server.close();f.executor=wrap?(store,services)=>wrap(f,store,f.releaseFactory(store,services)):f.releaseFactory;await f.open();return{f,g,instance,subject:{instanceId:'one',candidateDigest:instance.candidateDigest,expiresAt:g.input.subject.expiresAt}};}catch(e){await f.server.close();f.cleanup();throw e;}
 }
 async function releaseRequest(f){const r=await execWrite(f,'lifecycle.stage.request',{instanceId:'one',stageId:'release-decision'});assert.equal(r.status,200,JSON.stringify(r));return r.result.result.stageRequestId;}
 const releaseMaterial=(f,id)=>request(f,'lifecycle.release.evidence.read',{stageRequestId:id},'reader');
@@ -361,6 +361,169 @@ test('collected documents cannot bypass changed configuration, original verifica
       assert.equal((await releaseMaterial(f,id)).status,200,'retained original review material remains readable');assert.equal(f.releaseControls.documentReads,1);
     }finally{await f.server.close();f.cleanup();}
   }
+});
+
+// Synthetic prerequisites stop before the actual release request. Exercise
+// the service's original authority, adapter, observer, and durable receipts.
+async function pendingReleaseReview(){
+  const {f,subject,instance}=await releaseFixture((f,store,adapter)=>{
+    f.store=store;
+    f.repair=trustedRepairFixture(adapter);
+    const inspect=adapter.inspect;
+    adapter.inspect=async(...args)=>{
+      const observed=await inspect(...args);
+      if(f.afterObservation)await f.afterObservation(observed);
+      return observed;
+    };
+    return adapter;
+  });
+  try{
+    const id=await releaseRequest(f),input={stageRequestId:id};
+    const {request:original,progress}=(await until(()=>stageState(f,id),v=>v.result.progress.phase==='RUNNING')).result;
+    const material=(await releaseMaterial(f,id)).result.material;
+    assert.equal(progress.terminal,false);
+    assert.equal(material.stageRequestId,id);assert.equal(material.requestDigest,original.digest);
+    const reconcile=async()=>{
+      const result=await execWrite(f,'lifecycle.stage.reconcile',input,'reader');
+      assert.equal(result.status,200,JSON.stringify(result));assert.equal(result.result.result.automaticRedispatch,false);
+      await until(()=>request(f,'runtime.status'),v=>v.result.observationWorker.inFlight===0);
+      return (await stageState(f,id)).result;
+    };
+    return {f,subject,instance,id,input,original,material,reconcile};
+  }catch(e){await f.server.close();f.cleanup();throw e;}
+}
+
+test('UI-08 exact release REJECT settles only the original request across restart and never admits publication, repair or retry',async()=>{
+  const {f,subject,instance,id,input,original,material,reconcile}=await pendingReleaseReview();
+  try{
+    assert.equal((await reconcile()).progress.phase,'RUNNING','no decision stays pending');
+    const rejected=await grant(f,'release',subject,'REJECT'),decision=(await inspect(f,rejected.ref)).result;
+    assert.equal(rejected.receipt.result.status,'REJECTED');assert.equal(decision.usable,false);
+    assert.equal(decision.decision.choice,'REJECT');assert.equal(decision.decision.subject.releaseMaterialDigest,material.digest);
+    await f.server.close();await f.open();
+    const {request:retained,progress,repairAdmission,continuation}=await reconcile();
+    assert.deepEqual(retained,original);assert.equal(progress.phase,'FAILED');assert.equal(progress.terminal,true);
+    assert.equal(progress.reason,'RELEASE_REJECTED');assert.equal(repairAdmission,null);assert.equal(continuation,null);
+    assert.deepEqual(progress.handle,{releaseRequestId:id});
+    const receiptRef='runtime:release-rejected/'+rejected.ref+'/'+material.digest;
+    assert.equal(progress.observation.outcome.receiptRef,receiptRef);
+    assert.equal(progress.observation.outcome.status,'FAILED');assert.deepEqual(progress.observation.outcome.checks,[]);
+    const envelope=(await request(f,'lifecycle.stage.observation.read',{...input,observationRef:progress.observationRef},'reader')).result.evidence;
+    assert.equal(valueDigest(envelope),progress.observationRef);assert.equal(envelope.reason,progress.reason);
+    assert.deepEqual(envelope.observation,progress.observation);
+    await f.server.close();await f.open();
+    assert.deepEqual((await reconcile()).progress,progress);assert.deepEqual((await reconcile()).progress,progress);
+    assert.equal((await execWrite(f,'lifecycle.stage.advance',input)).result.result.status,'TERMINAL');
+    const stage={instanceId:'one',stageId:'release-decision'},admission=(await request(f,'lifecycle.stage.admission',stage,'executor')).result;
+    assert.equal(admission.allowed,false);assert.ok(admission.reasons.includes('RELEASE_REJECTED'));
+    assert.equal((await execWrite(f,'lifecycle.stage.request',stage)).error.code,'STAGE_BLOCKED');
+    const correction=await request(f,'lifecycle.correction.admission',input,'executor');
+    assert.equal(correction.status,409);assert.equal(correction.error.code,'RELEASE_REJECTED');assert.equal(f.repair.calls,0);
+    assert.equal((await execWrite(f,'lifecycle.stage.request',{instanceId:'one',stageId:'publication'},'publisher')).error.code,'AUTHORITY_REVOKED');
+    const saved=(await request(f,'lifecycle.instance.inspect',{instanceId:'one'})).result.instance;
+    assert.deepEqual(saved.requestIds,[...instance.requestIds,id]);assert.deepEqual(saved.candidate,instance.candidate);
+    assert.deepEqual(saved.stages.publication,instance.stages.publication);
+    assert.equal(saved.stages['release-decision'].status,'FAILED');assert.equal(saved.stages['release-decision'].receiptRef,receiptRef);
+    assert.equal(saved.stages['release-decision'].attempts,1);assert.equal(f.releaseControls.documentReads,1);
+    assert.deepEqual((await inspect(f,rejected.ref)).result.decision,decision.decision);
+    assert.deepEqual((await releaseMaterial(f,id)).result.material,material);
+    assert.deepEqual(f.store.pendingStageRequests().rows,[]);
+    const later=await grant(f,'release',subject,'APPROVE');
+    assert.notEqual(later.ref,rejected.ref);assert.deepEqual((await reconcile()).progress,progress);
+    const publication=await request(f,'lifecycle.stage.admission',{instanceId:'one',stageId:'publication'},'publisher');
+    assert.equal(publication.result.allowed,false);assert.ok(publication.result.reasons.includes('PREDECESSOR_NOT_PASSED:release-decision'));
+    const events=(await request(f,'runtime.events.read')).result.events;
+    assert.deepEqual(events.filter(e=>e.type==='stage-requested').map(e=>e.data.stageRequestId),[id]);
+    assert.deepEqual(events.filter(e=>e.type==='stage-observed'&&e.data.phase==='FAILED').map(e=>e.data.observationRef),[progress.observationRef]);
+  }finally{await f.server.close();f.cleanup();}
+});
+
+for(const variant of ['revoked','expired','policy','principal','source','foreign','material']){
+  test('UI-08 '+variant+' release rejection cannot settle the original request',async()=>{
+    const {f,subject,id,original,material,reconcile}=await pendingReleaseReview(),now=Date.now;
+    try{
+      subject.expiresAt=new Date(now()+60000).toISOString();
+      const rejected=await grant(f,'release',subject,'REJECT');
+      if(variant==='revoked')assert.equal((await execWrite(f,'lifecycle.authority.revoke',{authorityRef:rejected.ref,reason:'Synthetic withdrawal'},'decider')).status,200);
+      if(variant==='expired')Date.now=()=>now()+61000;
+      if(variant==='policy'){f.config.resources[0].revision++;f.saveConfig();}
+      if(variant==='principal'){
+        const path=join(f.root,'auth.json'),auth=JSON.parse(readFileSync(path));
+        auth.principals.find(p=>p.id==='decider').revision++;writeFileSync(path,JSON.stringify(auth));
+      }
+      if(variant==='source')rmSync(rejected.proof.source);
+      if(variant==='foreign'||variant==='material'){
+        // Fault injection is confined to this store's reads. Retain the real
+        // reviewed bytes, and present a different self-consistent digest.
+        const read=f.store.object.bind(f.store),isForeign=variant==='foreign';
+        const {ref,...body}=read('alpha','authority-decision',rejected.ref);
+        body.subject.instanceId='another';const other={...body,ref:'authority:'+valueDigest(body)};
+        const {digest,...changed}=material;changed.collectedAt=new Date(Date.parse(changed.collectedAt)+1).toISOString();
+        f.store.object=(project,kind,key)=>{
+          if(isForeign&&kind==='instance-release'&&key==='one')return{authorityRef:other.ref};
+          if(isForeign&&kind==='authority-decision'&&key===other.ref)return other;
+          if(!isForeign&&kind==='release-stage-material'&&key===id)return{...changed,digest:evidenceValueDigest(changed)};
+          return read(project,kind,key);
+        };
+      }
+      const result=await reconcile();assert.deepEqual(result.request,original);
+      assert.equal(result.progress.phase,'UNKNOWN');assert.equal(result.progress.terminal,false);
+      assert.notEqual(result.progress.reason,'RELEASE_REJECTED');assert.equal(result.workerError,null);
+      assert.deepEqual(f.store.pendingStageRequests().rows,[{projectId:'alpha',id}]);
+      assert.equal(f.releaseControls.documentReads,1);assert.equal(f.repair.calls,0);
+    }finally{Date.now=now;await f.server.close();f.cleanup();}
+  });
+}
+
+test('UI-08 superseding REJECT after observation cannot close the request with the stale decision',async()=>{
+  const {f,subject,original,material,reconcile}=await pendingReleaseReview();
+  try{
+    const stale=await grant(f,'release',subject,'REJECT');let seen,replacement;
+    f.afterObservation=async observed=>{
+      f.afterObservation=null;seen=observed;
+      replacement=await grant(f,'release',subject,'REJECT');
+    };
+    const first=await reconcile();
+    assert.equal(seen.phase,'FAILED');assert.equal(seen.outcome.receiptRef,'runtime:release-rejected/'+stale.ref+'/'+material.digest);
+    assert.notEqual(replacement.ref,stale.ref);assert.deepEqual(first.request,original);
+    assert.equal(first.progress.terminal,false);assert.equal(first.progress.phase,'UNKNOWN');
+    const second=await reconcile();assert.deepEqual(second.request,original);
+    assert.equal(second.progress.terminal,true);assert.equal(second.progress.reason,'RELEASE_REJECTED');
+    assert.equal(second.progress.observation.outcome.receiptRef,'runtime:release-rejected/'+replacement.ref+'/'+material.digest);
+    assert.equal(f.releaseControls.documentReads,1);
+  }finally{await f.server.close();f.cleanup();}
+});
+
+test('UI-08 release rejection expiry inside the observation transaction prevents a stale terminal write',async()=>{
+  const {f,subject,id,reconcile}=await pendingReleaseReview();
+  try{
+    subject.expiresAt=new Date(Date.now()+60000).toISOString();await grant(f,'release',subject,'REJECT');
+    const mutate=f.store.mutate.bind(f.store);let checks=0;
+    f.store.mutate=(principal,mutation,operation,reauthorize)=>{
+      if(mutation.operation!=='lifecycle.stage.observed'||mutation.input.stageRequestId!==id||mutation.input.reason!=='RELEASE_REJECTED')return mutate(principal,mutation,operation,reauthorize);
+      return mutate(principal,mutation,()=>{
+        const now=Date.now;Date.now=()=>Date.parse(subject.expiresAt);checks++;
+        try{return operation();}finally{Date.now=now;}
+      },reauthorize);
+    };
+    const {progress}=await reconcile();
+    assert.equal(checks,1);assert.equal(progress.phase,'UNKNOWN');assert.equal(progress.terminal,false);
+    assert.notEqual(progress.reason,'RELEASE_REJECTED');assert.deepEqual(f.store.pendingStageRequests().rows,[{projectId:'alpha',id}]);
+  }finally{await f.server.close();f.cleanup();}
+});
+
+test('UI-08 a purported adapter rejection without any native release decision cannot settle the stage',async()=>{
+  const {f,material,id,reconcile}=await pendingReleaseReview();
+  try{
+    f.afterObservation=observed=>{
+      observed.phase='FAILED';observed.outcome.status='FAILED';
+      observed.outcome.receiptRef='runtime:release-rejected/authority:'+valueDigest('unrecorded')+'/'+material.digest;
+    };
+    const {progress}=await reconcile();
+    assert.equal(progress.phase,'UNKNOWN');assert.equal(progress.terminal,false);
+    assert.deepEqual(f.store.pendingStageRequests().rows,[{projectId:'alpha',id}]);
+    assert.equal(f.store.object('alpha','instance-release','one'),null);
+  }finally{await f.server.close();f.cleanup();}
 });
 
 function stageAdapter(f){

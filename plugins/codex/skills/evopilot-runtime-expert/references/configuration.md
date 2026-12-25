@@ -165,6 +165,15 @@ Do not substitute a draft, a historical instance or the latest version label.
    inspect the binding again. Only save a matching VERIFIED result via
    `orchestration.profile.save`. This saves a scoped reference and never
    generates model output. Stop on uncertain outcomes. Never ask for keys.
+   For an explicitly requested paid check, use the original signed card
+   with a separate one-use `runtime-profile-check/v2` grant. Select
+   `PAID_ECHO` for both test and save. Review the provider, model and
+   possible charge before confirming. One synthetic message is limited
+   to 64 output tokens and 45 seconds. Input may also be billed. Never
+   switch to a paid test after a failed lookup, request plaintext keys,
+   use project data, retry a lost response or infer a zero price. Inspect
+   the same check and ledger before separately confirming a verified save.
+   If uncertain, retain the intent and obtain independent reconciliation.
 7. For intervention use `orchestration.run.control` with the instance ID,
    `action` and reviewed `reasonDigest`. Pause before `TAKE_OVER`, check
    outstanding writes and read the receipt. After `RETURN`, verify changes
