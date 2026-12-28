@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = 'c552d58a71ab371c91572199c6fbf19fe469e925f613d07e5baf9f542e35f64c';
+const pin = '1c3798795efb6bcdf5e00b80e7ac463b1823e321d7e637f78b1336311c3cdb9b';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 const receiptSubject='runtime-v0.11/M12: MODEL-RECEIPTS';
@@ -12,6 +12,7 @@ const receiptIntent=receiptSubject+' reconcile each authorized provider exchange
 const cardSubject='runtime-v0.11/M12: UI-02-SOURCE';
 const cardIntent=cardSubject+' restore verified card source readback';
 
+const echoIntent='runtime-v0.11/M12: PROFILE-ECHO-02 disable thinking only for zhipu glm-4.7 paid echo on pinned coding endpoint';
 const profileIntent='runtime-v0.11/M12: PROFILE-CHECK-01 keep GET_MODEL and add explicit bounded paid echo for UI-03 with scoped reference revocation for AUTH-06';
 const rejectIntent='runtime-v0.11/M12: UI-08-REJECT close only the exact rejected release stage while preserving the original decision, stale replay rejection and zero publish';
 const memoryIntent='runtime-v0.11/M12: PROJECT-MEMORY-01 unify scoped memory, supervised replanning and acceptance efficiency for Runtime';
@@ -69,6 +70,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/PROFILE[\W_]*ECHO/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===echoIntent ? roadmap.profileEchoScope.paths : [];
   if (/PROFILE[\W_]*CHECK/i.test(intent.normalize('NFKC')))
     return key==='M12' && intent===profileIntent ? roadmap.profileCheckScope.paths : [];
   if (/UI[\W_]*08/i.test(intent.normalize('NFKC')))
@@ -412,6 +415,14 @@ export function checkRejectionScope(target,roadmap,engineering,contract,releaseT
   const connection={default:'GET_MODEL',optIn:'PAID_ECHO',requests:1,maxOutputTokens:64,timeoutMs:45000,
     automaticFallback:false,tools:false,liveProvider:true,revokeBeforeReplace:true,revokeVendorKey:false};
   for(const doc of [roadmap,engineering,contract,acceptance])assert.deepEqual(doc.profileCheckAcceptance,connection);
+  const echo=roadmap.profileEchoScope;
+  assert.equal(hash(JSON.stringify(echo)),'b48cb91688af528c3d64d5bad2a6652e655eac5b48bd2f947a1b6ea249bc6c7b');
+  assert.equal(echo.priorDecision,review.decisionSha256);
+  assert.equal(engineering.profileEchoDecisionSha256,echo.decisionSha256);
+  for(const doc of [target,releaseTarget])assert.equal(doc.profileEchoDecisionDigest,echo.decisionSha256);
+  const route={method:'PAID_ECHO',protocol:'openai-chat',provider:'zhipu',model:'glm-4.7',observedModel:'glm-4.7',
+    endpoint:'https://open.bigmodel.cn/api/coding/paas/v4/chat/completions',thinking:{type:'disabled'}};
+  for(const doc of [roadmap,engineering,contract,acceptance])assert.deepEqual(doc.profileEchoRoute,route);
   for(const [group,id] of [['model','AUTH-06'],['browser','UI-03']])
     assert(contract.pre.includes(id) && engineering.preparationGroups[group].includes(id));
 }
@@ -424,13 +435,13 @@ function verifyScopedDecision(path,scope,subject) {
   assert.equal(hash(raw),scope.decisionSha256);
   const decision=JSON.parse(raw);
   assert.equal(decision.subject,subject);
-  if(['runtime-v0.11/M12: LLM-08','runtime-v0.11/M12: STREAM-01',receiptSubject,cardSubject,draftIntent,memoryIntent,rejectIntent,profileIntent].includes(subject)){
+  if(['runtime-v0.11/M12: LLM-08','runtime-v0.11/M12: STREAM-01',receiptSubject,cardSubject,draftIntent,memoryIntent,rejectIntent,profileIntent,echoIntent].includes(subject)){
     assert.equal(decision.answer,'Y');
     assert.equal(decision.modelDispatch,false);
   }
   if(subject===receiptSubject || subject===cardSubject)assert.equal(decision.pushAuthorized,false);
   if(subject===cardSubject)assert.equal(decision.previousPins,scope.previousPins);
-  if(subject===draftIntent || subject===memoryIntent || subject===rejectIntent || subject===profileIntent){
+  if(subject===draftIntent || subject===memoryIntent || subject===rejectIntent || subject===profileIntent || subject===echoIntent){
     assert.equal(decision.pushAuthorized,false);
     assert.equal(decision.scopeSha256,scope.scopeSha256);
     assert.equal(decision.reviewSha256,scope.reviewSha256);
@@ -564,6 +575,15 @@ export function evaluateV011(root,request) {
     const outsideReview=outsideServiceScope([...Object.keys(retained),...roadmap.profileCheckScope.paths],
       git('diff','--name-only','-z','--no-renames',rejection.source,'--'),diffs[1]);
     if(outsideReview)return result('BOUNDARY_CHANGE','Change outside PROFILE-CHECK-01: '+outsideReview);
+    const echo=roadmap.profileEchoScope;
+    git('merge-base','--is-ancestor',rejection.source,echo.source);
+    git('merge-base','--is-ancestor',echo.source,'HEAD');
+    assert.equal(hash(git('show',echo.source+':governance/target-v011.json')),echo.priorTarget);
+    // A working file can match the baseline while the index holds another version.
+    const echoDiff=['--name-only','-z','--no-renames',echo.source,'--'];
+    const outsideEcho=outsideServiceScope(echo.paths,
+      git('diff',...echoDiff)+git('diff','--cached',...echoDiff),diffs[1]);
+    if(outsideEcho)return result('BOUNDARY_CHANGE','Change outside PROFILE-ECHO-02: '+outsideEcho);
     if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 113 + 1 inventory verified.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
@@ -677,9 +697,13 @@ export function evaluateV011(root,request) {
     assert.equal(hash(readFileSync(a.profileCheckScopeRef)),profile.scopeSha256);
     assert.equal(profile.priorDecision,rejection.decisionSha256);
     assert.equal(profile.before['governance/target-v011.json'],profile.priorTarget);
-    if(request.intent!==profileIntent || files.length!==42)return result('BOUNDARY_CHANGE','Require scoped PROFILE-CHECK-01 decision');
+    if(request.intent!==echoIntent || files.length!==28)return result('BOUNDARY_CHANGE','Require scoped PROFILE-ECHO-02 decision');
+    const approvedEcho=verifyScopedDecision(a.profileEchoDecisionRef,echo,echoIntent);
+    assert.equal(hash(readFileSync(a.profileEchoReviewRef)),approvedEcho.reviewSha256);
+    assert.equal(hash(readFileSync(a.profileEchoScopeRef)),approvedEcho.scopeSha256);
+    assert.equal(approvedEcho.priorDecision,roadmap.profileCheckScope.decisionSha256);
     if(request.files.length!==files.length || new Set(request.files).size!==files.length ||
-       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact PROFILE-CHECK-01 files');
+       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact PROFILE-ECHO-02 files');
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
 }

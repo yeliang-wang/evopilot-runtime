@@ -461,3 +461,44 @@ test('PROFILE-CHECK-01 keeps paid checks explicit, bounded and separate from ven
     assert.throws(()=>checkRejectionScope(...bad,read));
   }
 });
+
+test('PROFILE-ECHO-02 pins the paid GLM route and only reopens the reviewed paths',async()=>{
+  const {checkRejectionScope,implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const read=path=>readFileSync(join(root,path));
+  const docs=['governance/target-v011.json','governance/roadmap-v011.json',
+    'governance/release/roadmap-v011.json','test/e2e-v0/versions/0.11.0-contract.json',
+    'governance/release/target-v011.json','governance/acceptance-v011.json'].map(path=>JSON.parse(read(path)));
+  const [target,roadmap]=docs;
+  const intent='runtime-v0.11/M12: PROFILE-ECHO-02 disable thinking only for zhipu glm-4.7 paid echo on pinned coding endpoint';
+  const paths=implementationPaths(target,roadmap,'M12',intent);
+  assert.equal(paths.length,28);
+  assert.deepEqual(paths.filter(p=>p.startsWith('src/')),['src/orchestration/worker.ts']);
+  assert.deepEqual(implementationPaths(target,roadmap,'M11',intent),[]);
+  assert.deepEqual(implementationPaths(target,roadmap,'M12',intent+' extra'),[]);
+  checkRejectionScope(...docs,read);
+  for(const change of [d=>d[1].profileEchoScope.paths.pop(),d=>d[1].profileEchoScope.priorDecision='',
+    d=>d[0].profileEchoDecisionDigest='',d=>d[4].profileEchoDecisionDigest='',d=>d[2].profileEchoDecisionSha256='',
+    d=>d[1].profileEchoRoute.method='GET_MODEL',d=>d[2].profileEchoRoute.observedModel='alias',
+    d=>d[3].profileEchoRoute.thinking.type='enabled',d=>d[5].profileEchoRoute.endpoint+='?other']){
+    const bad=structuredClone(docs);
+    change(bad);
+    assert.throws(()=>checkRejectionScope(...bad,read));
+  }
+});
+
+test('PROFILE-ECHO-02 rejects out-of-scope index entries even with an unchanged working file',async t=>{
+  const {execFileSync}=await import('node:child_process');
+  const tmp=mkdtempSync(join(tmpdir(),'echo-index-'));
+  t.after(()=>rmSync(tmp,{recursive:true,force:true}));
+  const options={cwd:root,env:{...process.env,GIT_INDEX_FILE:join(tmp,'index')},encoding:'utf8'};
+  const git=(...args)=>execFileSync('git',args,options);
+  const path='src/orchestration/profiles.ts';
+  git('read-tree','HEAD');
+  const blob=git('rev-parse','HEAD:src/orchestration/worker.ts').trim();
+  git('update-index','--cacheinfo','100644,'+blob+','+path);
+  const code="import {evaluateV011} from './scripts/roadmap-v011.mjs';"+
+    "console.log(JSON.stringify(evaluateV011(process.cwd(),{mode:'check'})))";
+  const result=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',code],options));
+  assert.equal(result.status,'BOUNDARY_CHANGE');
+  assert.deepEqual(result.reasons,['Change outside PROFILE-ECHO-02: '+path]);
+});

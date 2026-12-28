@@ -216,3 +216,7 @@ Compare the original rejection receipt and the independent terminal observation 
 ### PROFILE-CHECK-01
 
 UI-03 binds a live one-message check to its own grant, signed card previews, independent provider observation, usage ledger and saved reference. AUTH-06 requires a refusal under the old registration before a replacement can count. Retain the provider keys. Deny stale references after restart. Verify the [current boundaries](runtime-v011-profile-check.md) before collecting either case. An offline run contributes no live credit.
+
+### PROFILE-ECHO-02
+
+Check the [exact GLM route](runtime-v011-profile-check.md) against the bound decision in both gates. UI-03 requires the installed card and a live provider. Verify the digest of the original request without rewriting it. Offline tests and separate comparisons earn no credit.

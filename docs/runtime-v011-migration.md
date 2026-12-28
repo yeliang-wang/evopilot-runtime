@@ -107,3 +107,7 @@ Keep existing receipts and stage identities. Reconcile outstanding reviews throu
 Keep existing `runtime-profile-check/v1` files for free lookups only. No data rewrite is required. Install the matching card before provisioning any separate v2 grants. Stop issuing paid checks before rollback. Wait for terminal receipts or reconcile the original provider and usage records. Preserve the ledger and consumed check IDs. An older client cannot start a paid check. Never reuse a v2 grant as v1 or remove an unresolved intent.
 
 Rotate a project reference only after draining tasks. Verify that the old grant is rejected while its binding is still selected. Install a distinct replacement and verify its exact identity before creating new work. Revocation here leaves the provider account intact.
+
+## PROFILE-ECHO-02
+
+Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings. No schema or key changes are required. Preserve old grants and receipts. Stop new checks and reconcile pending receipts before rollback. Never resend an unresolved request.

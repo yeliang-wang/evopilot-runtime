@@ -48,6 +48,8 @@ After a timeout or reconnect, use `runtime.receipt.read` with the original `requ
 
 ## PROFILE-CHECK-01
 
+Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings. A truncated response still fails. No automatic retry is allowed.
+
 Start with a verified OpenCode registration. Inspect the role and project scope. The card defaults to a free single-model lookup. Use that mode only when the operator knows the exact endpoint is free. Failure never sends a paid message.
 
 For a provider that supports chat, explicitly select the paid message option. Check the provider, requested and observed model, selected role and potential charge. Confirm the preview only if they match. Runtime sends one random echo challenge without project data or tools. The limit is 64 **output** tokens and 45 seconds. Input tokens may also be billed. There is no guaranteed currency ceiling. A missing price stays unknown.

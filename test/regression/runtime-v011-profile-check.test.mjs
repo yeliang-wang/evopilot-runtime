@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { Readable } from 'node:stream';
 import { byteDigest, valueDigest } from '../../dist/lifecycle/base.js';
 import { startRuntimeServer } from '../../dist/server/http.js';
@@ -22,7 +23,11 @@ const scope={dataClasses:['synthetic'],reservedCostMicros:null};
 const method='PAID_ECHO',limits={maxRequests:1,maxOutputTokens:64,timeoutMs:45000,maxCostMicros:null};
 const opaque=()=>randomBytes(32).toString('hex');
 
-async function fixture(t) {
+const standard={model,observedModel,provider,endpoint};
+const coding={provider:'zhipu',model:'glm-4.7',observedModel:'glm-4.7',
+  endpoint:'https://open.bigmodel.cn/api/coding/paas/v4'};
+
+async function fixture(t,{model,observedModel,provider,endpoint}=standard) {
   const root=realpathSync(mkdtempSync(join(tmpdir(),'runtime-check-')));
   let server,seq=0;
   t.after(async()=>{await server?.close();rmSync(root,{recursive:true,force:true});});
@@ -35,7 +40,7 @@ async function fixture(t) {
   mkdirSync(join(root,'model-keys'),{mode:0o700});
   const key=opaque(),expiresAt=Date.now()+300000;
   const credential={id:'first',authentication:'apiKey',state:'ACTIVE',revision:1,expiresAt,principalId,principalRevision,
-    projectId,identityId:'fixture',provider,endpoint,models:[model,observedModel],keyDigest:byteDigest(key)};
+    projectId,identityId:'fixture',provider,endpoint,models:[...new Set([model,observedModel])],keyDigest:byteDigest(key)};
   const profile={id:role.profileId,roleIds:[role.id],revision:1,projectId,bindingId:'binding',provider,endpoint,protocol:'openai-chat',
     keyRef:credential.id,model,expectedModel:observedModel,reasoning:['medium'],dataClasses:['synthetic','source'],
     maxCostMicros:null,fallback:'disabled'};
@@ -53,9 +58,21 @@ async function fixture(t) {
   const calls=[],forbidden=[key,challenge,...Object.values(tokens)];
   const mock={http:200,amend:()=>{},onSend:()=>{},contentType:'application/json'};
   t.mock.method(https,'request',(url,options,done)=>{
+    // Read through a separate connection at request creation, before req.end
+    // supplies any bytes. Uncommitted intent must not count as authorization.
+    let committed;
+    if(mock.checkId){
+      const db=new DatabaseSync(join(root,'service.sqlite'),{readOnly:true});
+      try{
+        const row=db.prepare('SELECT data FROM objects WHERE project_id=? AND kind=? AND id=?')
+          .get(projectId,'orchestration-profile-ledger',mock.checkId);
+        committed=row&&JSON.parse(row.data);
+      }finally{db.close();}
+    }
     const req=new EventEmitter();
     req.end=body=>{
-      const call={url,method:options.method,agent:options.agent,signal:options.signal,
+      const call={url,method:options.method,agent:options.agent,signal:options.signal,committed,
+        noBody:body===undefined,contentLength:options.headers['Content-Length'],
         authenticated:options.headers.Authorization==='Bearer '+key,tls:options.rejectUnauthorized};
       calls.push(call);
       const nonce=body?JSON.parse(body).messages[0].content.slice('Reply with exactly: '.length):null;
@@ -64,8 +81,13 @@ async function fixture(t) {
         choices:[{index:0,finish_reason:'stop',message:{role:'assistant',content:nonce}}],
         usage:{prompt_tokens:15,completion_tokens:18,total_tokens:33}}:{id:observedModel};
       mock.amend(response);
-      if(nonce)Object.assign(call,{challengeDigest:byteDigest(nonce),requestDigest:byteDigest(body),
-        valid:/^[a-f0-9]{32}$/.test(nonce)&&body===JSON.stringify({model,messages:[{role:'user',content:'Reply with exactly: '+nonce}],max_tokens:64,stream:false})});
+      if(nonce){
+        const plain={model,messages:[{role:'user',content:'Reply with exactly: '+nonce}],max_tokens:64,stream:false};
+        const validChallenge=/^[a-f0-9]{32}$/.test(nonce);
+        Object.assign(call,{challengeDigest:byteDigest(nonce),requestDigest:byteDigest(body),
+          length:Buffer.byteLength(body),valid:validChallenge&&body===JSON.stringify(plain),
+          disabled:validChallenge&&body===JSON.stringify({...plain,thinking:{type:'disabled'}})});
+      }
       const bytes=Buffer.from(JSON.stringify(response));
       call.responseDigest=byteDigest(bytes);
       const finish=()=>{
@@ -361,3 +383,122 @@ for(const late of [true,false])test('paid check cannot be saved or redispatched 
     await f.submit(save,args,late?409:403);
     assert.equal(f.calls.length,1);
   });
+
+function assertEchoWire(call,url,disabled,checkId){
+  assert.equal(call.url,url);
+  assert.equal(call.method,'POST');
+  assert.equal(call.agent,false);
+  assert.ok(call.authenticated&&call.tls&&call.signal instanceof AbortSignal);
+  assert.equal(call.contentLength,call.length);
+  assert.equal(call.disabled,disabled);
+  assert.equal(call.valid,!disabled);
+  assert.equal(call.committed.checkId,checkId);
+  assert.equal(call.committed.method,method);
+  assert.equal(call.committed.status,'UNRESOLVED');
+  assert.equal(call.committed.requestDigest,call.requestDigest);
+  assert.equal(call.committed.challengeDigest,call.challengeDigest);
+  for(const [field,value] of Object.entries(limits))assert.equal(call.committed[field],value);
+}
+
+for(const [label,change,disabled] of [
+  ['exact route',{},true],
+  ['normalized trailing slash',{endpoint:coding.endpoint+'/'},true],
+  ['different provider',{provider:'zhipu-alt'},false],
+  ['requested alias',{model:'glm-4.7-latest'},false],
+  ['observed variant',{observedModel:'glm-4.7-flash'},false],
+  ['requested case',{model:'GLM-4.7'},false],
+  ['observed case',{observedModel:'GLM-4.7'},false],
+  ['another model',{model:'glm-4.6',observedModel:'glm-4.6'},false],
+  ['different host',{endpoint:'https://open.bigmodel.cn.example.test/api/coding/paas/v4'},false],
+  ['different port',{endpoint:'https://open.bigmodel.cn:8443/api/coding/paas/v4'},false],
+  ['non-coding path',{endpoint:'https://open.bigmodel.cn/api/paas/v4'},false],
+  ['path suffix',{endpoint:coding.endpoint+'/extra'},false],
+  ['path case',{endpoint:'https://open.bigmodel.cn/api/Coding/paas/v4'},false],
+])test('PROFILE-ECHO-02 paid bytes and committed digest: '+label,async t=>{
+  const route={...coding,...change};
+  const f=await fixture(t,route),{args}=f.issue('wire');
+  f.mock.checkId=args.checkId;
+  const original=await f.envelope(profileTest,args);
+  const receipt=await f.post(await f.preview(original));
+  assert.equal(f.calls.length,1);
+  const [call]=f.calls;
+  assertEchoWire(call,route.endpoint.replace(/\/$/,'')+'/chat/completions',disabled,args.checkId);
+  assert.equal(receipt.result.ledgerDigest,valueDigest(call.committed));
+  assert.equal(receipt.result.requestDigest,call.requestDigest);
+  const {connection,profileLedger}=await f.inspect();
+  assert.equal(connection.status,'VERIFIED');
+  assert.equal(connection.observedModel,route.observedModel);
+  assert.equal(connection.ledgerDigest,valueDigest(profileLedger));
+  assert.equal(profileLedger.requestDigest,call.requestDigest);
+  assert.equal(profileLedger.responseDigest,call.responseDigest);
+  if(disabled){
+    await f.submit(save,args);
+    await f.restart();
+    assert.deepEqual((await f.inspect()).profileLedger,profileLedger);
+    assert.deepEqual(await f.post(original),receipt);
+    await f.submit(profileTest,args,409);
+    assert.equal(f.calls.length,1);
+  }
+});
+
+test('PROFILE-ECHO-02 keeps free metadata bodyless and refuses unsupported paid protocols before dispatch',async t=>{
+  const f=await fixture(t,coding);
+  for(const http of [200,404]){
+    f.mock.http=http;
+    const {args}=f.issue('free-'+http,{},false);
+    await f.post(await f.envelope(profileTest,args));
+    const {connection,profileLedger}=await f.inspect();
+    assert.equal(connection.status,http===200?'VERIFIED':'REJECTED');
+    assert.equal(profileLedger,undefined);
+    const call=f.calls.at(-1);
+    assert.equal(call.method,'GET');
+    assert.equal(call.url,coding.endpoint+'/models/glm-4.7');
+    assert.ok(call.noBody);
+    assert.equal(call.contentLength,undefined);
+  }
+  f.install(undefined,{...f.profile,protocol:'openai-responses'});
+  const {args}=f.issue('unsupported',{bindingDigest:(await f.inspect()).bindingDigest});
+  assert.equal((await f.submit(profileTest,args,409)).code,'PROFILE_CHECK');
+  assert.equal(f.calls.length,2);
+});
+
+for(const [label,http,amend] of [
+  ['parameter refusal',400,()=>{}],
+  ['truncated echo',200,r=>{r.choices[0].finish_reason='length';}],
+  ['incorrect echo',200,r=>{r.choices[0].message.content='different';}],
+  ['wrong response model',200,r=>{r.model='glm-4.7-flash';}],
+])test('PROFILE-ECHO-02 rejects '+label+' without fallback or replay spending',async t=>{
+  const f=await fixture(t,coding),{args}=f.issue('denied');
+  Object.assign(f.mock,{checkId:args.checkId,http,amend});
+  const original=await f.envelope(profileTest,args);
+  const receipt=await f.post(await f.preview(original));
+  const {connection}=await f.inspect();
+  assert.equal(connection.status,'REJECTED');
+  assert.equal(connection.http,http);
+  assert.equal(connection.tokens,http===200?33:null);
+  assertEchoWire(f.calls[0],coding.endpoint+'/chat/completions',true,args.checkId);
+  assert.equal(connection.requestDigest,f.calls[0].requestDigest);
+  await f.submit(save,args,409);
+  assert.deepEqual(await f.post(original),receipt);
+  assert.equal(f.calls.length,1);
+});
+
+test('PROFILE-ECHO-02 timeout preserves the exact unresolved intent across restart and reconciliation',async t=>{
+  const f=await fixture(t,coding),{args}=f.issue('timeout');
+  f.mock.checkId=args.checkId;
+  let clock;
+  f.mock.onSend=()=>{clock=t.mock.method(Date,'now',()=>f.calls[0].committed.deadline+1);};
+  const original=await f.envelope(profileTest,args);
+  try{await f.post(await f.preview(original),409);}finally{clock?.mock.restore();}
+  assertEchoWire(f.calls[0],coding.endpoint+'/chat/completions',true,args.checkId);
+  await f.restart();
+  const {connection,profileLedger}=await f.inspect();
+  assert.deepEqual(profileLedger,f.calls[0].committed);
+  assert.equal((await f.post(original)).result.requestDigest,profileLedger.requestDigest);
+  await f.submit(profileTest,f.issue('later').args,409);
+  await closeUnknown(t,f,connection);
+  assert.equal((await f.inspect()).profileLedger.requestDigest,profileLedger.requestDigest);
+  await f.submit(profileTest,args,409);
+  await f.submit(save,args,409);
+  assert.equal(f.calls.length,1);
+});

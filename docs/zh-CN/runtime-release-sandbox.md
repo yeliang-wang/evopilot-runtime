@@ -132,3 +132,7 @@ result = controller.execute("resume", state_directory, run_id, host=host)
 ### PROFILE-CHECK-01
 
 UI-03 要把单次真实回显与独立授权、卡片预览、供应商观测、用量账本及保存回执逐一对应。AUTH-06 要先核实旧授权被拒，再验证新登记。保留供应商密钥，重启后旧授权仍应被拒。采集前先核对[当前规则](../architecture/runtime-v011-profile-check.md)。离线回放不计入实测。
+
+### PROFILE-ECHO-02
+
+两个门禁都应核对[智谱精确路由](../architecture/runtime-v011-profile-check.md)及其决定。UI-03 必须通过原包卡片实测供应商，核对实际请求摘要。验收驱动不得改写请求，离线测试与独立对照不计分。

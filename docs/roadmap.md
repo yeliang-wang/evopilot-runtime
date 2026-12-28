@@ -389,3 +389,7 @@ An explicit, current refusal closes the exact release review with a recorded fai
 ### v0.11 M12 PROFILE-CHECK-01
 
 [Protected connection checks](architecture/runtime-v011-profile-check.md) retain the free metadata default. UI-03 adds an explicit, separately budgeted message check on the original card. AUTH-06 observes project revocation before replacement, with real execution under the new grant. Keep the earlier rejection and recovery requirements, 113 pre-release cases, eight paired observations and DEL-04. Requalify the new tool and candidate before promotion.
+
+### v0.11 M12 PROFILE-ECHO-02
+
+Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings. The [amended decision](architecture/runtime-v011-profile-check.md) keeps one explicit POST, 64 output tokens, 45 seconds and exact verification. Bind the original request bytes and repeat UI-03 on the candidate. Retain the full PROFILE-CHECK-01 acceptance scope.

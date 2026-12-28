@@ -5,6 +5,7 @@
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
 - Add an opt-in, separately metered connection check with a single random message. Verify project access revocation before replacement without disabling the underlying provider key.
+- Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings.
 - Close a verified release rejection with a terminal failure bound to the decision and its material. The UI-08 sandbox checks the resulting service observation, replay and cleanup against the ledger.
 
 - Add project-scoped memory, restartable projections, retrospective reports and reviewed scheduling changes. Verify outcomes against complete obligations before recommending a lesson. Review [state migration](docs/runtime-v011-migration.md) before the first report write.

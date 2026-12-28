@@ -160,8 +160,13 @@ export function preparePaidEcho(root:string,actor:Principal,task:CheckTask){
   if(binding.protocol!=='openai-chat')reject('PROFILE_CHECK','OpenAI chat protocol required',409);
   const endpoint=modelEndpoint(binding.endpoint).replace(/\/$/,'')+'/chat/completions';
   const nonce=randomBytes(16).toString('hex');
+  // PROFILE-ECHO-02 reserves the short echo budget for the literal reply.
+  // Include the route-specific option before hashing the bytes for the ledger.
+  const disableThinking=binding.provider==='zhipu' && binding.model==='glm-4.7' &&
+    binding.observedModel==='glm-4.7' && endpoint==='https://open.bigmodel.cn/api/coding/paas/v4/chat/completions';
   const body=JSON.stringify({model:binding.model,messages:[{role:'user',content:'Reply with exactly: '+nonce}],
-    max_tokens:echoLimits.maxOutputTokens,stream:false});
+    max_tokens:echoLimits.maxOutputTokens,stream:false,
+    ...(disableThinking?{thinking:{type:'disabled'}}:{})});
   let spent=false;
   async function dispatch(authorizeOnce:()=>number){
     if(spent)reject('RECONCILE_REQUIRED','Read the original check',409);

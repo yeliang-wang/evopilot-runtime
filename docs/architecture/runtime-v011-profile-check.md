@@ -17,3 +17,11 @@ Revoke only a project's registration. Drain its work and prove the original bind
 Existing v1 grants stay metadata-only. Leave historical records intact. Stop admitting paid checks and reconcile outstanding operations before rollback. Earlier clients and services must never interpret a new grant as free. Do not delete used grants to clear an unresolved request.
 
 The [release sandbox](runtime-release-sandbox.md) requires live observations for UI-03 and AUTH-06. Local regressions grant no candidate credit, spending permission or release authority.
+
+## PROFILE-ECHO-02 · Request construction for GLM-4.7
+
+This decision replaces the generic message body for one route under PROFILE-CHECK-01. A connection challenge needs a literal reply. Thinking can use part of the 64-token completion budget before the model returns that reply. [Zhipu documents the option](https://docs.bigmodel.cn/cn/guide/capabilities/thinking-mode).
+
+For an authorized `PAID_ECHO`, require protocol `openai-chat`, provider `zhipu`, requested and observed model IDs both `glm-4.7`, and the exact normalized destination `https://open.bigmodel.cn/api/coding/paas/v4/chat/completions` before adding `"thinking":{"type":"disabled"}`. Digest the actual bytes before dispatch. Preserve the generic body for other routes, including aliases. Leave task execution and free queries unchanged.
+
+Keep the original ceiling and require a normal stop and an exact match. A rejected parameter or truncated response cannot trigger a second request. Retain existing grants and histories. Reconcile unresolved checks before rollback without replaying them. No storage migration is required.

@@ -581,5 +581,17 @@
     "liveProvider": true,
     "revokeBeforeReplace": true,
     "revokeVendorKey": false
+  },
+  "profileEchoDecisionSha256": "11708232cbdd51d877ffdb8adf06ede02aca981eb851acf5bca93780154ff00b",
+  "profileEchoRoute": {
+    "method": "PAID_ECHO",
+    "protocol": "openai-chat",
+    "provider": "zhipu",
+    "model": "glm-4.7",
+    "observedModel": "glm-4.7",
+    "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+    "thinking": {
+      "type": "disabled"
+    }
   }
 }

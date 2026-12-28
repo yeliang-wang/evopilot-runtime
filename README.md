@@ -18,7 +18,7 @@ Choose `host-subagent` or `opencode` per role. The authorized host starts its ow
 
 The [project card](docs/runtime-v011-preview.md#project-card-readback) verifies the saved YAML before filling the editor. A failed read leaves your edits in place.
 
-The [model connection card](docs/runtime-v011-preview.md#profile-check-01) defaults to a free lookup. A separate, explicitly selected test sends one short message that may incur charges. It never runs automatically after a lookup fails.
+The [model connection card](docs/runtime-v011-preview.md#profile-check-01) defaults to a free lookup. A separate, explicitly selected test sends one short message that may incur charges. It never runs automatically after a lookup fails. Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings.
 
 When a reviewer rejects a release, [UI-08](docs/runtime-v011-preview.md#ui-08) checks that the exact request closes and publication stays blocked.
 

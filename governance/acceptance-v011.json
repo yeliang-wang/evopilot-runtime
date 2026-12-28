@@ -1013,5 +1013,16 @@
     "liveProvider": true,
     "revokeBeforeReplace": true,
     "revokeVendorKey": false
+  },
+  "profileEchoRoute": {
+    "method": "PAID_ECHO",
+    "protocol": "openai-chat",
+    "provider": "zhipu",
+    "model": "glm-4.7",
+    "observedModel": "glm-4.7",
+    "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+    "thinking": {
+      "type": "disabled"
+    }
   }
 }

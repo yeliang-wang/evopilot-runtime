@@ -18,7 +18,7 @@ Runtime 管理项目定义、目标、Target、实例、执行门禁、回执和
 
 [项目卡片](docs/zh-CN/runtime-v011-preview.md#项目卡片回读)在回填前校验已保存的 YAML，读取失败时保留当前编辑内容。
 
-[模型连接卡片](docs/zh-CN/runtime-v011-preview.md#profile-check-01)默认使用免费查询。也可单独选择发送一条可能计费的短消息。免费查询失败时不会自动发消息。
+[模型连接卡片](docs/zh-CN/runtime-v011-preview.md#profile-check-01)默认使用免费查询。也可单独选择发送一条可能计费的短消息。免费查询失败时不会自动发消息。仅智谱 Coding 接口的 GLM-4.7 连接测试短消息关闭思考。正常任务的设置保持不变。
 
 负责人驳回发布后，[UI-08](docs/zh-CN/runtime-v011-preview.md#ui-08) 核对此次请求已结束，发布仍被阻断。
 

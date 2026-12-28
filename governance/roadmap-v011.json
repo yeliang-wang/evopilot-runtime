@@ -1193,5 +1193,54 @@
     "liveProvider": true,
     "revokeBeforeReplace": true,
     "revokeVendorKey": false
+  },
+  "profileEchoScope": {
+    "source": "d80e7ee367d32fa31c0003503fd16342d944c070",
+    "paths": [
+      "CHANGELOG.md",
+      "README.md",
+      "README_CN.md",
+      "docs/architecture/runtime-release-sandbox.md",
+      "docs/architecture/runtime-v011-profile-check.md",
+      "docs/roadmap.md",
+      "docs/runtime-v011-migration.md",
+      "docs/runtime-v011-preview.md",
+      "docs/zh-CN/runtime-release-sandbox.md",
+      "docs/zh-CN/runtime-v011-migration.md",
+      "docs/zh-CN/runtime-v011-preview.md",
+      "governance/acceptance-v011.json",
+      "governance/release/roadmap-v011.json",
+      "governance/release/target-v011.json",
+      "governance/roadmap-v011.json",
+      "governance/target-v011.json",
+      "plugins/codex/skills/evopilot-runtime-expert/references/configuration.md",
+      "scripts/check-documentation.mjs",
+      "scripts/roadmap-v011.mjs",
+      "src/orchestration/worker.ts",
+      "test/ci/release-sandbox-v011.test.py",
+      "test/ci/roadmap-v011.test.mjs",
+      "test/e2e-v0/README-v011.md",
+      "test/e2e-v0/profiles/acceptance-v011.json",
+      "test/e2e-v0/versions/0.11.0-contract.json",
+      "test/e2e-v0/versions/0.11.0.json",
+      "test/regression/runtime-v011-profile-check.test.mjs",
+      "tools/release/controller/v011.py"
+    ],
+    "priorDecision": "10aa21c2b4bb71340ee9c8c38c3bf4afb667f119e65b74a1d0925b05feceddb3",
+    "scopeSha256": "5a79ef63a65eb50bdaf5e6da15b9a528364ccd55b775be8c7b0bec185e20f92a",
+    "reviewSha256": "f9cdd2904213530eb0046e253fb84bc8756afb4abde40ade5b7dfe8b81c5b716",
+    "priorTarget": "c552d58a71ab371c91572199c6fbf19fe469e925f613d07e5baf9f542e35f64c",
+    "decisionSha256": "11708232cbdd51d877ffdb8adf06ede02aca981eb851acf5bca93780154ff00b"
+  },
+  "profileEchoRoute": {
+    "method": "PAID_ECHO",
+    "protocol": "openai-chat",
+    "provider": "zhipu",
+    "model": "glm-4.7",
+    "observedModel": "glm-4.7",
+    "endpoint": "https://open.bigmodel.cn/api/coding/paas/v4/chat/completions",
+    "thinking": {
+      "type": "disabled"
+    }
   }
 }

@@ -240,6 +240,25 @@ class PreparationTest(PrivateTest):
             with self.subTest(change=change), patch.dict(doc, change), self.assertRaises(ValueError):
                 current.check_ui10(policy, roadmap, target, contract)
 
+    def test_paid_echo_override_requires_the_reviewed_route_and_decision(self):
+        import acceptance_v011
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        contract = acceptance_v011.registry()
+        current.check_ui10(policy, roadmap, target, contract)
+        for doc, change in (
+                (policy['profileEchoScope'], dict(priorDecision='')),
+                (policy['profileEchoScope'], dict(paths=[])),
+                (target, dict(profileEchoDecisionDigest='')),
+                (roadmap, dict(profileEchoDecisionSha256='')),
+                (policy['profileEchoRoute'], dict(method='GET_MODEL')),
+                (roadmap['profileEchoRoute'], dict(provider='other')),
+                (contract['profileEchoRoute'], dict(endpoint='https://example.org')),
+                (contract['profileEchoRoute'], dict(thinking=dict(type='enabled')))):
+            with self.subTest(change=change), patch.dict(doc, change), self.assertRaises(ValueError):
+                current.check_ui10(policy, roadmap, target, contract)
+
     def test_ui10_policy_rejects_scope_and_observation_drift(self):
         import acceptance_v011
         policy = current.read(current.ROOT / 'governance/roadmap-v011.json')

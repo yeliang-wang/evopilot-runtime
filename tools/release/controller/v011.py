@@ -284,6 +284,17 @@ def check_ui10(policy, roadmap, target, contract):
             and {'UI-03', 'AUTH-06'} <= set(contract['pre'])
             and 'UI-03' in roadmap['preparationGroups']['browser'] and 'AUTH-06' in roadmap['preparationGroups']['model']
             and canonical_sha(contract['ui08Inputs']) == 'sha256:695be73e9ea306ef01e00ae46aa4dbaee18a8ab3ec53df97e12f1fbbaecdd5ee', 'Profile-check policy drift')
+    echo = policy['profileEchoScope']
+    route = dict(method='PAID_ECHO', protocol='openai-chat', provider='zhipu',
+                 model='glm-4.7', observedModel='glm-4.7',
+                 endpoint='https://open.bigmodel.cn/api/coding/paas/v4/chat/completions',
+                 thinking=dict(type='disabled'))
+    require(canonical_sha(echo) == 'sha256:44cbdc413406eb4d23d0eef98a1be6b3439e38f6b2993f339e9f5f1406bfd7f4'
+            and echo['priorDecision'] == scope['decisionSha256']
+            and echo['decisionSha256'] == roadmap['profileEchoDecisionSha256']
+            == target['profileEchoDecisionDigest'] == product['profileEchoDecisionDigest']
+            and all(canonical_sha(doc.get('profileEchoRoute', {})) == canonical_sha(route)
+                    for doc in (policy, roadmap, contract, official)), 'Paid echo route or scope drift')
     current = contract['profileCheckInputs']
     require(set(current) == set(contract['memoryInputs'])
             and canonical_sha(contract['memoryInputs']) == 'sha256:f2eefe64eac5acadf1e7d7e4fd90188002936246754ea55e025d3321154b3be3'
