@@ -574,11 +574,19 @@ def readiness(rs, directory):
     # Surface resource dependencies before building a new candidate. Never inspect credentials.
     import acceptance_v011
     project = read(GOV / 'roadmap-v011.json')
-    inventory = preparation(acceptance_v011.registry(), project['preparationGroups'])
+    contract = acceptance_v011.registry()
+    groups = project['preparationGroups']
+    inventory = preparation(contract, groups)
+    preview = acceptance_v011.limited_profile(contract)
+    selected = {name: [key for key in cases if key in preview['pre']] for name, cases in groups.items()}
+    limited = preparation(preview, selected)
+    limited.update(profile=preview['id'], requiredSubscenarios=preview['requiredSubscenarios'],
+                   deferred=preview['deferred'], deferredSubscenarios=preview['deferredSubscenarios'],
+                   post=preview['post'], inheritance=False)
     inventory['runtimeProject'] = runtime_project_review(project['runtimeProject'],
                                                          read(GOV / 'project-pipeline-v1.json'))
     return dict(state='READY', scope='sandbox-only', releaseAuthorized=False, preparation=inventory,
-                receiptDigest=canonical_sha(report), **binding)
+                limitedPreviewPreparation=limited, receiptDigest=canonical_sha(report), **binding)
 
 
 def checks(rs, directory):

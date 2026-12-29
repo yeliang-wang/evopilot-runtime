@@ -178,7 +178,25 @@ Deferred / 延期：AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03,
         path = here / 'result.json'
         with patch.object(current, 'identity', return_value=binding):
             rs.ci.write_report(path, report)
-            self.assertEqual(current.readiness(rs, here)['scope'], 'sandbox-only')
+            ready = current.readiness(rs, here)
+            self.assertEqual(ready['scope'], 'sandbox-only')
+            self.assertEqual(ready['preparation']['total'], 113)
+            planned = ready['limitedPreviewPreparation']
+            self.assertEqual(planned['scope'], 'planning-only')
+            self.assertEqual(planned['total'], 102)
+            self.assertEqual(planned['missing'], 102)
+            self.assertFalse(planned['formalAcceptance'] or planned['releaseAuthorized'] or planned['inheritance'])
+            self.assertEqual(planned['post'], ['DEL-04'])
+            self.assertEqual(planned['deferredSubscenarios'], ['R3-ORCH-01'])
+            self.assertEqual(len(planned['requiredSubscenarios']), 7)
+            self.assertNotIn('ORCH-01', planned['requiredSubscenarios'])
+            resources = planned['byResource']
+            self.assertEqual(len(resources['desktop']), 6)
+            self.assertEqual(len(resources['model']), 4)
+            inventory = [key for group in resources.values() for key in group]
+            self.assertEqual(len(set(inventory)), 102)
+            self.assertTrue(set(planned['deferred']).isdisjoint(inventory))
+            self.assertIn('SELF-01', inventory)
             rs.ci.write_report(path, dict(report, toolDigest='stale'))
             with self.assertRaisesRegex(ValueError, 'stale'):
                 current.readiness(rs, here)
