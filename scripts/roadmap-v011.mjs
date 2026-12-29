@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = '1c3798795efb6bcdf5e00b80e7ac463b1823e321d7e637f78b1336311c3cdb9b';
+const pin = 'a844a57c5ab4efc1a64721b5573eecddc4be67827ceafe1df73eef398bcfb055';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 const receiptSubject='runtime-v0.11/M12: MODEL-RECEIPTS';
@@ -12,6 +12,7 @@ const receiptIntent=receiptSubject+' reconcile each authorized provider exchange
 const cardSubject='runtime-v0.11/M12: UI-02-SOURCE';
 const cardIntent=cardSubject+' restore verified card source readback';
 
+const limitedIntent='runtime-v0.11/M12: LIMITED-PREVIEW-01 qualify only the fixed 102 cases and seven pairs for v0.11.0 Preview';
 const echoIntent='runtime-v0.11/M12: PROFILE-ECHO-02 disable thinking only for zhipu glm-4.7 paid echo on pinned coding endpoint';
 const profileIntent='runtime-v0.11/M12: PROFILE-CHECK-01 keep GET_MODEL and add explicit bounded paid echo for UI-03 with scoped reference revocation for AUTH-06';
 const rejectIntent='runtime-v0.11/M12: UI-08-REJECT close only the exact rejected release stage while preserving the original decision, stale replay rejection and zero publish';
@@ -70,6 +71,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/LIMITED[\W_]*PREVIEW/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===limitedIntent ? roadmap.limitedPreviewScope.paths : [];
   if (/PROFILE[\W_]*ECHO/i.test(intent.normalize('NFKC')))
     return key==='M12' && intent===echoIntent ? roadmap.profileEchoScope.paths : [];
   if (/PROFILE[\W_]*CHECK/i.test(intent.normalize('NFKC')))
@@ -489,6 +492,16 @@ export function evaluateV011(root,request) {
     checkReceiptScope(target,roadmap,engineering,contract,releaseTarget,acceptance);
     checkCardSourceScope(target,roadmap,engineering,contract,releaseTarget,acceptance,read);
     checkRejectionScope(target,roadmap,engineering,contract,releaseTarget,acceptance,read);
+    const limited=roadmap.limitedPreviewScope;
+    assert.equal(hash(JSON.stringify(limited)),'5365e960f574a5ea8c128d953eca1cf1f288f9528254c112cf361b4a3745a645');
+    assert.equal(limited.priorDecision,roadmap.profileEchoScope.decisionSha256);
+    assert.equal(engineering.limitedPreviewDecisionSha256,limited.decisionSha256);
+    for(const doc of [target,releaseTarget])assert.equal(doc.limitedPreviewDecisionDigest,limited.decisionSha256);
+    const preview=roadmap.limitedPreview;
+    assert.equal(hash(JSON.stringify(preview)),'a76c0c8dbfbf115ca7996e423a4e43a7f539042abe9dee51b575ec6fdebd7632');
+    for(const doc of [engineering,acceptance,contract])assert.deepEqual(doc.limitedPreview,preview);
+    assert.deepEqual(contract.pre.filter(id=>!preview.deferred.includes(id)),preview.pre);
+    assert.deepEqual(contract.requiredSubscenarios.filter(id=>preview.pre.includes(id)),preview.requiredSubscenarios);
     const {cases,subscenarios}=acceptance;
     assert.equal(acceptance.revision,roadmap.revision);
     assert.deepEqual(acceptance.executionRoutes,roadmap.executionRoutes);
@@ -553,7 +566,8 @@ export function evaluateV011(root,request) {
     assert.equal(index.path,'test/e2e-v0/README.md');
     assert.equal(index.prior,memory.decisionSha256);
     assert.equal(index.after,'81b22b565766a9acacfa60ac5f277739fff53879201b7f2cbeb1f8759b84c04c');
-    assert([index.after,'a1e20ca0830c4f394a0f669061950457ed1f4c7daad0c89a060be251c49a15f6'].includes(hash(read(index.path))));
+    assert.equal(hash(git('show',limited.source+':'+index.path)),index.after);
+    assert.equal(hash(read(index.path)),target.pins[index.path]);
     const rejection=roadmap.ui08Scope;
     git('merge-base','--is-ancestor',draft.source,rejection.source);
     git('merge-base','--is-ancestor',rejection.source,'HEAD');
@@ -572,19 +586,22 @@ export function evaluateV011(root,request) {
       "test/regression/execution-v090.test.mjs": "638525737183b60fcdc9771b54c1ac733193b777b2087a6086cec2cf54ce4f76"
     };
     for(const [path,digest] of Object.entries(retained))assert.equal(hash(read(path)),digest,'Earlier edit changed: '+path);
-    const outsideReview=outsideServiceScope([...Object.keys(retained),...roadmap.profileCheckScope.paths],
-      git('diff','--name-only','-z','--no-renames',rejection.source,'--'),diffs[1]);
-    if(outsideReview)return result('BOUNDARY_CHANGE','Change outside PROFILE-CHECK-01: '+outsideReview);
     const echo=roadmap.profileEchoScope;
-    git('merge-base','--is-ancestor',rejection.source,echo.source);
-    git('merge-base','--is-ancestor',echo.source,'HEAD');
-    assert.equal(hash(git('show',echo.source+':governance/target-v011.json')),echo.priorTarget);
-    // A working file can match the baseline while the index holds another version.
-    const echoDiff=['--name-only','-z','--no-renames',echo.source,'--'];
-    const outsideEcho=outsideServiceScope(echo.paths,
-      git('diff',...echoDiff)+git('diff','--cached',...echoDiff),diffs[1]);
-    if(outsideEcho)return result('BOUNDARY_CHANGE','Change outside PROFILE-ECHO-02: '+outsideEcho);
-    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 113 + 1 inventory verified.');
+    for(const [start,end,paths] of [
+      [rejection,echo,[...Object.keys(retained),...roadmap.profileCheckScope.paths]],
+      [echo,limited,echo.paths]
+    ]){
+      git('merge-base','--is-ancestor',start.source,end.source);
+      assert.equal(hash(git('show',end.source+':governance/target-v011.json')),end.priorTarget);
+      const prior=outsideServiceScope(paths,git('diff','--name-only','-z','--no-renames',start.source,end.source,'--'),'');
+      if(prior)return result('BOUNDARY_CHANGE','Change outside earlier review: '+prior);
+    }
+    git('merge-base','--is-ancestor',limited.source,'HEAD');
+    const scopeDiff=['--name-only','-z','--no-renames',limited.source,'--'];
+    const drift=outsideServiceScope(limited.paths,
+      git('diff',...scopeDiff)+git('diff','--cached',...scopeDiff),diffs[1]);
+    if(drift)return result('BOUNDARY_CHANGE','Change outside LIMITED-PREVIEW-01: '+drift);
+    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 113 + 1 full inventory verified. Limited Preview requires 102 + 1 and seven pairs.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
     if(!key || request.mode!=='gate')return result('UNKNOWN','Expected runtime-v0.11/Mn: specific work');
@@ -697,13 +714,21 @@ export function evaluateV011(root,request) {
     assert.equal(hash(readFileSync(a.profileCheckScopeRef)),profile.scopeSha256);
     assert.equal(profile.priorDecision,rejection.decisionSha256);
     assert.equal(profile.before['governance/target-v011.json'],profile.priorTarget);
-    if(request.intent!==echoIntent || files.length!==28)return result('BOUNDARY_CHANGE','Require scoped PROFILE-ECHO-02 decision');
+    if(request.intent!==limitedIntent || files.length!==limited.paths.length)return result('BOUNDARY_CHANGE','Require scoped LIMITED-PREVIEW-01 decision');
     const approvedEcho=verifyScopedDecision(a.profileEchoDecisionRef,echo,echoIntent);
     assert.equal(hash(readFileSync(a.profileEchoReviewRef)),approvedEcho.reviewSha256);
     assert.equal(hash(readFileSync(a.profileEchoScopeRef)),approvedEcho.scopeSha256);
     assert.equal(approvedEcho.priorDecision,roadmap.profileCheckScope.decisionSha256);
+    const currentDecision=verifyScopedDecision(a.limitedDecisionRef,limited,limitedIntent);
+    assert.equal(currentDecision.answer,'Y');
+    assert.equal(currentDecision.modelDispatch,false);
+    assert.equal(currentDecision.priorDecision,echo.decisionSha256);
+    for (const [path,field] of [[a.limitedReviewRef,'reviewSha256'],[a.limitedScopeRef,'scopeSha256']]){
+      assert.equal(hash(readFileSync(path)),limited[field]);
+      assert.equal(currentDecision[field],limited[field]);
+    }
     if(request.files.length!==files.length || new Set(request.files).size!==files.length ||
-       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact PROFILE-ECHO-02 files');
+       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact LIMITED-PREVIEW-01 files');
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
 }

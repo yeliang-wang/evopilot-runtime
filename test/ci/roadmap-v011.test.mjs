@@ -486,7 +486,7 @@ test('PROFILE-ECHO-02 pins the paid GLM route and only reopens the reviewed path
   }
 });
 
-test('PROFILE-ECHO-02 rejects out-of-scope index entries even with an unchanged working file',async t=>{
+test('LIMITED-PREVIEW-01 rejects out-of-scope index entries even with an unchanged working file',async t=>{
   const {execFileSync}=await import('node:child_process');
   const tmp=mkdtempSync(join(tmpdir(),'echo-index-'));
   t.after(()=>rmSync(tmp,{recursive:true,force:true}));
@@ -500,5 +500,33 @@ test('PROFILE-ECHO-02 rejects out-of-scope index entries even with an unchanged 
     "console.log(JSON.stringify(evaluateV011(process.cwd(),{mode:'check'})))";
   const result=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',code],options));
   assert.equal(result.status,'BOUNDARY_CHANGE');
-  assert.deepEqual(result.reasons,['Change outside PROFILE-ECHO-02: '+path]);
+  assert.deepEqual(result.reasons,['Change outside LIMITED-PREVIEW-01: '+path]);
+});
+
+test('LIMITED-PREVIEW-01 binds one ordered subset without changing full acceptance',async()=>{
+  const {implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const read=path=>JSON.parse(readFileSync(join(root,path)));
+  const target=read('governance/target-v011.json');
+  const road=read('governance/roadmap-v011.json');
+  const full=read('test/e2e-v0/versions/0.11.0-contract.json');
+  const scope=road.limitedPreviewScope, preview=full.limitedPreview;
+  const paths=implementationPaths(target,road,'M12',scope.subject);
+  assert.equal(paths.length,27);
+  assert.equal(paths.some(path=>path.startsWith('src/')||path.startsWith('plugins/')),false);
+  assert.deepEqual(implementationPaths(target,road,'M12',scope.subject+' extra'),[]);
+  assert.deepEqual(implementationPaths(target,road,'M11',scope.subject),[]);
+  assert.deepEqual(preview.deferred,['AUTH-01','AUTH-02','AUTH-03','AUTH-06','EXEC-05',
+    'LLM-01','LLM-03','LLM-07','LLM-08','ORCH-01','UI-10']);
+  assert.equal(full.pre.length,113);
+  assert.equal(full.requiredSubscenarios.length,8);
+  assert.deepEqual(full.deferred,[]);
+  assert.deepEqual(preview.pre,full.pre.filter(id=>!preview.deferred.includes(id)));
+  assert.equal(preview.pre.length,102);
+  assert.deepEqual(preview.requiredSubscenarios,full.requiredSubscenarios.filter(id=>id!=='ORCH-01'));
+  assert.deepEqual(preview.deferredSubscenarios,['R3-ORCH-01']);
+  assert.deepEqual(preview.post,['DEL-04']);
+  for(const name of ['formalAcceptance','inheritance','dualModelQualified','releaseAuthorized'])
+    assert.equal(preview[name],false);
+  assert.equal(preview.prerelease,true);
+  assert.equal(evaluateV011(root,{mode:'release'}).status,'BLOCKED');
 });

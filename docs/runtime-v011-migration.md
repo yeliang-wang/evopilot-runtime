@@ -4,6 +4,10 @@ English | [简体中文](zh-CN/runtime-v011-migration.md) | [Documentation](READ
 
 This is the rehearsal and cutover procedure required by the [host independence ADR](architecture/runtime-v011-host-independence.md). It records no completed migration or release. Start with an isolated v0.10.0 test project. Keep the working installation available until all gates pass. A live move and a daily plugin switch each require separate authority.
 
+**LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
+
+No database migration or client API change is required. Start a separate run to return to full qualification before publication. After publication, preserve the original tag and files and use a new version for replacements.
+
 ## Capture the original state
 
 1. Record package and plugin digests, service, workspace, project, principal, active revisions and protected configuration references. Keep the matching old binaries. Inventory drafts, active definitions, feedback bindings, instances, approvals, receipts, attempts, provider IDs, budget balances and event cursors. Retain original acceptance evidence by commit.
@@ -34,7 +38,7 @@ See the [v0.10.0 guide](runtime-v010-preview.md) and [release sandbox](architect
 4. Default to separate tasks with shared profiles. Verify role scopes, aggregate project and credential limits and single settlement. Reuse an agent only serially with context isolation and reduced permissions for each role. Otherwise start a new instance. Preserve independent verification and reject self-approval.
 5. Before cutover or rollback compare original intent, input digest, attempt, lease generation, executor, external subtask ID, code and receipts. Check competing claims and reconnect without relaunch. Independently verify host reports. Append late results to audit only. Freeze conflicting writes on unknown outcomes including Flash timeouts. Never switch routes automatically. Require verified termination, code review and current authority before a linked new attempt on another route.
 
-Only preliminary Desktop checks may use simulation. Flash blocks only dual-model development checks. Retain real Desktop, host delegation, OpenCode without host delegation and distinct-model qualification, including [all eight R3 subscenarios](roadmap.md#r3-required-subscenarios).
+Only preliminary Desktop checks may use simulation. Flash blocks only dual-model development checks. For full qualification retain real Desktop, host delegation, OpenCode without host delegation and distinct-model qualification, including [all eight R3 subscenarios](roadmap.md#r3-required-subscenarios).
 
 ## M12 service independence migration
 
@@ -43,7 +47,7 @@ Runtime can run as a background service on the current Mac. Use the CLI or a gen
 - HOST-01 independently starts, stops and restarts the background service. Use the CLI to check the same service identity across the restart.
 - HOST-02 uses a generic HTTP MCP client to initialize a project, validate a workflow and activate it on that service under scoped Runtime authority without Codex credentials or private Codex fields.
 - HOST-03 runs real GLM through OpenCode with explicitly authorized, scoped API key references and no host delegation. HOST-03 covers code changes, local tests and dedicated release sandbox preparation. R3-HOST-03 requires independent tasks, permissions, workspaces, requests and usage for roles sharing one OpenCode profile. The distinct-model cases still require two real model identities with independent credentials.
-- EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
+- For full qualification, EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
 
 ## M12 regression compatibility
 

@@ -221,10 +221,45 @@ def gate(rs):
             'R3 requires all eight additional scenario receipts')
     require(canonical_sha(c['serviceIndependence']) == canonical_sha(roadmap['serviceIndependence'])
             == canonical_sha(policy['serviceIndependence']), 'Service independence policy mismatch')
+    check_limited(policy, roadmap, target, c)
     check_model_change(policy, roadmap, target, c)
     check_card_source(policy, roadmap, target, c)
     check_service_guides(c, ROOT)
     return c, tool
+
+
+# Pin the separately reviewed Preview scope, independent of the full registry.
+LIMITED_DIGEST = 'sha256:25a5bdb46015c15a86cb53a3023a2dc9e1b3547f86b7e70cbdee90a72e95d350'
+LIMITED_DECISION = '68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b'
+NOTICE_BYTES = 956
+NOTICE_SHA256 = 'a65559c3051398834baa11e0f31942b622f1bd8b83128fc2117107bb60cd8c3c'
+
+
+def check_limited(policy, roadmap, target, contract):
+    import acceptance_v011
+    profile = acceptance_v011.limited_profile(contract)
+    product = read(ROOT / 'governance/target-v011.json')
+    official = read(ROOT / 'governance/acceptance-v011.json')
+    require(policy['limitedPreviewScope']['decisionSha256'] == LIMITED_DECISION
+            == roadmap['limitedPreviewDecisionSha256'] == product['limitedPreviewDecisionDigest']
+            == target['limitedPreviewDecisionDigest']
+            and canonical_sha(profile) == LIMITED_DIGEST
+            and all(canonical_sha(doc.get('limitedPreview')) == LIMITED_DIGEST
+                    for doc in (policy, roadmap, official)), 'Limited Preview scope drift')
+
+
+def candidate_scope(catalog, candidate, notes):
+    # Only the complete catalog or its one approved ordered subset is legal.
+    scope = catalog
+    if candidate.get('deferred'):
+        scope = catalog['limitedPreview']
+        require(canonical_sha(scope) == LIMITED_DIGEST
+                and sha256(notes[:NOTICE_BYTES]).hexdigest() == NOTICE_SHA256,
+                'Limited Preview requires the reviewed bilingual disclosure')
+    else:
+        require(b'LIMITED-PREVIEW-01' not in notes, 'Full candidate has limited notes')
+    _expect(candidate, {field: scope[field] for field in ('pre', 'post', 'deferred')},
+            'Candidate qualification scope')
 
 
 def check_model_change(policy, roadmap, target, contract):
@@ -744,8 +779,7 @@ def _candidate(rs, directory, candidate, evidence):
     _expect(c, dict(version=VERSION, tag='v' + VERSION, sourceCommit=checks['sourceCommit'],
                     repository='yeliang-wang/evopilot-runtime', repositoryId=1416265295, platform='darwin-arm64',
                     workflow='.github/workflows/ci.yml', conclusion='success', releaseAuthorized=False,
-                    targetDigest=_pin(ROOT / 'governance/target-v011.json'),
-                    pre=catalog['pre'], post=['DEL-04'], deferred=[]), 'R2 candidate')
+                    targetDigest=_pin(ROOT / 'governance/target-v011.json')), 'R3 candidate')
     metadata = {'platform', 'releaseAuthorized', 'targetDigest', 'branch', 'mainBefore',
                 'sourceTests', 'notesSha256'}
     if 'additionalRegressionNames' in c:
@@ -758,6 +792,7 @@ def _candidate(rs, directory, candidate, evidence):
             'Invalid candidate identity or regression count')
     notes = read_bytes(_private(evidence / 'RELEASE-NOTES.md'))
     require(notes.strip() and rs.sha(notes) == c['notesSha256'], 'Release notes drift')
+    candidate_scope(catalog, c, notes)
     for repo in (ROOT, candidate):
         require(_git(repo, 'rev-parse', '--show-toplevel').decode().strip() == str(repo)
                 and _git(repo, 'rev-parse', 'HEAD').decode().strip() == c['sourceCommit']

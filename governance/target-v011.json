@@ -3,20 +3,22 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "e42aa4e5281f967156e58f658e89ee1f635ca7cbc90533eb0b1263dd18637a62",
+  "roadmapDigest": "ce76f6930b1e598544e78e4943b2fb6a2e0647ded6cb68deeadbdb7792cd5861",
   "pins": {
-    "governance/roadmap-v011.json": "e42aa4e5281f967156e58f658e89ee1f635ca7cbc90533eb0b1263dd18637a62",
-    "governance/acceptance-v011.json": "8f7522ebba239a57477bb21dc1411628314b5dbcadc85093c0d243f17b09d208",
+    "governance/roadmap-v011.json": "ce76f6930b1e598544e78e4943b2fb6a2e0647ded6cb68deeadbdb7792cd5861",
+    "governance/acceptance-v011.json": "f246cbbc76e2828882e0fe85a9bcdde720f22a163996902506b0555440f41f48",
     "docs/architecture/runtime-v011-host-independence.md": "f44d60e0a4dc4739f9f0d752081aa3e2e88988c0c65356a90a4593d7a15ba946",
-    "docs/runtime-v011-migration.md": "9be7a35f957c9e4474f1ff08d1e5216d3b9e866235c0d2ce8fa190a698f26dce",
-    "docs/zh-CN/runtime-v011-migration.md": "d15e3ff7ac81f02ff95c04c6c8c2c1a1f7433f6e18684d8da7ac118040557f17",
-    "governance/release/roadmap-v011.json": "3b666fb5788ae1c278d8dba0649c0208c15ee747757ac3321528ad7ad25bf7f0",
-    "docs/roadmap.md": "434c4ae22012daf965d3d5d7a3793c3140df21f24046091cb3504d40d2b2fa60",
+    "docs/runtime-v011-migration.md": "cd8fc150cd60698cfc319706cf742147dfdb3679dbfd63aa20939c390ec28cdc",
+    "docs/zh-CN/runtime-v011-migration.md": "f39f632b5edf802c5fdb0446f38945bdb843abaf774accbfac38ac3de557d929",
+    "governance/release/roadmap-v011.json": "7171458c0cf55ec51e568697dfe700a4af4aad4bd68be5e7099d39e2780388c2",
+    "docs/roadmap.md": "547a0fd05e82e24244b34fcb7afcaed1ee8b95042b3dc1403466fe2ff2ad92f1",
     "docs/architecture/runtime-v011-project-pipeline.md": "280b62ce207535b3b3f8a24f4c92ffeb2f67fc8a7dd83f268b2762b24cc74afa",
     "docs/zh-CN/runtime-v011-project-pipeline.md": "2b085e0d6ca949f3bfdde1f8c300590b4f944c81ae29903a034ed43961d05e62",
-    "governance/release/target-v011.json": "fd4046786b696da70dc66972de061671b2366e03101bb790b206d73d17b1dfe5",
+    "governance/release/target-v011.json": "d4b86897af467db8c8030be363ba03eceea1bede7e910435b5685ae2ce590f36",
     "docs/architecture/runtime-v011-release-rejection.md": "f2f8be7bb65442950337efd62bf3baf892794f35ff503118e1d122071471ad05",
-    "docs/architecture/runtime-v011-profile-check.md": "06f14b998ec854bb9cef512149aba75edb1c5f76b1eb5afea6e80f583e0cba62"
+    "docs/architecture/runtime-v011-profile-check.md": "06f14b998ec854bb9cef512149aba75edb1c5f76b1eb5afea6e80f583e0cba62",
+    "docs/architecture/runtime-v011-limited-preview.md": "de50471afd838f8f1e90966c9578e03b15391e2e61f93bba21091f5615f261fa",
+    "test/e2e-v0/README.md": "cecc283be7b244505d8c1b5d8ca747cd01594b43d8784b63519eb4f396b161b4"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -57,7 +59,8 @@
     "scripts/roadmap-v011.mjs",
     "test/ci/roadmap-v011.test.mjs",
     "docs/architecture/runtime-v011-project-pipeline.md",
-    "docs/zh-CN/runtime-v011-project-pipeline.md"
+    "docs/zh-CN/runtime-v011-project-pipeline.md",
+    "docs/architecture/runtime-v011-limited-preview.md"
   ],
   "workPackets": {
     "M1": {
@@ -372,5 +375,6 @@
   "memoryDecisionDigest": "919ec475985c19655d7043792cc0812f3fd785e4ddaffdc325f39331d3a4b451",
   "ui08DecisionDigest": "3c82cbb5ab76fc3139714ddb9eb278efe42ccc6fd265e1c273325c35f4b63ab1",
   "profileCheckDecisionDigest": "10aa21c2b4bb71340ee9c8c38c3bf4afb667f119e65b74a1d0925b05feceddb3",
-  "profileEchoDecisionDigest": "11708232cbdd51d877ffdb8adf06ede02aca981eb851acf5bca93780154ff00b"
+  "profileEchoDecisionDigest": "11708232cbdd51d877ffdb8adf06ede02aca981eb851acf5bca93780154ff00b",
+  "limitedPreviewDecisionDigest": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b"
 }

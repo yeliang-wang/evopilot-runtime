@@ -4,6 +4,10 @@ English | [简体中文](zh-CN/runtime-v011-preview.md) | [Migration and rollbac
 
 Use the [release list](https://github.com/yeliang-wang/evopilot-runtime/releases) to find published downloads. For the previous version see the [v0.10.0 installation instructions](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README.md#install-a-release-tarball) and [operator guide](runtime-v010-preview.md). Rehearse with an isolated project, a protected service root and a dedicated repository. Keep daily installations and pending legacy handoffs intact.
 
+**LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
+
+The 11 deferred cases are AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03, LLM-07, LLM-08, ORCH-01 and UI-10. The R3-ORCH-01 attachment is also deferred. ORCH-02 remains required. This scope leaves API identity and key rotation, dual-model execution and metering, controlled model switching, mixed orchestration, Desktop process exit and recovery, and three-way editing unverified. It grants no execution rights and leaves the MCP access profile unchanged.
+
 Before publication, verify the repository and tag of the [v0.11.0 target after publication](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) without using it for downloads. Check every other link, including image attribution. A timeout blocks acceptance. After publication, verify the exact page, all six anonymous downloads and their digests, and both languages of the tagged documentation.
 
 ## Connect and inspect
@@ -111,9 +115,9 @@ Runtime can run as a background service on the current Mac. Use the CLI or a gen
 - HOST-01 independently starts, stops and restarts the background service. Use the CLI to check the same service identity across the restart.
 - HOST-02 uses a generic HTTP MCP client to initialize a project, validate a workflow and activate it on that service under scoped Runtime authority without Codex credentials or private Codex fields.
 - HOST-03 runs real GLM through OpenCode with explicitly authorized, scoped API key references and no host delegation. HOST-03 covers code changes, local tests and dedicated release sandbox preparation. R3-HOST-03 requires independent tasks, permissions, workspaces, requests and usage for roles sharing one OpenCode profile. The distinct-model cases still require two real model identities with independent credentials.
-- EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
+- For full qualification, EXEC-05 still requires actual Codex Desktop exit, continued service operation and reconnection on the current Mac.
 
-Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) retain real Desktop cards and disconnect recovery. Pair eight R3 checks with their parent cases. The 113 pre-publication cases include SELF-01 for first production registration and release preparation, and [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.
+Local simulations cannot establish real model usage, signed-in Desktop interaction or live Slack behavior. The [R3 requirements](architecture/runtime-v011-host-independence.md) retain real Desktop cards and disconnect recovery. For full qualification, pair eight R3 checks with their parent cases. The 113 pre-publication cases include SELF-01 for first production registration and release preparation, and [PIPE-01](architecture/runtime-v011-project-pipeline.md) with 18 required project pipeline checks, four isolated project runs and cross-project isolation. Use the Python controller for deterministic onboarding. Publication needs its own decision. Reserve `DEL-04` for anonymous release readback, download verification, fresh isolated installation, plugin and service identity, actual Expert use and bilingual documentation checks.
 
 ### UI-08
 

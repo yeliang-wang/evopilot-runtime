@@ -171,6 +171,103 @@ class AcceptanceTest(unittest.TestCase):
         self.assertEqual(CASES['AUTH-04']['kind'], 'fault')
         self.assertEqual(CASES['AUTH-08']['kind'], 'static')
 
+    def use_limited(self):
+        profile = suite.limited_profile(suite.registry())
+        self.release['body'] = 'LIMITED-PREVIEW-01'
+        for candidate in (self.c, self.public):
+            candidate.update({key: profile[key] for key in ('pre', 'post', 'deferred')})
+        return profile
+
+    def test_limited_profile_and_candidate_are_exact(self):
+        full = suite.cli(['version-status', '--version', suite.VERSION], TOOL)
+        profile = self.use_limited()
+        self.assertEqual(full['limitedPreview'], profile)
+        self.assertEqual((len(full['pre']), len(full['requiredSubscenarios'])), (113, 8))
+        self.assertEqual((len(profile['pre']), len(profile['requiredSubscenarios'])), (102, 7))
+        self.assertIn('ORCH-02', profile['pre'])
+        self.assertEqual(profile['deferredSubscenarios'], ['R3-ORCH-01'])
+        self.assertEqual(suite.verify_distribution(self.c, self.dist), canonical_sha(self.c['files']))
+        for change in (dict(pre=full['pre']), dict(pre=profile['pre'][::-1]), dict(post=[]),
+                       dict(pre=[k for k in profile['pre'] if k != 'ORCH-02']),
+                       dict(deferred=[]), dict(deferred=profile['deferred'] + ['ORCH-02']),
+                       dict(requiredSubscenarios=full['requiredSubscenarios']), dict(deferredSubscenarios=[]),
+                       dict(prerelease=False), dict(formalAcceptance=True), dict(releaseAuthorized=True),
+                       dict(inheritance=True), dict(dualModelQualified=True)):
+            with self.subTest(change=change):
+                with self.assertRaises(ValueError):
+                    suite.limited_profile(dict(limitedPreview=dict(profile, **change)))
+                with self.assertRaises(ValueError):
+                    suite.verify_distribution(dict(self.c, **change), self.dist)
+        with patch.object(suite, 'read_json', side_effect=lambda path: dict(read_json(path), limitedPreview={})
+                          if path == suite.SOURCE else read_json(path)), self.assertRaises(ValueError):
+            suite.registry()
+
+    def test_limited_fresh_run_and_public_readback(self):
+        profile = self.use_limited()
+        path = self.base / 'limited.json'
+        write(path, self.c)
+        with suite.trusted_history(lambda _: self.fail('Limited Preview consulted history')):
+            selected = suite.cli(['select', '--version', suite.VERSION, '--binding', str(path),
+                                  '--evidence-dir', str(self.evidence)], TOOL)
+            self.assertEqual(selected['selection']['execute'], profile['pre'])
+            self.assertEqual(selected['selection']['inherited'], {})
+            self.assertEqual(selected['requiredSubscenarios'], profile['requiredSubscenarios'])
+            self.assertFalse(self.state.exists())
+            self.synthetic_journal()
+            planned = self.action('plan', binding=self.binding)
+            self.assertEqual(planned['pending'], profile['pre'])
+            self.assertEqual(planned['decision'], 'INCOMPLETE')
+            self.assertEqual(self.action('run', step=True, binding=self.binding)['passed'], 1)
+            self.assertEqual(self.action('status', binding=self.binding)['decision'], 'INCOMPLETE')
+            report = self.action('resume', binding=self.binding)
+        self.assertEqual((report['decision'], report['passed'], report['covered']), ('PASS', 102, 102))
+        self.assertEqual(report['executed'], profile['pre'])
+        self.assertEqual(set(report['subscenarioReceipts']), set(profile['requiredSubscenarios']))
+        self.assertEqual(report['inherited'], [])
+        self.assertEqual(sum(row['required'] for row in report['byLayer'].values()), 102)
+        self.public.update(reviewDigest=TOOL, notesSha256=hashlib.sha256(self.release['body'].encode()).hexdigest())
+        self.assertEqual(self.action('plan', 'published', binding=self.binding)['pending'], ['DEL-04'])
+        post = self.action('run', 'published', binding=self.binding)
+        self.assertEqual(post['cases'], {'DEL-04': 'PASS'})
+        for row in (selected, planned, report, post):
+            self.assertEqual(row['profile'], profile['id'])
+            self.assertEqual(row['deferred'], profile['deferred'])
+            self.assertEqual(row['deferredSubscenarios'], ['R3-ORCH-01'])
+            self.assertFalse(row['formalAcceptance'] or row['dualModelQualified'] or row['releaseAuthorized'])
+        with patch.dict(self.release, body=self.release['body'] + 'changed'), self.assertRaises(ValueError):
+            self.action('report', 'published', binding=self.binding)
+
+    def test_limited_rejects_missing_pairs_and_inherited_evidence(self):
+        profile = self.use_limited()
+        self.synthetic_journal()
+        for key in profile['requiredSubscenarios']:
+            path = self.pre / key / 'r3' / 'native.json'
+            data = path.read_bytes()
+            path.unlink()
+            with self.subTest(parent=key), self.assertRaises(ValueError):
+                self.action('plan')
+            path.write_bytes(data)
+            path.chmod(0o600)
+        plan = suite.freeze('fixture', 'candidate', self.c, TOOL, self.evidence, None, None)
+        self.assertIsNone(plan['dependencies'])
+        plan['selection']['execute'] = profile['pre'][1:]
+        plan['selection']['inherited'][profile['pre'][0]] = {}
+        with suite.RunStore(self.state / 'pre').lock('fixture') as record:
+            record.initialize(plan)
+            with self.assertRaisesRegex(ValueError, 'fresh evidence'):
+                suite.summarize(record, suite.Verifier(plan))
+        shutil.rmtree(self.pre / 'ORCH-02')
+        with self.assertRaisesRegex(ValueError, 'Missing or foreign'):
+            self.action('plan')
+
+    def test_limited_readback_requires_public_disclosure_and_prerelease(self):
+        self.use_limited()
+        for change in (dict(body=''), dict(body='Full qualification'), dict(prerelease=False)):
+            with self.subTest(change=change), patch.dict(self.release, change), self.assertRaises(ValueError):
+                suite.public_readback(self.public)
+        with self.assertRaises(ValueError):
+            suite.public_readback(dict(self.public, notesSha256='0' * 64))
+
     def test_registration_and_inputs_are_pinned(self):
         for path in (suite.SOURCE, suite.SCENARIOS, suite.PROFILE, suite.BASE / 'versions/0.10.0-contract.json'):
             with self.subTest(path=path), patch.object(suite, 'sha256', side_effect=lambda p:
@@ -1192,6 +1289,8 @@ class AcceptanceTest(unittest.TestCase):
         member.start()
         self.addCleanup(member.stop)
         for key, case in CASES.items():
+            if key in self.c['deferred']:
+                continue
             folder = self.root / case['phase'] / key
             folder.mkdir(mode=0o700, parents=True)
             folder.parent.chmod(0o700)

@@ -218,6 +218,12 @@ retain the original paths in historical evidence.
 
 ## v0.11.0 Preview — Autonomous Lifecycle Orchestration
 
+**LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
+
+The [limited Preview decision](architecture/runtime-v011-limited-preview.md) changes only the publication threshold. The milestone requirements below describe full qualification.
+
+**LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
+
 R3 governs implementation. Product acceptance and publication are pending.
 The [replacement ADR](architecture/runtime-v011-host-independence.md) supersedes
 the R2 OpenCode-only task restriction. Runtime still cannot launch Codex CLI. The [migration plan](runtime-v011-migration.md)

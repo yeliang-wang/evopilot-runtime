@@ -74,6 +74,37 @@ class VersionTest(PrivateTest):
                 with self.subTest(op=op, versions=versions), self.assertRaisesRegex(ValueError, 'version'):
                     current.cli(op + versions, rs)
 
+    def test_limited_scope_is_not_a_release_decision(self):
+        full = current.read(current.SUITE / '0.11.0-contract.json')
+        limited = full['limitedPreview']
+        self.assertEqual(current.canonical_sha(limited), current.LIMITED_DIGEST)
+        self.assertFalse(limited['releaseAuthorized'])
+        self.assertFalse(limited['formalAcceptance'])
+        self.assertFalse(limited['dualModelQualified'])
+        self.assertFalse(limited['inheritance'])
+        notice = """# EvoPilot Runtime v0.11.0 Limited Preview · 限定范围预览版
+
+**LIMITED-PREVIEW-01** · 102/113 cases and 7/8 pairs required before publication. DEL-04 is checked after publication. Full qualification remains outstanding.
+
+The following areas lack complete verification for this Preview: model authentication and credential rotation, dual-model execution and accounting, mixed orchestration, Desktop exit and recovery, and three-way editing. Do not rely on this release as evidence of those capabilities.
+
+本预览版发布前要求完成 113 项中的 102 项及 8 个配对中的 7 个，发布后仍须核验 DEL-04。模型鉴权与凭据轮换、双模型执行与计量、混合编排、桌面退出恢复和三种编辑方式尚未完整验证。正式版仍须通过全部验收。
+
+Deferred / 延期：AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03, LLM-07, LLM-08, ORCH-01, UI-10. Deferred pair / 延期配对：R3-ORCH-01.
+
+""".encode()
+        current.candidate_scope(full, full, b'Full qualification')
+        current.candidate_scope(full, limited, notice + b'release content')
+        for c, text in [(limited, b''), (limited, notice.replace(b'AUTH-01', b'AUTH-07')),
+                        (full, notice), (dict(limited, pre=full['pre']), notice),
+                        (dict(limited, post=[]), notice), (dict(limited, deferred=[]), notice),
+                        (dict(limited, deferred=limited['deferred'][:-1]), notice)]:
+            with self.assertRaises(ValueError):
+                current.candidate_scope(full, c, text)
+        changed = dict(limited, releaseAuthorized=True)
+        with self.assertRaises(ValueError):
+            current.candidate_scope(dict(full, limitedPreview=changed), changed, notice)
+
     def test_current_scope(self):
         result = current.cli(['gate', '--version', current.VERSION], rs)
         self.assertEqual(result['status'], 'ALIGNED')

@@ -4,6 +4,8 @@ English | [简体中文](README_CN.md)
 
 **Development source for v0.11.0.** Check the [release list](https://github.com/yeliang-wang/evopilot-runtime/releases) for available downloads. For v0.10.0 see the [release record](CHANGELOG.md#0100-preview) and the [installation instructions](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README.md#install-a-release-tarball).
 
+**LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
+
 The [v0.11.0 target after publication](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is for tag verification. Until publication the page may return 404.
 
 Runtime can run as a background service on the current Mac. Use the CLI or a generic Streamable HTTP MCP client without a Codex session or Codex credentials. Codex may remain installed.
@@ -30,7 +32,7 @@ Local acceptance checks [OpenCode receipts](docs/runtime-v011-preview.md#model-r
 
 The [Python onboarding guide](docs/architecture/runtime-v011-project-pipeline.md#deterministic-onboarding) covers new and existing project sandboxes. The isolated controller works without a model. Each project supplies its tests, selection policy and adapter.
 
-Before publication, SELF-01 requires evopilot-runtime to be the first production project in the current Mac’s persistent Runtime v0.11 registry and to complete real release preparation with the original CI package. Independent verification and separate authorization are required. The four generated PIPE-01 projects remain isolated. The plan requires 113 cases before publication and 114 in total, including DEL-04 after publication.
+Before publication, SELF-01 requires evopilot-runtime to be the first production project in the current Mac’s persistent Runtime v0.11 registry and to complete real release preparation with the original CI package. Independent verification and separate authorization are required. The four generated PIPE-01 projects remain isolated.
 
 **Published v0.10.0 Preview.** The simulated Expert scope passed 18 pre-publication checks and two post-publication checks (anonymous public readback and a fresh isolated installation with simulated Expert acceptance). The [release sandbox guide](docs/architecture/runtime-release-sandbox.md) covers maintainer tooling available only in the `main` source tree. The immutable v0.10.0 tag and downloads exclude this tooling.
 

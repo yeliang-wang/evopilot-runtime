@@ -4,6 +4,8 @@
 
 This source version has not been published. The [planned v0.11.0 Release page](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) is reserved for future distribution.
 
+**LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
+
 - Add an opt-in, separately metered connection check with a single random message. Verify project access revocation before replacement without disabling the underlying provider key.
 - Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings.
 - Close a verified release rejection with a terminal failure bound to the decision and its material. The UI-08 sandbox checks the resulting service observation, replay and cleanup against the ledger.
@@ -16,7 +18,7 @@ This source version has not been published. The [planned v0.11.0 Release page](h
 - Accept empty continuation IDs and null argument terminators on identified tool calls without rewriting provider bytes or weakening tool authorization.
 - Require both LLM-08 checks for permanent refusal and independently approved fallback after a confirmed failure. Keep the original task policy unchanged.
 - Verify background service independence through CLI and generic HTTP MCP on the current Mac. Codex may remain installed. Repeat the affected checks and retain real Desktop exit and reconnect, OpenCode GLM and distinct-model coverage.
-- Require SELF-01 before publication for independent verification of Runtime’s first production registration and real candidate preparation. Keep PIPE-01 isolated across four generated projects. Require 113 pre-release cases and DEL-04 for 114 total.
+- Require SELF-01 before publication for independent verification of Runtime’s first production registration and real candidate preparation. Keep PIPE-01 isolated across four generated projects. Full qualification covers 114 cases including DEL-04.
 - Add per-role host delegation and local OpenCode execution with scoped permissions, task worktrees, budget reservations and operation readback.
 - Manage workflow drafts, validation, activation and intervention through authenticated MCP. Move Dashboard users to read-only project overview and instance monitoring.
 - See the [operator guide](docs/runtime-v011-preview.md) and [migration procedure](docs/runtime-v011-migration.md). Real model, Desktop and post-publication evidence remain outstanding.

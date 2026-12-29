@@ -4,6 +4,10 @@
 
 请从[发行列表](https://github.com/yeliang-wang/evopilot-runtime/releases)查看已发布的下载项。旧版请参阅 [v0.10.0 安装说明](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README_CN.md#安装发行包)和[操作指南](runtime-v010-preview.md)。演练使用隔离项目、受保护的服务目录和专用仓库。保留日常安装和未完成的历史交接。
 
+**LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
+
+延期的 11 项为 AUTH-01、AUTH-02、AUTH-03、AUTH-06、EXEC-05、LLM-01、LLM-03、LLM-07、LLM-08、ORCH-01 和 UI-10。随附的 R3-ORCH-01 同步延期，ORCH-02 仍须验收。有限预览未验证 API 身份与密钥轮换、双模型执行与计量、受控模型切换、混合编排、Desktop 进程退出与恢复、三方编辑。此范围不增加执行权限，也不改变 MCP 访问配置。
+
 发布前只核对 [v0.11.0 发布后目标](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)的仓库和标签，不将该页面用作下载入口。其余链接逐条验证，包括图片归属，超时会阻断验收。发布后核验精确发布页、六个制品的匿名下载与摘要，以及该标签下的中英文文档。
 
 ## 连接与检查
@@ -111,9 +115,9 @@ Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通�
 - HOST-01 独立启动、停止和重启后台服务，通过 CLI 核对重启前后的服务身份一致。
 - HOST-02 通过通用 HTTP MCP 客户端在同一服务上初始化项目、验证并激活工作流。仅使用限定范围的 Runtime 授权，不使用 Codex 凭据或私有字段。
 - HOST-03 通过 OpenCode 实调 GLM，仅使用显式授权且限定范围的 API Key 引用，不使用宿主委托。HOST-03 覆盖代码修改、本地测试和专用发布沙箱准备。R3-HOST-03 验证两个角色共享同一 OpenCode 配置时，任务、权限、工作区、请求和计量均可区分。双模型用例仍须验证两个真实模型身份和独立凭据。
-- EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
+- 完整验收中的 EXEC-05 仍须在当前 Mac 上实际退出 Codex Desktop，确认服务持续运行，再重新连接。
 
-本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)保留真实 Desktop 卡片及断线恢复。发布前共 113 项，8 个 R3 子场景分别随对应主项验收。SELF-01 验证首次生产登记和发布准备。[PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
+本地模拟不能证明真实模型调用、登录态 Desktop 交互或真实 Slack 行为。[R3 要求](../architecture/runtime-v011-host-independence.md)保留真实 Desktop 卡片及断线恢复。完整验收发布前共 113 项，8 个 R3 子场景分别随对应主项验收。SELF-01 验证首次生产登记和发布准备。[PIPE-01](runtime-v011-project-pipeline.md) 包含 18 项必验的项目流水线检查、四个独立项目运行及跨项目隔离证明。两种接入模式由 Python 沙箱控制器执行。发布另需决策。`DEL-04` 仅用于发布后的匿名读回、下载校验、全新隔离安装、插件与服务身份核验、实际 Expert 使用和双语文档检查。
 
 ### UI-08
 

@@ -91,6 +91,18 @@ export async function checkDocumentation(root = fileURLToPath(new URL('../', imp
   if (preview) names.push('README_CN.md', 'docs/zh-CN/runtime-v011-preview.md');
   const documents = Object.fromEntries(await Promise.all(names.map(async name => [name, await readFile(resolve(root, name), 'utf8')])));
   if (preview) {
+    const {limitedPreview} = JSON.parse(await readFile(resolve(root, 'governance/roadmap-v011.json'), 'utf8'));
+    for (const name of ['README.md', 'README_CN.md', 'CHANGELOG.md', 'docs/roadmap.md',
+      'docs/architecture/runtime-release-sandbox.md', 'docs/zh-CN/runtime-release-sandbox.md',
+      'docs/runtime-v011-migration.md', 'docs/zh-CN/runtime-v011-migration.md',
+      'docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md',
+      'test/e2e-v0/README.md', 'test/e2e-v0/README-v011.md']) {
+      const body = documents[name] ?? await readFile(resolve(root, name), 'utf8');
+      const required = ['LIMITED-PREVIEW-01', '102', '113', 'DEL-04'];
+      if (name.endsWith('/runtime-v011-preview.md'))
+        required.push(...limitedPreview.deferred, ...limitedPreview.deferredSubscenarios);
+      for (const term of required) assert(body.includes(term), 'Missing ' + term + ' in ' + name);
+    }
     for (const name of ['docs/runtime-v011-preview.md', 'docs/runtime-v011-migration.md', 'docs/architecture/runtime-release-sandbox.md']) {
       checkLocalLinks(root, name, documents[name] ?? await readFile(resolve(root, name), 'utf8'));
     }

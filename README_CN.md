@@ -4,6 +4,8 @@
 
 **当前为 v0.11.0 开发源码。** 请从[发行列表](https://github.com/yeliang-wang/evopilot-runtime/releases)查看可下载的版本。安装 v0.10.0 前请阅读[发行记录](CHANGELOG.md#0100-preview)和[安装说明](https://github.com/yeliang-wang/evopilot-runtime/blob/v0.10.0/README_CN.md#安装发行包)。
 
+**LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
+
 [v0.11.0 发布后目标](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)仅用于核对标签。发布前该页可能返回 404。
 
 Runtime 可在当前 Mac 上独立作为后台服务运行。通过 CLI 或通用 Streamable HTTP MCP 客户端调用时，无需 Codex 会话或凭据。可以保留已安装的 Codex。
@@ -30,7 +32,7 @@ OpenCode Worker 支持千问的工具流分片。只有同一索引已绑定有�
 
 [Python 沙箱接入指南](docs/zh-CN/runtime-v011-project-pipeline.md#无需模型的项目接入)介绍新建和兼容两种模式。隔离控制器无需模型，项目自行提供验收项、选测策略和适配器。
 
-发布前，SELF-01 要求 evopilot-runtime 成为当前 Mac 的 Runtime v0.11 持久正式注册域中的首个生产项目，并用 CI 原包实际完成发布准备。须独立核验并另行授权。PIPE-01 的四个合成项目保持隔离。计划要求发布前通过 113 项，加上发布后的 DEL-04 共 114 项。
+发布前，SELF-01 要求 evopilot-runtime 成为当前 Mac 的 Runtime v0.11 持久正式注册域中的首个生产项目，并用 CI 原包实际完成发布准备。须独立核验并另行授权。PIPE-01 的四个合成项目保持隔离。
 
 **v0.10.0 Preview 已发布。** 模拟 Expert 范围内，发布前 18 项、发布后 2 项均已通过。后两项为匿名公开读回和全新隔离安装后的模拟 Expert 验收。[发布沙箱指南](docs/zh-CN/runtime-release-sandbox.md)介绍仅在 `main` 源码中提供的维护工具。v0.10.0 标签与下载制品保持不变，均不包含该工具。
 

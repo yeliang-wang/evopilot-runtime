@@ -35,6 +35,7 @@ PINS = ('version', 'tag', 'repository', 'repositoryId', 'workflow', 'sourceCommi
 # This boundary is available only to the independent release host. A binding,
 # candidate, CLI option or historical progress document cannot install a resolver.
 _HISTORY = ContextVar('runtime_qualified_history', default=None)
+LIMITED_DIGEST = 'sha256:25a5bdb46015c15a86cb53a3023a2dc9e1b3547f86b7e70cbdee90a72e95d350'
 POLICY_DIGEST = 'sha256:99939db9a2961f5f04cb52551a952e79943f7d07b4655fc5537b9573852ac91c'
 # Every other executable input is conservatively shared. These regression
 # modules have a narrower, reviewed dependency set. Both sides of a rename
@@ -140,6 +141,7 @@ def _review_history(anchor, target, pins, evidence, tool, contract, manifest, ca
                 'Historical and current candidates must be distinct')
         if old['toolDigest'] != tool or old['contractDigest'] != canonical_sha(contract):
             return 'CHANGED_TOOL_OR_CONTRACT', {}
+        require(_scope(source, contract) is contract, 'Cannot inherit Limited Preview receipts')
         computed = _manifest(source['sourceCommit'], catalog, eligible)
         if computed is None:
             return 'UNKNOWN_DEPENDENCIES', {}
@@ -185,7 +187,36 @@ def _review_history(anchor, target, pins, evidence, tool, contract, manifest, ca
         return 'QUALIFIED_HISTORY', inherited
 
 
+def limited_profile(contract):
+    profile = contract.get('limitedPreview')
+    require(isinstance(profile, dict) and canonical_sha(profile) == LIMITED_DIGEST, 'Limited Preview scope drift')
+    return profile
+
+
+def _scope(candidate, contract):
+    scope = limited_profile(contract) if candidate.get('deferred') else contract
+    require(all(candidate.get(k) == scope[k] for k in ('pre', 'post', 'deferred'))
+            and candidate.get('releaseAuthorized', False) is False, 'Candidate qualification scope mismatch')
+    if scope is not contract:
+        claims = ('prerelease', 'formalAcceptance', 'dualModelQualified', 'inheritance',
+                  'requiredSubscenarios', 'deferredSubscenarios')
+        require(all(type(candidate[k]) is type(scope[k]) and candidate[k] == scope[k]
+                    for k in claims if k in candidate),
+                'Limited Preview claim mismatch')
+    return scope
+
+
+def _disclosure(scope):
+    if not scope['deferred']:
+        return {}
+    return dict(profile=scope['id'], deferredSubscenarios=scope['deferredSubscenarios'],
+                dualModelQualified=False, formalAcceptance=False)
+
+
 def _select(pins, evidence, tool, contract, catalog):
+    if _scope(pins, contract) is not contract:
+        # Neither consume nor advertise history for this separate qualification.
+        return None, dict(reason='LIMITED_PREVIEW_FRESH', execute=pins['pre'], inherited={})
     manifest = _manifest(pins['sourceCommit'], catalog, contract['efficiencyPolicy']['eligible'])
     reason, inherited = 'UNKNOWN_DEPENDENCIES', {}
     if manifest is not None:
@@ -215,6 +246,13 @@ def registry():
             and c['inputs'] == {str(p.relative_to(ROOT)): sha256(p)[7:] for p in required},
             'Version or input drift')
     official, catalog, profiles = read_json(SOURCE), read_json(SCENARIOS), read_json(PROFILE)
+    limited = limited_profile(c)
+    require(limited == limited_profile(official)
+            and limited['pre'] == [key for key in c['pre'] if key not in limited['deferred']]
+            and limited['post'] == c['post']
+            and limited['requiredSubscenarios'] == [key for key in product.SUBSCENARIOS if key in limited['pre']]
+            and all(product.SUBSCENARIOS[key] in limited['pre'] for key in limited['requiredSubscenarios']),
+            'Limited Preview catalog mismatch')
     policy = dict(provider='runtime-v011-provider/v3', grant='runtime-v011-api-key-grant/v2',
                   maxExchanges=2, taskCount=1, continuation='tool-result-only',
                   billing='per-request', redispatch=False, changeCase='LLM-08')
@@ -325,14 +363,14 @@ def registry():
 
 
 def verify_distribution(c, directory):
-    contract = registry()
+    _scope(c, registry())
     require(c['version'] == VERSION and c['tag'] == 'v' + VERSION
             and c['repository'] == 'yeliang-wang/evopilot-runtime' and c['repositoryId'] == 1416265295
             and c['workflow'] == '.github/workflows/ci.yml' and c['conclusion'] == 'success'
             and re.fullmatch('[0-9a-f]{40}', c['sourceCommit'])
             and re.fullmatch('[0-9a-f]{64}', c['artifactSha256'])
-            and all(type(c[k]) is int and c[k] > 0 for k in ('runId', 'artifactId', 'attempt'))
-            and all(c[k] == contract[k] for k in ('pre', 'post', 'deferred')), 'Candidate mismatch')
+            and all(type(c[k]) is int and c[k] > 0 for k in ('runId', 'artifactId', 'attempt')),
+            'Candidate mismatch')
     require(directory.is_absolute() and directory.resolve() == directory and not directory.is_relative_to(ROOT)
             and directory.is_dir() and set(c['files']) == FILES == {p.name for p in directory.iterdir()},
             'Distribution inventory mismatch')
@@ -360,6 +398,7 @@ def public_readback(c, documents=None):
     require(c['repository'] == 'yeliang-wang/evopilot-runtime' and c['repositoryId'] == 1416265295
             and c['tag'] == 'v' + VERSION and re.fullmatch('[0-9a-f]{40}', c['sourceCommit'])
             and set(c['files']) == FILES, 'Unexpected public readback subject')
+    scope = _scope(c, registry())
     remote = product.AnonymousGET('')
     base, tag, head = '/repos/' + c['repository'], c['tag'], c['sourceCommit']
     page = 'https://github.com/' + c['repository'] + '/releases/'
@@ -377,6 +416,11 @@ def public_readback(c, documents=None):
                 and release['html_url'] == page + 'tag/' + tag and release['draft'] is False
                 and release['prerelease'] is True and isinstance(release['assets'], list)
                 and len(release['assets']) == len(FILES), 'Wrong published release')
+        if scope['deferred']:
+            body = release.get('body')
+            require(isinstance(body, str) and 'LIMITED-PREVIEW-01' in body
+                    and ('notesSha256' not in c or hashlib.sha256(body.encode()).hexdigest() == c['notesSha256']),
+                    'Missing or changed Limited Preview disclosure')
         seen = set()
         for asset in release['assets']:
             name = asset['name']
@@ -442,6 +486,9 @@ def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
                 for row in catalog['subscenarios'] if row['parent'] in ids}
     if phase == 'post':
         pins.update(releaseId=c['releaseId'], assetIds=c['assetIds'])
+        if c['deferred'] and ('notesSha256' in c or binding is not None):
+            require(re.fullmatch('[a-f0-9]{64}', c.get('notesSha256', '')), 'Missing publication notes digest')
+            pins['notesSha256'] = c['notesSha256']
         if binding is not None:
             require(re.fullmatch('sha256:[a-f0-9]{64}', c.get('reviewDigest', '')), 'Missing publication review')
             pins['reviewDigest'] = c['reviewDigest']
@@ -658,17 +705,20 @@ def _unique_proof(proof, seen):
 def summarize(record, verifier):
     plan = verifier.plan
     phase = PHASE[plan['mode']]
-    ids = plan['candidate'][phase]
+    contract = registry()
+    scope = _scope(plan['candidate'], contract)
+    ids = scope[phase]
     rows = (record.state() or {}).get('cases', {})
     selection = plan['selection']
     inherited = selection['inherited']
+    require(not scope['deferred'] or not inherited, 'Limited Preview requires fresh evidence')
     require(set(inherited) <= set(ids) and selection['execute'] == [key for key in ids if key not in inherited]
             and set(rows) <= {'runtime:' + key for key in selection['execute']}, 'Unregistered ledger entries')
     states, receipts, attached, seen = {}, {}, {}, set()
     pipeline, projects = {}, {}
     production = None
     checks = list(product.PIPE.REQUIRED) if 'PIPE-01' in ids else []
-    required = [key for key in product.SUBSCENARIOS if key in ids]
+    required = scope['requiredSubscenarios'] if phase == 'pre' else []
     for key in ids:
         if key in inherited:
             _unique_proof(inherited[key], seen)
@@ -708,7 +758,7 @@ def summarize(record, verifier):
         decision = 'FAIL'
     if record.pending_writes() or record.pending_intents():
         decision = 'BLOCKED'
-    layers = registry()['efficiencyPolicy']['layers']
+    layers = contract['efficiencyPolicy']['layers']
     by_layer = {}
     for layer, cases in layers.items():
         if layer != 'L0':
@@ -719,7 +769,8 @@ def summarize(record, verifier):
     return dict(runId=record.run_id, version=VERSION, mode=plan['mode'], phase=phase,
                 sourceCommit=plan['sourceCommit'], planDigest=canonical_sha(plan),
                 releaseBound=plan['releaseAttempt'] is not None, releaseAuthorized=False,
-                required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts, deferred=[],
+                required=len(ids), passed=passed, decision=decision, cases=states, receipts=receipts,
+                deferred=scope['deferred'], **_disclosure(scope),
                 selection=selection, executed=list(receipts), inherited=list(inherited), covered=covered,
                 pending=[key for key in ids if states[key] == 'PENDING'], byLayer=by_layer,
                 requiredSubscenarios=required, subscenarioReceipts=attached,
@@ -815,7 +866,8 @@ def cli(argv, tool_digest):
     contract = registry()
     if args.action == 'version-status':
         return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
-                    deferred=[], revision=contract['revision'], executionRoutes=contract['executionRoutes'],
+                    deferred=[], limitedPreview=limited_profile(contract), revision=contract['revision'],
+                    executionRoutes=contract['executionRoutes'],
                     requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
                     serviceIndependence=contract['serviceIndependence'],
                     pipelineScenarios=contract['pipelineScenarios'], projectMatrix=contract['projectMatrix'],
@@ -830,10 +882,12 @@ def cli(argv, tool_digest):
         evidence = product.private(args.evidence_dir, folder=True)
         verify_distribution(c, evidence / ('source-ci-%d' % c['runId']) / 'distribution')
         pins = {k: c[k] for k in PINS}
+        scope = _scope(c, contract)
         _, selection = _select(pins, evidence, tool_digest, contract, read_json(SCENARIOS))
         return dict(scope='planning-only', version=VERSION, sourceCommit=c['sourceCommit'],
-                    required=len(c['pre']), selection=selection, requiredSubscenarios=contract['requiredSubscenarios'],
-                    productAcceptance='NOT_EVALUATED', formalAcceptance=False, releaseAuthorized=False)
+                    required=len(c['pre']), selection=selection, requiredSubscenarios=scope['requiredSubscenarios'],
+                    deferred=scope['deferred'], productAcceptance='NOT_EVALUATED', releaseAuthorized=False,
+                    **(_disclosure(scope) or dict(formalAcceptance=False)))
     require(args.run_id and args.run_root, 'Specify --run-root and run ID')
     require(not args.step or args.action in ('run', 'resume'), 'Step only during run or resume')
     require(bool(args.binding) == bool(args.evidence_dir) == (args.action == 'plan'),
