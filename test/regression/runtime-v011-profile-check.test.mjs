@@ -483,6 +483,33 @@ for(const [label,http,amend] of [
   assert.equal(f.calls.length,1);
 });
 
+for(const [outputTokens,finish,status] of [
+  [64,'stop','VERIFIED'],
+  [64,'length','REJECTED'],
+  [65,'stop','REJECTED'],
+])test('PROFILE-ECHO-02 exact echo at '+outputTokens+' output tokens with '+finish+' accounts once',async t=>{
+  const f=await fixture(t,coding),{args}=f.issue('boundary');
+  f.mock.checkId=args.checkId;
+  f.mock.amend=response=>{
+    response.choices[0].finish_reason=finish;
+    response.usage.completion_tokens=outputTokens;
+    response.usage.total_tokens=response.usage.prompt_tokens+outputTokens;
+  };
+  const original=await f.envelope(profileTest,args);
+  const receipt=await f.post(await f.preview(original));
+  const {connection,profileLedger}=await f.inspect();
+  assertEchoWire(f.calls[0],coding.endpoint+'/chat/completions',true,args.checkId);
+  assert.equal(connection.status,status);
+  assert.equal(connection.ledgerDigest,valueDigest(profileLedger));
+  assert.equal(profileLedger.responseDigest,f.calls[0].responseDigest);
+  assert.equal(profileLedger.inputTokens,15);
+  assert.equal(profileLedger.outputTokens,outputTokens);
+  assert.equal(profileLedger.tokens,15+outputTokens);
+  assert.deepEqual(await f.post(original),receipt);
+  assert.deepEqual((await f.inspect()).profileLedger,profileLedger);
+  assert.equal(f.calls.length,1);
+});
+
 test('PROFILE-ECHO-02 timeout preserves the exact unresolved intent across restart and reconciliation',async t=>{
   const f=await fixture(t,coding),{args}=f.issue('timeout');
   f.mock.checkId=args.checkId;
