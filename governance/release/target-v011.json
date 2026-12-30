@@ -3,12 +3,12 @@
   "id": "runtime-sandbox-RS1-v011",
   "targetVersion": "0.11.0",
   "engineeringBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "7171458c0cf55ec51e568697dfe700a4af4aad4bd68be5e7099d39e2780388c2",
+  "roadmapDigest": "a142bf8f03a95a42f90a64f98c350a2645ae1eb2d9f3af766445698f885e00dc",
   "acceptanceDigest": "abd5a47d8de9d8536de9943443d397edc62be80999f8718facc1fb67e9aed20b",
-  "contractDigest": "4b9359b769e5ff6806fd9a115d004175a42425fced004a9fb1166a4107ab5c30",
+  "contractDigest": "1cd53c23720a9a3def9b6e7f2e26c0e9314630e5e1209eb4d0507f23a9ce68ce",
   "sharedSourceDigest": "f86e7f13ef6dea8a1b9a531bcec38f503f3a72dfef30ae8dcd71effe54fa3095",
   "versionRegistry": {
-    "0.11.0": "9f1e3c177ceef9fe74609980ced5cc6c297fee5c7b8f82dfa41c2ba2e3691848"
+    "0.11.0": "d9e7857bae82bca9cae46adf8df37f09e0760c28edd55450669353bbc0477620"
   },
   "workPackets": {
     "RS1": {
@@ -36,7 +36,9 @@
         "test/e2e-v0/README.md",
         "tools/release/runtime-project/adapter.py",
         "tools/release/runtime-project/contract.json",
-        "test/acceptance/v011/self-production.py"
+        "test/acceptance/v011/self-production.py",
+        "test/e2e-v0/automated-card-v011.mjs",
+        "test/e2e-v0/automated-card-v011.py"
       ],
       "acceptance": [
         "R01",
@@ -69,5 +71,6 @@
   "ui08DecisionDigest": "3c82cbb5ab76fc3139714ddb9eb278efe42ccc6fd265e1c273325c35f4b63ab1",
   "profileCheckDecisionDigest": "10aa21c2b4bb71340ee9c8c38c3bf4afb667f119e65b74a1d0925b05feceddb3",
   "profileEchoDecisionDigest": "11708232cbdd51d877ffdb8adf06ede02aca981eb851acf5bca93780154ff00b",
-  "limitedPreviewDecisionDigest": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b"
+  "limitedPreviewDecisionDigest": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b",
+  "automatedCardDecisionDigest": "c50a8b5b0922690e76dbc2409c67febe4d10ae8376ed3f2caba8f86cd7ebc81b"
 }

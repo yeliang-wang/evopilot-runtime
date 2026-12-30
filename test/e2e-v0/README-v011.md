@@ -4,6 +4,17 @@
 
 **LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
 
+[AUTOMATED-CARD-01](../../docs/architecture/runtime-v011-automated-card.md) 仅适用于有限预览。UI-01、UI-02、UI-09、UI-11 须使用本次 CI 原包，在隔离 Chromium 中通过真实 HTTP MCP 自动验收。Codex Desktop 原生显示、点击回调、断连行为和人工交互仍未验证。UI-10 继续延期。完整验收的五项均须提供原生 Desktop 证据。
+
+有限预览须逐项记录原包操作、真实 HTTP MCP 请求、服务审计、独立 SQLite 回执与清理结果。核对包摘要、实例、项目、主体、工具定义、授权和事件顺序。不得混用原生证据、手填宿主事件、模拟响应、复用旧截图或仅凭 DOM 判定。
+
+| 主项 | 有限预览自动验收 |
+| --- | --- |
+| UI-01 | 从两个项目中选择第二项，保留真实截图。核实项目身份、r0、同一服务实例返回的空列表和零写入。 |
+| UI-02 | 确认编辑器已加载原文字节再点校验。首次保存后核实缺项启用遭拒，再次保存。逐字节回读 r1 至 r3，确认仅默认分支变化、结构问题消除、绑定仍缺失且无活动修订。另测空编辑器提前校验，保留原失败与错误提示，禁止自动补点。 |
+| UI-09 | 固定项目、主体和草稿。切换权限后，分别核实卡片与纯文本通道的允许和拒绝，对照实际工具定义、审计和回执。 |
+| UI-11 | 服务保存后实际断开 TCP 响应，再连同一服务，以原请求号读回原始回执，确认没有二次写入。等待真实过期，分别核实过期卡和切换项目后的旧卡均被拒，修订保持不变。 |
+
 使用新一轮源码 CI 的六份原始文件、匹配的真实私有 R12 证据、当前 SELF-01 和新账本，逐项重新核验。保留原失败和结果未明的记录，禁止重放或转记成绩。
 
 仅延期 AUTH-01、AUTH-02、AUTH-03、AUTH-06、EXEC-05、LLM-01、LLM-03、LLM-07、LLM-08、ORCH-01 和 UI-10。随附的 R3-ORCH-01 同步延期，ORCH-02 仍须验收。下表及后续逐项要求描述完整验收。
@@ -91,19 +102,33 @@ PIPE-01 只验适配。用[生成器](../acceptance/v011/neutral-projects.py)从
 
 ## 私有目录与命令
 
-使用仓库外的规范绝对路径。STATE 和 EVIDENCE 分离，私有目录权限 0700，回执文件权限 0600，禁止链接。CANDIDATE.json 是控制器验证的候选身份，含仓库、版本、标签、提交、CI 工作流及运行和制品身份、六个文件的长度及 SHA-256、完整 pre 和 post 列表以及空 deferred。发布后从原始发布回执补入正整数 releaseId 和 assetIds，另存为 PUBLISHED.json。assetIds 以六个文件名为键，以各自唯一的正整数制品 ID 为值。原候选不变。
+使用仓库外的规范绝对路径。STATE 和 EVIDENCE 分离，私有目录权限 0700，回执文件权限 0600，禁止链接。CANDIDATE.json 是控制器验证的候选身份，含仓库、版本、标签、提交、CI 工作流及运行和制品身份、六个文件的长度及 SHA-256、本次范围对应的 pre、post 和 deferred 列表。完整验收的 deferred 为空。有限预览须逐项匹配版本契约中的 limitedPreview，包含 11 项延期。发布后从原始发布回执补入正整数 releaseId 和 assetIds，另存为 PUBLISHED.json。assetIds 以六个文件名为键，以各自唯一的正整数制品 ID 为值。原候选不变。
 
 ```text
 EVIDENCE/
   CANDIDATE.json
-  source-ci-<runId>/distribution/       原 CI 六件套
+  source-ci-<runId>/
+    run.json, artifact.json            GitHub 原始运行和制品回执
+    source-artifact.zip                原始 CI 压缩包
+    distribution/                     原 CI 六件套
+  automated-card-v011/                仅有限预览，由采集器新建
   acceptance-v011/
     pre/<caseId>/                     每个主用例一个目录
-    pre/<caseId>/r3/                  仅指定的八个主用例需要此独立目录
+    pre/<caseId>/r3/                  完整验收 8 组，有限预览 7 组
     post/distribution/                 匿名下载的六件套
     post/DEL-04/                       真实安装、Expert 与文档读回材料
   PUBLISHED.json
 ```
+
+仅有限预览在 plan 前运行以下采集器。使用新的私有证据目录，先放入带 branch 的绑定文件、运行和制品回执、原始 ZIP 及本次 CI 六件套。证据目录和原件权限分别设为 0700 和 0600。PACKAGE_ROOT 指向本轮独立解包的原始 tar.gz 内的 package 目录。预留至少 300 秒等待卡片自然过期。
+
+```sh
+python3 -B test/e2e-v0/automated-card-v011.py \
+  --candidate "$EVIDENCE/CANDIDATE.json" --evidence "$EVIDENCE" \
+  --package-root "$PACKAGE_ROOT" --playwright "$PWD/node_modules/playwright/index.mjs"
+```
+
+原件保存在 `$EVIDENCE/automated-card-v011/`。四项各在 `$EVIDENCE/acceptance-v011/pre/<caseId>/` 保存 `native.json` 和 `audit.json`。文件名不证明原生宿主来源。失败或失效时保留原件，另建证据根目录。两种范围均须备齐各自的材料后再运行下列命令。
 
 ```sh
 e2e=test/test-common/e2e/bin/e2e
@@ -272,7 +297,7 @@ collect fresh evidence for the repaired package.
 ## PROJECT-MEMORY-01
 
 保留原 89 个发布前主项。MEM-01 至 MEM-10 和 RET-05 至 RET-18 全部首次实跑，具体步骤及原始证据见[机器清单](cases/product/lifecycle-v011.json)。MEM-03、RET-11 实测，其余新增项为隔离集成和故障验证。L0 工程检查单列。保持 8 个独立配对和发布后 DEL-04。
-真实 Desktop 执行 UI-01、02、09、10、11。01、02、10 保留截图，09、11 保存 host.json 的原生宿主事件。UI-03 至 08 和 12 用原包卡片及真实 HTTP MCP 自动联测，保存 card.json、服务回执和独立审计。保留 UI-03 连接及脱敏校验和 UI-12 迁移及恢复。模拟 DOM 不产生资格。AUTH-05 受控中断必须证明原请求成功、仅一次结算及零重发。LLM-08 原任务须有确定的失败结算，结果不明停止切换。
+完整验收在真实 Desktop 执行 UI-01、02、09、10、11。01、02、10 保留截图，09、11 保存 host.json 的原生宿主事件。UI-03 至 08 和 12 用原包卡片及真实 HTTP MCP 自动联测，保存 card.json、服务回执和独立审计。保留 UI-03 连接及脱敏校验和 UI-12 迁移及恢复。模拟 DOM 不产生资格。AUTH-05 受控中断必须证明原请求成功、仅一次结算及零重发。LLM-08 原任务须有确定的失败结算，结果不明停止切换。
 
 ## PROFILE-CHECK-01
 

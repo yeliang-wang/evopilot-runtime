@@ -96,9 +96,11 @@ export async function checkDocumentation(root = fileURLToPath(new URL('../', imp
       'docs/architecture/runtime-release-sandbox.md', 'docs/zh-CN/runtime-release-sandbox.md',
       'docs/runtime-v011-migration.md', 'docs/zh-CN/runtime-v011-migration.md',
       'docs/runtime-v011-preview.md', 'docs/zh-CN/runtime-v011-preview.md',
+      'docs/architecture/runtime-v011-automated-card.md', 'docs/architecture/runtime-v011-limited-preview.md',
       'test/e2e-v0/README.md', 'test/e2e-v0/README-v011.md']) {
       const body = documents[name] ?? await readFile(resolve(root, name), 'utf8');
-      const required = ['LIMITED-PREVIEW-01', '102', '113', 'DEL-04'];
+      const required = ['LIMITED-PREVIEW-01', '102', '113', 'DEL-04', 'AUTOMATED-CARD-01',
+        'UI-01', 'UI-02', 'UI-09', 'UI-10', 'UI-11', 'Chromium', 'HTTP MCP', 'Codex Desktop'];
       if (name.endsWith('/runtime-v011-preview.md'))
         required.push(...limitedPreview.deferred, ...limitedPreview.deferredSubscenarios);
       for (const term of required) assert(body.includes(term), 'Missing ' + term + ' in ' + name);

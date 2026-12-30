@@ -736,5 +736,21 @@
     "formalAcceptance": false,
     "releaseAuthorized": false
   },
-  "limitedPreviewDecisionSha256": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b"
+  "limitedPreviewDecisionSha256": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b",
+  "automatedCard": {
+    "id": "AUTOMATED-CARD-01",
+    "profile": "limited-preview-01",
+    "cases": [
+      "UI-01",
+      "UI-02",
+      "UI-09",
+      "UI-11"
+    ],
+    "host": "isolated-chromium",
+    "transport": "http-mcp",
+    "schema": "runtime-automated-card/v1",
+    "desktopQualified": false,
+    "inheritance": false
+  },
+  "automatedCardDecisionSha256": "c50a8b5b0922690e76dbc2409c67febe4d10ae8376ed3f2caba8f86cd7ebc81b"
 }

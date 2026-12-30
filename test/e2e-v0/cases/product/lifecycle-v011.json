@@ -1870,7 +1870,21 @@
         "callback": "@card",
         "reads": ":positive"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot.",
+      "limitedPreview": {
+        "origin": "automated-card",
+        "client": "playwright",
+        "transport": "http-mcp",
+        "schema": "runtime-automated-card/v1",
+        "evidence": [
+          "native.json",
+          "audit.json"
+        ],
+        "setup": "Use the packaged card and two isolated projects on the same service.",
+        "steps": "List both projects, explicitly select the second, capture the card and inspect the service ledger.",
+        "expected": "The selected project matches the read-only response at revision zero with no instances or writes.",
+        "cleanup": "Stop the isolated browser and service, remove credentials and retain private originals bound to this run."
+      }
     },
     {
       "id": "UI-02",
@@ -1897,7 +1911,21 @@
         "readDraft": "@draft",
         "content": "@saved"
       },
-      "cleanup": "Close only the isolated client session and retain the redacted screenshot."
+      "cleanup": "Close only the isolated client session and retain the redacted screenshot.",
+      "limitedPreview": {
+        "origin": "automated-card",
+        "client": "playwright",
+        "transport": "http-mcp",
+        "schema": "runtime-automated-card/v1",
+        "evidence": [
+          "native.json",
+          "audit.json"
+        ],
+        "setup": "Use an isolated draft without a default branch and preserve the empty-editor negative control.",
+        "steps": "Save and read the first draft, verify loaded bytes before validation, attempt activation, then save and read the corrected draft before validating again.",
+        "expected": "Only the branch changes. Revisions 1 through 3 show two exact saves and a rejected activation. BINDINGS_UNAVAILABLE remains, no active revision exists, and premature validation cannot count.",
+        "cleanup": "Stop the isolated browser and service, remove credentials and retain private originals bound to this run."
+      }
     },
     {
       "id": "UI-03",
@@ -2174,7 +2202,21 @@
         "reviewedProject": "@projectId",
         "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain redacted Desktop events and original service receipts."
+      "cleanup": "Close only the isolated client session and retain redacted Desktop events and original service receipts.",
+      "limitedPreview": {
+        "origin": "automated-card",
+        "client": "playwright",
+        "transport": "http-mcp",
+        "schema": "runtime-automated-card/v1",
+        "evidence": [
+          "native.json",
+          "audit.json"
+        ],
+        "setup": "Use one project, principal and draft with independently observed permission changes.",
+        "steps": "Compare permitted and denied card and text operations against real tool definitions and service audit.",
+        "expected": "Both routes respect identical authority. Only permitted saves have committed receipts in SQLite.",
+        "cleanup": "Stop the isolated browser and service, remove credentials and retain private originals bound to this run."
+      }
     },
     {
       "id": "UI-10",
@@ -2251,7 +2293,21 @@
         "reviewedProject": "@projectId",
         "observedTrace": "@traceSha256"
       },
-      "cleanup": "Close only the isolated client session and retain redacted Desktop events and original service receipts."
+      "cleanup": "Close only the isolated client session and retain redacted Desktop events and original service receipts.",
+      "limitedPreview": {
+        "origin": "automated-card",
+        "client": "playwright",
+        "transport": "http-mcp",
+        "schema": "runtime-automated-card/v1",
+        "evidence": [
+          "native.json",
+          "audit.json"
+        ],
+        "setup": "Use a loopback proxy to drop a real response after a durable draft commit.",
+        "steps": "Reconnect to the same service and read the original request receipt. Wait for real expiry and also switch projects with a pending card.",
+        "expected": "Exactly one committed save survives the disconnect. Expired and cross-project cards fail without changing revisions.",
+        "cleanup": "Stop the isolated browser and service, remove credentials and retain private originals bound to this run."
+      }
     },
     {
       "id": "UI-12",

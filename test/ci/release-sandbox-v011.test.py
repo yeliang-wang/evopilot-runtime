@@ -92,10 +92,21 @@ The following areas lack complete verification for this Preview: model authentic
 
 Deferred / 延期：AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03, LLM-07, LLM-08, ORCH-01, UI-10. Deferred pair / 延期配对：R3-ORCH-01.
 
+**AUTOMATED-CARD-01** · UI-01, UI-02, UI-09 and UI-11 use the packaged card in isolated Chromium over HTTP MCP. Native Codex Desktop rendering, click callbacks, disconnects and human interaction remain unverified by these checks.
+
+UI-01、UI-02、UI-09、UI-11 使用隔离 Chromium 和 HTTP MCP 自动验收原包卡片。这些检查未验证 Codex Desktop 原生显示、点击回调、断连行为及人工交互。
+
 """.encode()
         current.candidate_scope(full, full, b'Full qualification')
         current.candidate_scope(full, limited, notice + b'release content')
-        for c, text in [(limited, b''), (limited, notice.replace(b'AUTH-01', b'AUTH-07')),
+        groups = current.read(current.GOV / 'roadmap-v011.json')['preparationGroups']
+        selected = current.preview_groups(limited, groups, full['automatedCard'])
+        self.assertEqual(selected['desktop'], ['HOST-04', 'RET-11'])
+        self.assertEqual(selected['automatedCard'], ['UI-01', 'UI-02', 'UI-09', 'UI-11'])
+        self.assertIn('UI-10', groups['desktop'])
+        for c, text in [(limited, notice[:956]), (limited, notice.replace(b'Chromium', b'Desktop')),
+                        (dict(limited, desktopQualified=True), notice), (full, b'AUTOMATED-CARD-01'),
+                        (limited, b''), (limited, notice.replace(b'AUTH-01', b'AUTH-07')),
                         (full, notice), (dict(limited, pre=full['pre']), notice),
                         (dict(limited, post=[]), notice), (dict(limited, deferred=[]), notice),
                         (dict(limited, deferred=limited['deferred'][:-1]), notice)]:
@@ -104,6 +115,23 @@ Deferred / 延期：AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03,
         changed = dict(limited, releaseAuthorized=True)
         with self.assertRaises(ValueError):
             current.candidate_scope(dict(full, limitedPreview=changed), changed, notice)
+
+    def test_automated_card_requires_the_separate_review(self):
+        policy = current.read(current.ROOT / 'governance/roadmap-v011.json')
+        roadmap = current.read(current.GOV / 'roadmap-v011.json')
+        target = current.read(current.GOV / 'target-v011.json')
+        contract = current.read(current.SUITE / '0.11.0-contract.json')
+        current.check_limited(policy, roadmap, target, contract)
+        for change in (dict(desktopQualified=True), dict(inheritance=True), dict(host='desktop'),
+                       dict(cases=['UI-10']), dict(transport='mock')):
+            broken = dict(contract, automatedCard=dict(contract['automatedCard'], **change))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                current.check_limited(policy, roadmap, target, broken)
+        with self.assertRaises(ValueError):
+            current.check_limited(policy, roadmap, dict(target, automatedCardDecisionDigest='0' * 64), contract)
+        with self.assertRaises(ValueError):
+            current.check_limited(dict(policy, automatedCardScope=policy['limitedPreviewScope']),
+                                  roadmap, target, contract)
 
     def test_current_scope(self):
         result = current.cli(['gate', '--version', current.VERSION], rs)
@@ -191,7 +219,9 @@ Deferred / 延期：AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03,
             self.assertEqual(len(planned['requiredSubscenarios']), 7)
             self.assertNotIn('ORCH-01', planned['requiredSubscenarios'])
             resources = planned['byResource']
-            self.assertEqual(len(resources['desktop']), 6)
+            self.assertEqual(resources['desktop'], ['HOST-04', 'RET-11'])
+            self.assertEqual(resources['automatedCard'], ['UI-01', 'UI-02', 'UI-09', 'UI-11'])
+            self.assertEqual(len(ready['preparation']['byResource']['desktop']), 8)
             self.assertEqual(len(resources['model']), 4)
             inventory = [key for group in resources.values() for key in group]
             self.assertEqual(len(set(inventory)), 102)

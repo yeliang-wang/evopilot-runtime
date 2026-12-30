@@ -6,6 +6,8 @@ only for a GitHub prerelease marked as a limited Preview. The full 113-case
 catalog, eight pair definitions, two independent API identities, and all
 individual case requirements remain mandatory for full qualification.
 
+[AUTOMATED-CARD-01](runtime-v011-automated-card.md) applies only to Limited Preview. UI-01, UI-02, UI-09 and UI-11 require the original CI package in isolated Chromium over real HTTP MCP. Native Codex Desktop rendering, click callbacks, disconnect behavior and human interaction remain unverified. UI-10 stays deferred. Full qualification requires native Desktop evidence for all five cases.
+
 ## Fixed scope
 
 The Preview requires 102 pre-publication cases and seven pairs. It defers

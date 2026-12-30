@@ -282,9 +282,9 @@
     "RET-18"
   ],
   "inputs": {
-    "governance/acceptance-v011.json": "f246cbbc76e2828882e0fe85a9bcdde720f22a163996902506b0555440f41f48",
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "8aaa54ee687e497d58cb96f32ac6de612e45d80826f8f9f376b0d3f8ebf284a1",
-    "test/e2e-v0/profiles/acceptance-v011.json": "3524672d5ed86aa32215e0e6737bcd9744f3b036b41ef3a132b560f9f20bfa9f",
+    "governance/acceptance-v011.json": "ff3ee993f00889d08b39d2eaeb95eec36764329ab221e159ec92ef89ef614640",
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "8209c0e6e58714451c438a38d72c510df2bd6b1a2b807326dc5a77000c707932",
+    "test/e2e-v0/profiles/acceptance-v011.json": "40de152bcfe9ec303250652d344ab47395d17b1939ef4bac6e852afa7e8316b8",
     "test/e2e-v0/versions/0.10.0-contract.json": "022aea462cb6e647bcecad77e09a522df739bcc8d310272033da2fda5667082f"
   },
   "revision": "R3",
@@ -707,10 +707,10 @@
     "revokeVendorKey": false
   },
   "profileCheckInputs": {
-    "test/e2e-v0/cases/product/lifecycle-v011.json": "8aaa54ee687e497d58cb96f32ac6de612e45d80826f8f9f376b0d3f8ebf284a1",
-    "test/e2e-v0/product_v011.py": "95098edba3fe1d26304497dc776b2ba6d6db71c035d533ee4dd2ffc45c0b9149",
-    "test/test-common/e2e/runner/acceptance_v011.py": "75087bbcde4ce07e4a36c3436c6f26cb88b421363803517b3aeebaf0671440f7",
-    "test/ci/release-acceptance-v011.test.py": "1ba93176d18aefdad95648b6390b7c8e6486d5281055024592165825980793fd"
+    "test/e2e-v0/cases/product/lifecycle-v011.json": "8209c0e6e58714451c438a38d72c510df2bd6b1a2b807326dc5a77000c707932",
+    "test/e2e-v0/product_v011.py": "a5012600aa287d2716cbe6eba3762c3a947170b498582419c7f43fcce81c776a",
+    "test/test-common/e2e/runner/acceptance_v011.py": "de0ef51f40b7d03d9dd86e5abee50739971b3205428dadc50814faeef8b30999",
+    "test/ci/release-acceptance-v011.test.py": "fcc28e39eb380ad71720ce7e808d79757702aa4945e496d8359b10c43091104b"
   },
   "profileEchoRoute": {
     "method": "PAID_ECHO",
@@ -864,5 +864,24 @@
     "dualModelQualified": false,
     "formalAcceptance": false,
     "releaseAuthorized": false
+  },
+  "automatedCard": {
+    "id": "AUTOMATED-CARD-01",
+    "profile": "limited-preview-01",
+    "cases": [
+      "UI-01",
+      "UI-02",
+      "UI-09",
+      "UI-11"
+    ],
+    "host": "isolated-chromium",
+    "transport": "http-mcp",
+    "schema": "runtime-automated-card/v1",
+    "desktopQualified": false,
+    "inheritance": false
+  },
+  "automatedCardInputs": {
+    "test/e2e-v0/automated-card-v011.mjs": "0e744b1232085c71ec043b706c4d725262f6f1dcb2162b7f5e35a2060f39537a",
+    "test/e2e-v0/automated-card-v011.py": "5e13eb147836325219ad65274c18347c668b001ebd0e16c9d92dd40d2fec2b80"
   }
 }

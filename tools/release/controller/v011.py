@@ -41,6 +41,7 @@ HISTORICAL_INPUTS = 'sha256:ecdb359e92746696d70768019b02b32b79a694c395ba6488333f
 # enforced separately by the product Roadmap and its own work packets.
 ROOTS = ('governance/release/', 'tools/release/', 'test/e2e-v0/', 'test/test-common/e2e/', 'test/ci/')
 PACKET = {
+    'test/e2e-v0/automated-card-v011.mjs', 'test/e2e-v0/automated-card-v011.py',
     'tools/release/runtime-project/adapter.py', 'tools/release/runtime-project/contract.json',
     'test/acceptance/v011/self-production.py',
     'governance/release/roadmap-v011.json', 'governance/release/target-v011.json',
@@ -231,15 +232,23 @@ def gate(rs):
 # Pin the separately reviewed Preview scope, independent of the full registry.
 LIMITED_DIGEST = 'sha256:25a5bdb46015c15a86cb53a3023a2dc9e1b3547f86b7e70cbdee90a72e95d350'
 LIMITED_DECISION = '68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b'
-NOTICE_BYTES = 956
-NOTICE_SHA256 = 'a65559c3051398834baa11e0f31942b622f1bd8b83128fc2117107bb60cd8c3c'
+CARD_DECISION = 'c50a8b5b0922690e76dbc2409c67febe4d10ae8376ed3f2caba8f86cd7ebc81b'
+NOTICE_BYTES = 1378
+NOTICE_SHA256 = 'dda89ffe7eefc039cb2118cd5b95fba79a72ca4e15f911ced554714bfa76c784'
 
 
 def check_limited(policy, roadmap, target, contract):
     import acceptance_v011
     profile = acceptance_v011.limited_profile(contract)
+    route = acceptance_v011.automated_route(contract)
     product = read(ROOT / 'governance/target-v011.json')
     official = read(ROOT / 'governance/acceptance-v011.json')
+    require(policy['automatedCardScope']['decisionSha256'] == CARD_DECISION
+            == roadmap['automatedCardDecisionSha256'] == product['automatedCardDecisionDigest']
+            == target['automatedCardDecisionDigest']
+            and policy['automatedCardScope']['priorDecision'] == LIMITED_DECISION
+            and all(acceptance_v011.automated_route(doc) == route for doc in (policy, roadmap, official)),
+            'Automated card approval drift')
     require(policy['limitedPreviewScope']['decisionSha256'] == LIMITED_DECISION
             == roadmap['limitedPreviewDecisionSha256'] == product['limitedPreviewDecisionDigest']
             == target['limitedPreviewDecisionDigest']
@@ -254,10 +263,11 @@ def candidate_scope(catalog, candidate, notes):
     if candidate.get('deferred'):
         scope = catalog['limitedPreview']
         require(canonical_sha(scope) == LIMITED_DIGEST
+                and candidate.get('desktopQualified', False) is False
                 and sha256(notes[:NOTICE_BYTES]).hexdigest() == NOTICE_SHA256,
                 'Limited Preview requires the reviewed bilingual disclosure')
     else:
-        require(b'LIMITED-PREVIEW-01' not in notes, 'Full candidate has limited notes')
+        require(b'LIMITED-PREVIEW-01' not in notes and b'AUTOMATED-CARD-01' not in notes, 'Full candidate has limited notes')
     _expect(candidate, {field: scope[field] for field in ('pre', 'post', 'deferred')},
             'Candidate qualification scope')
 
@@ -560,6 +570,15 @@ def review_checkpoint(contract, groups, expected, checkpoint):
     return preparation(contract, groups, observed=rows, paired=parents)
 
 
+def preview_groups(preview, groups, route):
+    cards = route['cases']
+    require(set(cards) <= set(groups['desktop']) & set(preview['pre']), 'Missing card preparation')
+    selected = {name: [key for key in cases if key in preview['pre'] and key not in cards]
+                for name, cases in groups.items()}
+    selected['automatedCard'] = list(cards)
+    return selected
+
+
 def readiness(rs, directory):
     _private(directory, directory=True)
     report = private_json(directory / 'result.json')
@@ -578,7 +597,7 @@ def readiness(rs, directory):
     groups = project['preparationGroups']
     inventory = preparation(contract, groups)
     preview = acceptance_v011.limited_profile(contract)
-    selected = {name: [key for key in cases if key in preview['pre']] for name, cases in groups.items()}
+    selected = preview_groups(preview, groups, acceptance_v011.automated_route(contract))
     limited = preparation(preview, selected)
     limited.update(profile=preview['id'], requiredSubscenarios=preview['requiredSubscenarios'],
                    deferred=preview['deferred'], deferredSubscenarios=preview['deferredSubscenarios'],

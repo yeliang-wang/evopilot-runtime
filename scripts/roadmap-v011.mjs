@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {lstatSync, readFileSync, realpathSync} from 'node:fs';
 import {isAbsolute, resolve} from 'node:path';
 
-const pin = 'a844a57c5ab4efc1a64721b5573eecddc4be67827ceafe1df73eef398bcfb055';
+const pin = 'b48c59d8df7b08101221a4d06e4060b8479b94a1047946e417fc2f61c129416e';
 const hash = raw => createHash('sha256').update(raw).digest('hex');
 const result = (status,reason) => ({status,reasons:[reason],productAcceptance:'NOT_EVALUATED',releaseAuthorized:false});
 const receiptSubject='runtime-v0.11/M12: MODEL-RECEIPTS';
@@ -12,6 +12,7 @@ const receiptIntent=receiptSubject+' reconcile each authorized provider exchange
 const cardSubject='runtime-v0.11/M12: UI-02-SOURCE';
 const cardIntent=cardSubject+' restore verified card source readback';
 
+const automatedIntent='runtime-v0.11/M12: AUTOMATED-CARD-01 qualify packaged Chromium and HTTP MCP for UI-01 UI-02 UI-09 UI-11 in Limited Preview only, keep Desktop qualification separate';
 const limitedIntent='runtime-v0.11/M12: LIMITED-PREVIEW-01 qualify only the fixed 102 cases and seven pairs for v0.11.0 Preview';
 const echoIntent='runtime-v0.11/M12: PROFILE-ECHO-02 disable thinking only for zhipu glm-4.7 paid echo on pinned coding endpoint';
 const profileIntent='runtime-v0.11/M12: PROFILE-CHECK-01 keep GET_MODEL and add explicit bounded paid echo for UI-03 with scoped reference revocation for AUTH-06';
@@ -71,6 +72,8 @@ export function validateVersionScope(target,roadmap,read) {
 
 // Never fall back to the full M12 packet for a pipeline amendment request.
 export function implementationPaths(target,roadmap,key,intent) {
+  if (/AUTOMATED[\W_]*CARD/i.test(intent.normalize('NFKC')))
+    return key==='M12' && intent===automatedIntent ? roadmap.automatedCardScope.paths : [];
   if (/LIMITED[\W_]*PREVIEW/i.test(intent.normalize('NFKC')))
     return key==='M12' && intent===limitedIntent ? roadmap.limitedPreviewScope.paths : [];
   if (/PROFILE[\W_]*ECHO/i.test(intent.normalize('NFKC')))
@@ -497,6 +500,16 @@ export function evaluateV011(root,request) {
     assert.equal(limited.priorDecision,roadmap.profileEchoScope.decisionSha256);
     assert.equal(engineering.limitedPreviewDecisionSha256,limited.decisionSha256);
     for(const doc of [target,releaseTarget])assert.equal(doc.limitedPreviewDecisionDigest,limited.decisionSha256);
+    const automated=roadmap.automatedCardScope;
+    assert.equal(hash(JSON.stringify(automated)),'47e1afff8d25d9031b25ff031d33bf0155630ba2d07e4bd1bf5c20b171e5c38e');
+    assert.equal(automated.priorDecision,limited.decisionSha256);
+    assert.equal(automated.subject,automatedIntent);
+    assert.equal(engineering.automatedCardDecisionSha256,automated.decisionSha256);
+    for(const doc of [target,releaseTarget])assert.equal(doc.automatedCardDecisionDigest,automated.decisionSha256);
+    const route={id:'AUTOMATED-CARD-01',profile:'limited-preview-01',cases:['UI-01','UI-02','UI-09','UI-11'],
+      host:'isolated-chromium',transport:'http-mcp',schema:'runtime-automated-card/v1',
+      desktopQualified:false,inheritance:false};
+    for(const doc of [roadmap,engineering,acceptance,contract])assert.deepEqual(doc.automatedCard,route);
     const preview=roadmap.limitedPreview;
     assert.equal(hash(JSON.stringify(preview)),'a76c0c8dbfbf115ca7996e423a4e43a7f539042abe9dee51b575ec6fdebd7632');
     for(const doc of [engineering,acceptance,contract])assert.deepEqual(doc.limitedPreview,preview);
@@ -589,19 +602,20 @@ export function evaluateV011(root,request) {
     const echo=roadmap.profileEchoScope;
     for(const [start,end,paths] of [
       [rejection,echo,[...Object.keys(retained),...roadmap.profileCheckScope.paths]],
-      [echo,limited,echo.paths]
+      [echo,limited,echo.paths],
+      [limited,automated,limited.paths]
     ]){
       git('merge-base','--is-ancestor',start.source,end.source);
       assert.equal(hash(git('show',end.source+':governance/target-v011.json')),end.priorTarget);
       const prior=outsideServiceScope(paths,git('diff','--name-only','-z','--no-renames',start.source,end.source,'--'),'');
       if(prior)return result('BOUNDARY_CHANGE','Change outside earlier review: '+prior);
     }
-    git('merge-base','--is-ancestor',limited.source,'HEAD');
-    const scopeDiff=['--name-only','-z','--no-renames',limited.source,'--'];
-    const drift=outsideServiceScope(limited.paths,
+    git('merge-base','--is-ancestor',automated.source,'HEAD');
+    const scopeDiff=['--name-only','-z','--no-renames',automated.source,'--'];
+    const drift=outsideServiceScope(automated.paths,
       git('diff',...scopeDiff)+git('diff','--cached',...scopeDiff),diffs[1]);
-    if(drift)return result('BOUNDARY_CHANGE','Change outside LIMITED-PREVIEW-01: '+drift);
-    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 113 + 1 full inventory verified. Limited Preview requires 102 + 1 and seven pairs.');
+    if(drift)return result('BOUNDARY_CHANGE','Change outside AUTOMATED-CARD-01: '+drift);
+    if(request.mode==='check')return result('VALID','R3 routes, eight R3 scenarios, 18 PIPE-01 scenarios, SELF-01 and 113 + 1 full inventory verified. Limited Preview requires 102 + 1 and seven pairs. Four packaged card checks exclude native Desktop qualification.');
     if(request.mode==='release')return result('BLOCKED','Use the Python candidate preflight with live R12, CI, qualified evidence and an independent release decision.');
     const key=/^runtime-v0\.11\/(M(?:1[0-2]|[1-9])): \S.+$/.exec(request.intent??'')?.[1];
     if(!key || request.mode!=='gate')return result('UNKNOWN','Expected runtime-v0.11/Mn: specific work');
@@ -714,7 +728,7 @@ export function evaluateV011(root,request) {
     assert.equal(hash(readFileSync(a.profileCheckScopeRef)),profile.scopeSha256);
     assert.equal(profile.priorDecision,rejection.decisionSha256);
     assert.equal(profile.before['governance/target-v011.json'],profile.priorTarget);
-    if(request.intent!==limitedIntent || files.length!==limited.paths.length)return result('BOUNDARY_CHANGE','Require scoped LIMITED-PREVIEW-01 decision');
+    if(request.intent!==automatedIntent || files.length!==automated.paths.length)return result('BOUNDARY_CHANGE','Require scoped AUTOMATED-CARD-01 decision');
     const approvedEcho=verifyScopedDecision(a.profileEchoDecisionRef,echo,echoIntent);
     assert.equal(hash(readFileSync(a.profileEchoReviewRef)),approvedEcho.reviewSha256);
     assert.equal(hash(readFileSync(a.profileEchoScopeRef)),approvedEcho.scopeSha256);
@@ -727,8 +741,18 @@ export function evaluateV011(root,request) {
       assert.equal(hash(readFileSync(path)),limited[field]);
       assert.equal(currentDecision[field],limited[field]);
     }
+    const approvedCard=verifyScopedDecision(a.automatedDecisionRef,automated,automatedIntent);
+    assert.equal(approvedCard.priorDecision,limited.decisionSha256);
+    assert.equal(approvedCard.answer,'Y');
+    assert.equal(approvedCard.pushAuthorized,false);
+    assert.equal(approvedCard.modelDispatch,false);
+    for(const [path,field] of [[a.automatedReviewRef,'reviewSha256'],[a.automatedScopeRef,'scopeSha256'],
+                               [a.automatedReplyRef,'replySha256']]){
+      assert.equal(hash(readFileSync(path)),automated[field]);
+      assert.equal(approvedCard[field],automated[field]);
+    }
     if(request.files.length!==files.length || new Set(request.files).size!==files.length ||
-       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact LIMITED-PREVIEW-01 files');
+       request.files.some(file=>!files.includes(file)))return result('BOUNDARY_CHANGE','Require exact AUTOMATED-CARD-01 files');
     return result('ALIGNED','R3 '+key+' exact change set only. Sandbox readiness remains independently required.');
   } catch (e) { return result('DEVIATION',e.code==='ERR_ASSERTION'? e.message.split('\n')[0]:'Invalid governance input or baseline'); }
 }

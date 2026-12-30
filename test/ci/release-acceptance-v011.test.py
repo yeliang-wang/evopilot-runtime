@@ -173,7 +173,7 @@ class AcceptanceTest(unittest.TestCase):
 
     def use_limited(self):
         profile = suite.limited_profile(suite.registry())
-        self.release['body'] = 'LIMITED-PREVIEW-01'
+        self.release['body'] = 'LIMITED-PREVIEW-01 AUTOMATED-CARD-01'
         for candidate in (self.c, self.public):
             candidate.update({key: profile[key] for key in ('pre', 'post', 'deferred')})
         return profile
@@ -262,11 +262,111 @@ class AcceptanceTest(unittest.TestCase):
 
     def test_limited_readback_requires_public_disclosure_and_prerelease(self):
         self.use_limited()
-        for change in (dict(body=''), dict(body='Full qualification'), dict(prerelease=False)):
+        for change in (dict(body=''), dict(body='Full qualification'), dict(prerelease=False),
+                       dict(body='LIMITED-PREVIEW-01'), dict(body='AUTOMATED-CARD-01')):
             with self.subTest(change=change), patch.dict(self.release, change), self.assertRaises(ValueError):
                 suite.public_readback(self.public)
         with self.assertRaises(ValueError):
             suite.public_readback(dict(self.public, notesSha256='0' * 64))
+
+    def test_automated_cards_have_disjoint_limited_and_desktop_inputs(self):
+        cards = PRODUCT.AUTOMATED
+        full = dict(self.c)
+        self.use_limited()
+        self.assertEqual(set(suite.automated_route(suite.registry())['cases']), set(cards.IDS))
+        for key in cards.IDS:
+            row, folder = CASES[key], self.pre / key
+            folder.mkdir(mode=0o700, parents=True)
+            self.assertTrue(cards.selected(row, self.c))
+            self.assertFalse(cards.selected(row, full))
+            with self.assertRaisesRegex(ValueError, 'qualification scope'):
+                PRODUCT.verify(row, dict(full, deferred=['other']), folder)
+            for name in row['evidence']:
+                write(folder / name, dict(origin='desktop'))
+            PRODUCT.inventory(folder, row, candidate=full)
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                PRODUCT.verify(row, self.c, folder)
+            (folder / row['evidence'][2]).unlink()
+            for name in row['limitedPreview']['evidence']:
+                write(folder / name, dict(origin='automated-card', passed=True))
+            with self.assertRaisesRegex(ValueError, 'inventory'):
+                PRODUCT.verify(row, full, folder)
+            # A pair of hand-entered indexes cannot replace the protected originals.
+            with self.assertRaisesRegex(ValueError, 'automated card evidence'):
+                PRODUCT.verify(row, self.c, folder)
+            for change in (dict(origin='desktop'), dict(client='codex-desktop'), dict(transport='dom'),
+                           dict(schema='runtime-desktop-journey/v1'), dict(evidence=row['evidence'])):
+                with self.subTest(key=key, change=change), patch.dict(row['limitedPreview'], change), \
+                        self.assertRaises(ValueError):
+                    cards.validate_contract(CASES)
+        with patch.dict(CASES['UI-10'], limitedPreview=CASES['UI-01']['limitedPreview']), self.assertRaises(ValueError):
+            cards.validate_contract(CASES)
+
+    def test_automated_cards_bind_driver_artifact_identity_and_cleanup(self):
+        cards = PRODUCT.AUTOMATED
+        subject = cards._subject(self.c, '1' * 32)
+        pins = {'trace.jsonl': 'a' * 64, 'selection.png': 'b' * 64}
+        summary = dict(subject=subject, driverSha256=sha256(cards.DRIVER)[7:], files=pins,
+                       workspaceId='auto-' + subject['nonce'], serviceId='12345678-1234-1234-1234-123456789012',
+                       origin='http://127.0.0.1:3001', proxy='http://127.0.0.1:3002', chromium='150.1.2.3',
+                       widgetSha256=cards.WIDGET, desktop=False, passed=True, cleanup=cards.CLEAN)
+        cards._attest(summary, subject, pins)
+        for field in subject:
+            with self.subTest(identity=field), self.assertRaises(ValueError):
+                cards._attest(dict(summary, subject=dict(subject, **{field: 'other'})), subject, pins)
+        for change in (dict(driverSha256='1'*64), dict(widgetSha256='0'*64), dict(desktop=True),
+                       dict(proxy=summary['origin']), dict(origin='http://example.invalid:3000'), dict(passed=1),
+                       dict(files={}), dict(hostEventId='fabricated'), dict(chromium='codex-desktop'),
+                       *[dict(cleanup=dict(cards.CLEAN, **{k: False})) for k in cards.CLEAN]):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                cards._attest(dict(summary, **change), subject, pins)
+        for text in ('{"signature":"secret"}', 'Bearer synthetic', '{"apiKey":"secret"}', '{"token":"raw"}'):
+            with self.assertRaises(ValueError):
+                cards._clean(text)
+        with self.assertRaises(ValueError):
+            cards.parse('{"event":"role","event":"click"}')
+
+    def test_automated_cards_require_live_ordered_http_originals(self):
+        cards = PRODUCT.AUTOMATED
+        nonce = '1' * 32
+        summary = dict(subject=cards._subject(self.c, nonce))
+        project = 'qa-second-' + nonce
+        trace = '12345678-1234-1234-1234-123456789012'
+        args = dict(projectId=project, operation=cards.SELECT, input={})
+        result = dict(projectId=project, selected=True)
+        request = dict(jsonrpc='2.0', id=3, method='tools/call', params=dict(name='runtime_read', arguments=args))
+        response = dict(jsonrpc='2.0', id=3, result=dict(content=[
+            dict(type='text', text=json.dumps(dict(requestId=trace, result=result)))]))
+        start = '2026-01-01T00:00:01.000Z'
+        row = dict(at=start, event='rpc', caseId='UI-01', rev=1, mode='card', arguments=args, result=result,
+                   operation=cards.SELECT, project=project, trace=trace, id=None, error=None, drop=False, peer=12345,
+                   rawRequest=json.dumps(request), rawResponse=json.dumps(response), http=200)
+        row.update(request=cards.digest(row['rawRequest']), response=cards.digest(row['rawResponse']))
+
+        def replay(*rows):
+            obj = cards.Replay(self.base, summary, rows, cards._time(start), cards._time(start) + 5000)
+            obj.key, obj.rev = 'UI-01', 1
+            return obj
+
+        obj = replay(row, row)
+        obj.select(project)
+        with self.assertRaisesRegex(ValueError, 'Replayed MCP'):
+            obj.select(project)
+        wrong = json.dumps(dict(response, id=9))
+        for change in (dict(rev=2), dict(at='2026-01-01T00:00:00.900Z'), dict(mode='text'), dict(drop=True),
+                       dict(trace='87654321-1234-1234-1234-123456789012'), dict(rawRequest='{}'), dict(peer=0),
+                       dict(response='a'*64), dict(rawResponse=wrong, response=cards.digest(wrong)),
+                       dict(result=dict(result, selected=False)), dict(event='click'), dict(hostEventId='manual')):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                replay(dict(row, **change)).select(project)
+        obj = replay(row)
+        obj.expiry = cards._time(start)
+        with self.assertRaisesRegex(ValueError, 'expired principal'):
+            obj.select(project)
+        obj = replay(row)
+        obj.disconnected = row['peer']
+        with self.assertRaises(ValueError):
+            obj.select(project)
 
     def test_registration_and_inputs_are_pinned(self):
         for path in (suite.SOURCE, suite.SCENARIOS, suite.PROFILE, suite.BASE / 'versions/0.10.0-contract.json'):
@@ -1302,7 +1402,8 @@ class AcceptanceTest(unittest.TestCase):
                     (folder / name).write_bytes(data)
                     (folder / name).chmod(0o600)
                 continue
-            for name in case['evidence']:
+            spec = case['limitedPreview'] if PRODUCT.AUTOMATED.selected(case, self.c) else case
+            for name in spec['evidence']:
                 write(folder / name, dict(synthetic=key))
             if key in CHILDREN:
                 (folder / 'r3').mkdir(mode=0o700)
@@ -1324,7 +1425,8 @@ class AcceptanceTest(unittest.TestCase):
                 return real_verify(case, c, folder)
             bindings = [dict(project='fixture', **{k: role for k in PRODUCT.BINDING_FIELDS})
                         for role in case.get('providers', [])]
-            result = dict(caseId=case['id'], kind=case['kind'], digest=canonical_sha(PRODUCT.inventory(folder, case)),
+            result = dict(caseId=case['id'], kind=case['kind'],
+                          digest=canonical_sha(PRODUCT.inventory(folder, case, candidate=c)),
                           operation=case['id'], apiBindings=bindings, receipts=[case['id'] + '-test-only'])
             if case['id'] in ('HOST-01', 'HOST-02'):
                 result['serviceDigest'] = canonical_sha(dict(serviceId='fixture'))

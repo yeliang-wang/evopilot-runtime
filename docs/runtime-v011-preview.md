@@ -6,6 +6,8 @@ Use the [release list](https://github.com/yeliang-wang/evopilot-runtime/releases
 
 **LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
 
+[AUTOMATED-CARD-01](architecture/runtime-v011-automated-card.md) applies only to Limited Preview. UI-01, UI-02, UI-09 and UI-11 require the original CI package in isolated Chromium over real HTTP MCP. Native Codex Desktop rendering, click callbacks, disconnect behavior and human interaction remain unverified. UI-10 stays deferred. Full qualification requires native Desktop evidence for all five cases. The four checks cover project selection, draft readback, card and text permissions, and recovery after a lost response.
+
 The 11 deferred cases are AUTH-01, AUTH-02, AUTH-03, AUTH-06, EXEC-05, LLM-01, LLM-03, LLM-07, LLM-08, ORCH-01 and UI-10. The R3-ORCH-01 attachment is also deferred. ORCH-02 remains required. This scope leaves API identity and key rotation, dual-model execution and metering, controlled model switching, mixed orchestration, Desktop process exit and recovery, and three-way editing unverified. It grants no execution rights and leaves the MCP access profile unchanged.
 
 Before publication, verify the repository and tag of the [v0.11.0 target after publication](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0) without using it for downloads. Check every other link, including image attribution. A timeout blocks acceptance. After publication, verify the exact page, all six anonymous downloads and their digests, and both languages of the tagged documentation.

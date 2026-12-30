@@ -6,6 +6,8 @@ This is the rehearsal and cutover procedure required by the [host independence A
 
 **LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
 
+[AUTOMATED-CARD-01](architecture/runtime-v011-automated-card.md) applies only to Limited Preview. UI-01, UI-02, UI-09 and UI-11 require the original CI package in isolated Chromium over real HTTP MCP. Native Codex Desktop rendering, click callbacks, disconnect behavior and human interaction remain unverified. UI-10 stays deferred. Full qualification requires native Desktop evidence for all five cases. Preserve the limited ledger separately on rollback.
+
 No database migration or client API change is required. Start a separate run to return to full qualification before publication. After publication, preserve the original tag and files and use a new version for replacements.
 
 ## Capture the original state

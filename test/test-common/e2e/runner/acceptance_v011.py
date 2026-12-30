@@ -187,6 +187,13 @@ def _review_history(anchor, target, pins, evidence, tool, contract, manifest, ca
         return 'QUALIFIED_HISTORY', inherited
 
 
+def automated_route(contract):
+    route = contract.get('automatedCard')
+    require(isinstance(route, dict) and canonical_sha(route) ==
+            'sha256:c8e0c9b74a6e0a840c9131bcb57c4fc36f7884ffe486c1f2a6bc5c40024620b9', 'Automated card route drift')
+    return route
+
+
 def limited_profile(contract):
     profile = contract.get('limitedPreview')
     require(isinstance(profile, dict) and canonical_sha(profile) == LIMITED_DIGEST, 'Limited Preview scope drift')
@@ -200,8 +207,9 @@ def _scope(candidate, contract):
     if scope is not contract:
         claims = ('prerelease', 'formalAcceptance', 'dualModelQualified', 'inheritance',
                   'requiredSubscenarios', 'deferredSubscenarios')
-        require(all(type(candidate[k]) is type(scope[k]) and candidate[k] == scope[k]
-                    for k in claims if k in candidate),
+        require(candidate.get('desktopQualified', False) is False
+                and all(type(candidate[k]) is type(scope[k]) and candidate[k] == scope[k]
+                        for k in claims if k in candidate),
                 'Limited Preview claim mismatch')
     return scope
 
@@ -246,6 +254,13 @@ def registry():
             and c['inputs'] == {str(p.relative_to(ROOT)): sha256(p)[7:] for p in required},
             'Version or input drift')
     official, catalog, profiles = read_json(SOURCE), read_json(SCENARIOS), read_json(PROFILE)
+    route = automated_route(c)
+    drivers = [BASE / ('automated-card-v011.' + ext) for ext in ('mjs', 'py')]
+    require(automated_route(official) == route == automated_route(profiles)
+            and [row['id'] for row in catalog['cases'] if 'limitedPreview' in row] == route['cases']
+            and all(p.resolve() == p for p in drivers)
+            and c['automatedCardInputs'] == {str(p.relative_to(ROOT)): sha256(p)[7:] for p in drivers},
+            'Automated card inputs changed')
     limited = limited_profile(c)
     require(limited == limited_profile(official)
             and limited['pre'] == [key for key in c['pre'] if key not in limited['deferred']]
@@ -418,7 +433,7 @@ def public_readback(c, documents=None):
                 and len(release['assets']) == len(FILES), 'Wrong published release')
         if scope['deferred']:
             body = release.get('body')
-            require(isinstance(body, str) and 'LIMITED-PREVIEW-01' in body
+            require(isinstance(body, str) and 'LIMITED-PREVIEW-01' in body and 'AUTOMATED-CARD-01' in body
                     and ('notesSha256' not in c or hashlib.sha256(body.encode()).hexdigest() == c['notesSha256']),
                     'Missing or changed Limited Preview disclosure')
         seen = set()
@@ -481,7 +496,7 @@ def freeze(run_id, mode, c, tool, evidence, binding, prerequisite):
         files.add('distribution')
     require({p.name for p in folder.iterdir()} == files, 'Missing or foreign scenario')
     cases = {x['id']: x for x in catalog['cases']}
-    inputs = {k: canonical_sha(product.inventory(folder / k, cases[k])) for k in ids}
+    inputs = {k: canonical_sha(product.inventory(folder / k, cases[k], candidate=pins)) for k in ids}
     attached = {row['parent']: canonical_sha(product.inventory(folder / row['parent'] / 'r3', row))
                 for row in catalog['subscenarios'] if row['parent'] in ids}
     if phase == 'post':
@@ -866,7 +881,8 @@ def cli(argv, tool_digest):
     contract = registry()
     if args.action == 'version-status':
         return dict(active=VERSION, historical=['0.9.0', '0.10.0'], pre=contract['pre'], post=contract['post'],
-                    deferred=[], limitedPreview=limited_profile(contract), revision=contract['revision'],
+                    deferred=[], limitedPreview=limited_profile(contract), automatedCard=automated_route(contract),
+                    revision=contract['revision'],
                     executionRoutes=contract['executionRoutes'],
                     requiredSubscenarios=contract['requiredSubscenarios'], modelAccess=contract['modelAccess'],
                     serviceIndependence=contract['serviceIndependence'],

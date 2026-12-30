@@ -486,7 +486,7 @@ test('PROFILE-ECHO-02 pins the paid GLM route and only reopens the reviewed path
   }
 });
 
-test('LIMITED-PREVIEW-01 rejects out-of-scope index entries even with an unchanged working file',async t=>{
+test('AUTOMATED-CARD-01 rejects out-of-scope index entries even with an unchanged working file',async t=>{
   const {execFileSync}=await import('node:child_process');
   const tmp=mkdtempSync(join(tmpdir(),'echo-index-'));
   t.after(()=>rmSync(tmp,{recursive:true,force:true}));
@@ -500,7 +500,7 @@ test('LIMITED-PREVIEW-01 rejects out-of-scope index entries even with an unchang
     "console.log(JSON.stringify(evaluateV011(process.cwd(),{mode:'check'})))";
   const result=JSON.parse(execFileSync(process.execPath,['--input-type=module','-e',code],options));
   assert.equal(result.status,'BOUNDARY_CHANGE');
-  assert.deepEqual(result.reasons,['Change outside LIMITED-PREVIEW-01: '+path]);
+  assert.deepEqual(result.reasons,['Change outside AUTOMATED-CARD-01: '+path]);
 });
 
 test('LIMITED-PREVIEW-01 binds one ordered subset without changing full acceptance',async()=>{
@@ -529,4 +529,23 @@ test('LIMITED-PREVIEW-01 binds one ordered subset without changing full acceptan
     assert.equal(preview[name],false);
   assert.equal(preview.prerelease,true);
   assert.equal(evaluateV011(root,{mode:'release'}).status,'BLOCKED');
+});
+
+test('AUTOMATED-CARD-01 is a separate local review, never Desktop or release authority',async()=>{
+  const {implementationPaths}=await import('../../scripts/roadmap-v011.mjs');
+  const read=path=>JSON.parse(readFileSync(join(root,path)));
+  const target=read('governance/target-v011.json'), road=read('governance/roadmap-v011.json');
+  const scope=road.automatedCardScope, route=road.automatedCard;
+  assert.equal(scope.paths.length,33);
+  assert.equal(new Set(scope.paths).size,33);
+  assert(!scope.paths.some(p=>p.startsWith('src/')||p.startsWith('plugins/')));
+  assert.deepEqual(implementationPaths(target,road,'M12',scope.subject),scope.paths);
+  assert.deepEqual(implementationPaths(target,road,'M12',scope.subject+' extra'),[]);
+  assert.deepEqual(implementationPaths(target,road,'M11',scope.subject),[]);
+  assert.equal(scope.priorDecision,road.limitedPreviewScope.decisionSha256);
+  assert.equal(route.desktopQualified,false);
+  assert.equal(route.inheritance,false);
+  assert.deepEqual(route.cases,['UI-01','UI-02','UI-09','UI-11']);
+  assert(route.cases.every(id=>road.limitedPreview.pre.includes(id)));
+  assert.equal(target.releaseAuthorized,false);
 });

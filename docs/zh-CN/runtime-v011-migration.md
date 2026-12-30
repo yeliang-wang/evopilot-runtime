@@ -6,6 +6,8 @@
 
 **LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
 
+[AUTOMATED-CARD-01](../architecture/runtime-v011-automated-card.md) 仅适用于有限预览。UI-01、UI-02、UI-09、UI-11 须使用本次 CI 原包，在隔离 Chromium 中通过真实 HTTP MCP 自动验收。Codex Desktop 原生显示、点击回调、断连行为和人工交互仍未验证。UI-10 继续延期。完整验收的五项均须提供原生 Desktop 证据。回退时单独封存有限预览账本。
+
 本次范围调整无需迁移数据库或修改客户端 API。发布前如改走完整验收，另开运行。发布后保留原标签和制品，替换须使用新版本。
 
 ## 保存原始状态

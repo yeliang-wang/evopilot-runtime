@@ -457,5 +457,20 @@
         "RET-18"
       ]
     }
+  },
+  "automatedCard": {
+    "id": "AUTOMATED-CARD-01",
+    "profile": "limited-preview-01",
+    "cases": [
+      "UI-01",
+      "UI-02",
+      "UI-09",
+      "UI-11"
+    ],
+    "host": "isolated-chromium",
+    "transport": "http-mcp",
+    "schema": "runtime-automated-card/v1",
+    "desktopQualified": false,
+    "inheritance": false
   }
 }

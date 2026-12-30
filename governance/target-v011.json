@@ -3,22 +3,25 @@
   "id": "runtime-v011-r3",
   "targetVersion": "0.11.0",
   "sourceBaseline": "2c3185f30a109bd4b181725500bbc9d70bcd6f1d",
-  "roadmapDigest": "ce76f6930b1e598544e78e4943b2fb6a2e0647ded6cb68deeadbdb7792cd5861",
+  "roadmapDigest": "fa6ff0bc29cd8d8a4ba48c9f73b26524dda4a4b9f6645800bb26a8c1435bbf1e",
   "pins": {
-    "governance/roadmap-v011.json": "ce76f6930b1e598544e78e4943b2fb6a2e0647ded6cb68deeadbdb7792cd5861",
-    "governance/acceptance-v011.json": "f246cbbc76e2828882e0fe85a9bcdde720f22a163996902506b0555440f41f48",
+    "governance/roadmap-v011.json": "fa6ff0bc29cd8d8a4ba48c9f73b26524dda4a4b9f6645800bb26a8c1435bbf1e",
+    "governance/acceptance-v011.json": "ff3ee993f00889d08b39d2eaeb95eec36764329ab221e159ec92ef89ef614640",
     "docs/architecture/runtime-v011-host-independence.md": "f44d60e0a4dc4739f9f0d752081aa3e2e88988c0c65356a90a4593d7a15ba946",
-    "docs/runtime-v011-migration.md": "cd8fc150cd60698cfc319706cf742147dfdb3679dbfd63aa20939c390ec28cdc",
-    "docs/zh-CN/runtime-v011-migration.md": "f39f632b5edf802c5fdb0446f38945bdb843abaf774accbfac38ac3de557d929",
-    "governance/release/roadmap-v011.json": "7171458c0cf55ec51e568697dfe700a4af4aad4bd68be5e7099d39e2780388c2",
-    "docs/roadmap.md": "547a0fd05e82e24244b34fcb7afcaed1ee8b95042b3dc1403466fe2ff2ad92f1",
+    "docs/runtime-v011-migration.md": "ce44baeb7c8ed07b44d04108c9903df1b669f9517a3eec0b3e9c61fa5aa96489",
+    "docs/zh-CN/runtime-v011-migration.md": "8a5f8140fe5faf14b2cf5f4a075501529687bcaef3bcae88b9626284477abd2e",
+    "governance/release/roadmap-v011.json": "a142bf8f03a95a42f90a64f98c350a2645ae1eb2d9f3af766445698f885e00dc",
+    "docs/roadmap.md": "891b82cc100c5ae1d24fb92c2cd48e82ac0b7cf23c734e24203ab7119725629b",
     "docs/architecture/runtime-v011-project-pipeline.md": "280b62ce207535b3b3f8a24f4c92ffeb2f67fc8a7dd83f268b2762b24cc74afa",
     "docs/zh-CN/runtime-v011-project-pipeline.md": "2b085e0d6ca949f3bfdde1f8c300590b4f944c81ae29903a034ed43961d05e62",
-    "governance/release/target-v011.json": "d4b86897af467db8c8030be363ba03eceea1bede7e910435b5685ae2ce590f36",
+    "governance/release/target-v011.json": "0862be000ec8d4388f5ab380b2a94b3dd800d9bf83f6a6e36fa05f03f80b2745",
     "docs/architecture/runtime-v011-release-rejection.md": "f2f8be7bb65442950337efd62bf3baf892794f35ff503118e1d122071471ad05",
     "docs/architecture/runtime-v011-profile-check.md": "06f14b998ec854bb9cef512149aba75edb1c5f76b1eb5afea6e80f583e0cba62",
-    "docs/architecture/runtime-v011-limited-preview.md": "de50471afd838f8f1e90966c9578e03b15391e2e61f93bba21091f5615f261fa",
-    "test/e2e-v0/README.md": "cecc283be7b244505d8c1b5d8ca747cd01594b43d8784b63519eb4f396b161b4"
+    "docs/architecture/runtime-v011-limited-preview.md": "5e3493be428868e32905bf29bf585358a640e4ffc6d5e6db71f5dc906d4d848a",
+    "test/e2e-v0/README.md": "04a08e5e0509afda5f53d5705ddf26da15fb5b53a39be7b036c2c46a12246b53",
+    "docs/architecture/runtime-v011-automated-card.md": "e03745b82f48a4d86e2881eb5f25b14d8ff5a49c63c161c572f7cfb810fec7e9",
+    "test/e2e-v0/automated-card-v011.mjs": "0e744b1232085c71ec043b706c4d725262f6f1dcb2162b7f5e35a2060f39537a",
+    "test/e2e-v0/automated-card-v011.py": "5e13eb147836325219ad65274c18347c668b001ebd0e16c9d92dd40d2fec2b80"
   },
   "engineering": [
     "governance/release/roadmap-v011.json",
@@ -44,7 +47,9 @@
     "test/e2e-v0/README.md",
     "tools/release/runtime-project/adapter.py",
     "tools/release/runtime-project/contract.json",
-    "test/acceptance/v011/self-production.py"
+    "test/acceptance/v011/self-production.py",
+    "test/e2e-v0/automated-card-v011.mjs",
+    "test/e2e-v0/automated-card-v011.py"
   ],
   "governance": [
     "governance/roadmap-v011.json",
@@ -60,7 +65,8 @@
     "test/ci/roadmap-v011.test.mjs",
     "docs/architecture/runtime-v011-project-pipeline.md",
     "docs/zh-CN/runtime-v011-project-pipeline.md",
-    "docs/architecture/runtime-v011-limited-preview.md"
+    "docs/architecture/runtime-v011-limited-preview.md",
+    "docs/architecture/runtime-v011-automated-card.md"
   ],
   "workPackets": {
     "M1": {
@@ -376,5 +382,6 @@
   "ui08DecisionDigest": "3c82cbb5ab76fc3139714ddb9eb278efe42ccc6fd265e1c273325c35f4b63ab1",
   "profileCheckDecisionDigest": "10aa21c2b4bb71340ee9c8c38c3bf4afb667f119e65b74a1d0925b05feceddb3",
   "profileEchoDecisionDigest": "11708232cbdd51d877ffdb8adf06ede02aca981eb851acf5bca93780154ff00b",
-  "limitedPreviewDecisionDigest": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b"
+  "limitedPreviewDecisionDigest": "68a30feb81597b5a3ccbd4968d29983ceb0abb4c2c0eb26deb553a8d59c5039b",
+  "automatedCardDecisionDigest": "c50a8b5b0922690e76dbc2409c67febe4d10ae8376ed3f2caba8f86cd7ebc81b"
 }

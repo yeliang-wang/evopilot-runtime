@@ -6,6 +6,8 @@ English | [简体中文](../zh-CN/runtime-release-sandbox.md)
 
 **LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
 
+[AUTOMATED-CARD-01](runtime-v011-automated-card.md) applies only to Limited Preview. UI-01, UI-02, UI-09 and UI-11 require the original CI package in isolated Chromium over real HTTP MCP. Native Codex Desktop rendering, click callbacks, disconnect behavior and human interaction remain unverified. UI-10 stays deferred. Full qualification requires native Desktop evidence for all five cases. At S3, match each request to the service audit and independent SQLite receipts. Block mixed evidence, mock responses and unverified cleanup.
+
 Use a fresh source CI run and its six unchanged files, matching live private R12 evidence, current SELF-01 and a new ledger. Recheck every included case. Preserve previous failures and unknown outcomes without replay or credit.
 
 Use the [R3 sandbox plan](../../governance/release/roadmap-v011.json) and the [v0.11 instructions](../../test/e2e-v0/README-v011.md). Keep the original CI ZIP and its distribution together with the clean candidate revision. Both paths require SELF-01 and all 18 checks within [PIPE-01](runtime-v011-project-pipeline.md). Block S3 without the actual candidate, public interface, runnable adapter and independently verified evidence. Project readback cannot satisfy DEL-04. Keep historical receipts separate and recheck R12 against the current tool digest. Record live private R12 separately. Only the reviewed candidate can proceed with an independent release decision.
@@ -211,7 +213,7 @@ Do not copy identities, credentials, tickets or journals into source control.
 
 Use `python3 -B tools/release/controller/index.py e2e select --version 0.11.0 --binding "$BINDING" --evidence-dir "$EVIDENCE"` to verify the distribution and inspect the plan. Each of the 15 low-risk cases requires independent review of original evidence. With no trusted history execute the full set. Report executed, inherited and covered cases separately. All 24 new cases require first-hand verification. DEL-04 also requires a cross-session report readback on the downloaded package. Keep all independent pairings.
 
-Run `node test/regression/runtime-v011-m11.test.mjs --card-smoke` for a local Chromium and MCP check. Use `--card-plan` with a protected isolated plan for a candidate journey. Retain five Desktop card cases, seven original-package browser cases and three required screenshots. Simulated connections and migration fixtures carry no live credit.
+Run `node test/regression/runtime-v011-m11.test.mjs --card-smoke` for a local Chromium and MCP check. Use `--card-plan` with a protected isolated plan for a candidate journey. For full qualification retain five Desktop card cases, seven original-package browser cases and three required screenshots. Simulated connections and migration fixtures carry no live credit.
 
 ### UI-08
 

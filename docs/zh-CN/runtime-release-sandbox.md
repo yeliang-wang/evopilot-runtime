@@ -6,6 +6,8 @@
 
 **LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
 
+[AUTOMATED-CARD-01](../architecture/runtime-v011-automated-card.md) 仅适用于有限预览。UI-01、UI-02、UI-09、UI-11 须使用本次 CI 原包，在隔离 Chromium 中通过真实 HTTP MCP 自动验收。Codex Desktop 原生显示、点击回调、断连行为和人工交互仍未验证。UI-10 继续延期。完整验收的五项均须提供原生 Desktop 证据。S3 逐请求核对服务审计与独立 SQLite 回执。混用证据、模拟响应或未核实清理结果时阻断。
+
 使用新一轮源码 CI 的六份原始文件、匹配的真实私有 R12 证据、当前 SELF-01 和新账本，逐项重新核验。保留原失败和结果未明的记录，禁止重放或转记成绩。
 
 按 [R3 沙箱方案](../../governance/release/roadmap-v011.json)和 [v0.11 操作说明](../../test/e2e-v0/README-v011.md)执行。保留原始 CI ZIP、对应制品及干净的候选提交。两条路径都要求 SELF-01 和 [PIPE-01](runtime-v011-project-pipeline.md) 内部 18 项检查全部通过。缺真实候选、公共接口、可运行适配器或独立核实的证据时阻断 S3。项目回读不能抵扣 DEL-04。历史回执独立保留，按当前工具摘要重新核验 R12 资格。真实私有 R12 单独留证。发布须对审阅过的准确候选另行决定。
@@ -127,7 +129,7 @@ result = controller.execute("resume", state_directory, run_id, host=host)
 
 用 `python3 -B tools/release/controller/index.py e2e select --version 0.11.0 --binding "$BINDING" --evidence-dir "$EVIDENCE"` 只读检查原包与选测。15 项低风险历史材料仍需逐项复查，无可信来源时全量执行。报告分列实际执行、经复核继承和总覆盖。新增 24 项首次必须实跑。DEL-04 还要求从已下载包跨会话回查报告。原始分母和独立配对均保留。
 
-本地 `node test/regression/runtime-v011-m11.test.mjs --card-smoke` 用 Chromium 和本机 MCP 检查组件。正式浏览器用例使用 `--card-plan` 和受保护的隔离计划。保留五个 Desktop 卡片场景、七个原包浏览器场景和三个指定截图。模拟连接或合成迁移不计入真实证据。
+本地 `node test/regression/runtime-v011-m11.test.mjs --card-smoke` 用 Chromium 和本机 MCP 检查组件。正式浏览器用例使用 `--card-plan` 和受保护的隔离计划。完整验收保留五个 Desktop 卡片场景、七个原包浏览器场景和三个指定截图。模拟连接或合成迁移不计入真实证据。
 
 ### UI-08
 

@@ -6,6 +6,8 @@
 
 **LIMITED-PREVIEW-01** 仅适用于 v0.11.0 的 GitHub 有限预览（prerelease）。发布前须完成 102 个主项和 7 组 R3 配对。完整验收仍要求 113 个主项和 8 组配对。两条路径都须对确切候选单独作出发布决定，并在发布后完成 DEL-04。
 
+[AUTOMATED-CARD-01](../architecture/runtime-v011-automated-card.md) 仅适用于有限预览。UI-01、UI-02、UI-09、UI-11 须使用本次 CI 原包，在隔离 Chromium 中通过真实 HTTP MCP 自动验收。Codex Desktop 原生显示、点击回调、断连行为和人工交互仍未验证。UI-10 继续延期。完整验收的五项均须提供原生 Desktop 证据。四项依次检查项目选择、草稿回读、卡片与文本权限一致性和响应丢失后的恢复。
+
 延期的 11 项为 AUTH-01、AUTH-02、AUTH-03、AUTH-06、EXEC-05、LLM-01、LLM-03、LLM-07、LLM-08、ORCH-01 和 UI-10。随附的 R3-ORCH-01 同步延期，ORCH-02 仍须验收。有限预览未验证 API 身份与密钥轮换、双模型执行与计量、受控模型切换、混合编排、Desktop 进程退出与恢复、三方编辑。此范围不增加执行权限，也不改变 MCP 访问配置。
 
 发布前只核对 [v0.11.0 发布后目标](https://github.com/yeliang-wang/evopilot-runtime/releases/tag/v0.11.0)的仓库和标签，不将该页面用作下载入口。其余链接逐条验证，包括图片归属，超时会阻断验收。发布后核验精确发布页、六个制品的匿名下载与摘要，以及该标签下的中英文文档。

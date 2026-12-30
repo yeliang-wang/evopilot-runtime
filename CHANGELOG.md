@@ -6,12 +6,14 @@ This source version has not been published. The [planned v0.11.0 Release page](h
 
 **LIMITED-PREVIEW-01** applies only to a v0.11.0 GitHub prerelease. It requires 102 cases before publication and 7 R3 pairs. Full qualification still requires 113 cases and 8 pairs. Both paths require a separate decision for the exact candidate and DEL-04 after publication.
 
+[AUTOMATED-CARD-01](docs/architecture/runtime-v011-automated-card.md) applies only to Limited Preview. UI-01, UI-02, UI-09 and UI-11 require the original CI package in isolated Chromium over real HTTP MCP. Native Codex Desktop rendering, click callbacks, disconnect behavior and human interaction remain unverified. UI-10 stays deferred. Full qualification requires native Desktop evidence for all five cases.
+
 - Add an opt-in, separately metered connection check with a single random message. Verify project access revocation before replacement without disabling the underlying provider key.
 - Only the GLM-4.7 message check on Zhipu’s Coding endpoint disables thinking. Regular tasks keep their settings.
 - Close a verified release rejection with a terminal failure bound to the decision and its material. The UI-08 sandbox checks the resulting service observation, replay and cleanup against the ledger.
 
 - Add project-scoped memory, restartable projections, retrospective reports and reviewed scheduling changes. Verify outcomes against complete obligations before recommending a lesson. Review [state migration](docs/runtime-v011-migration.md) before the first report write.
-- Separate five Desktop card cases from seven browser integrations. Recheck the original evidence for any of the 15 eligible historical cases. The 24 new memory and retrospective cases require first-hand evidence.
+- Keep the full suite’s five native Desktop checks and seven browser integrations. Recheck the original evidence for any of the 15 eligible historical cases. The 24 new memory and retrospective cases require first-hand evidence.
 - Revise UI-10 Desktop acceptance to check valid definitions for semantic agreement and unknown-field drafts for preservation and blocked activation. Both checks count as one case. Runtime behavior is unchanged.
 - Fix project card readback when the service omits the request offset. Check page boundaries and the complete draft digest before updating the editor.
 - Verify OpenCode tool receipts per request in local acceptance. A second exchange requires explicit authorization to return the tool result. LLM-08 retains separate attempts.

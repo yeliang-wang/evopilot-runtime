@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 VERSION = '0.11.0'
 
 
-def _pipeline_module(name):
-    path = ROOT / 'test/acceptance/v011' / (name + '.py')
+def _pipeline_module(name, folder='test/acceptance/v011'):
+    path = ROOT / folder / (name + '.py')
     require(path.is_file() and path.resolve() == path, 'Missing project verifier')
     spec = importlib.util.spec_from_file_location(name.replace('-', '_') + '_v011', path)
     module = importlib.util.module_from_spec(spec)
@@ -35,6 +35,7 @@ def _pipeline_module(name):
 NEUTRAL = _pipeline_module('neutral-projects')
 PIPE = _pipeline_module('project-pipeline')
 SELF = _pipeline_module('self-production')
+AUTOMATED = _pipeline_module('automated-card-v011', 'test/e2e-v0')
 
 MAX_CAPTURE = 32 * 1024 * 1024
 MAX_SCANLINES = 128 * 1024 * 1024
@@ -85,7 +86,7 @@ def private(path, *, folder=False):
     return path
 
 
-def inventory(folder, case):
+def inventory(folder, case, *, candidate=None):
     if case['id'] == 'PIPE-01':
         return PIPE.inventory(folder, case)
     private(folder, folder=True)
@@ -95,9 +96,11 @@ def inventory(folder, case):
     if case['id'] in SUBSCENARIOS and 'r3' in names:
         private(folder / 'r3', folder=True)
         names.remove('r3')
-    require(names == set(case['evidence']), 'Wrong evidence inventory')
+    spec = case['limitedPreview'] if AUTOMATED.selected(case, candidate) else case
+    evidence = spec['evidence']
+    require(names == set(evidence), 'Wrong evidence inventory')
     pins = {}
-    for name in case['evidence']:
+    for name in evidence:
         path = private(folder / name)
         limit = 262144 if case['id'] == 'UI-10' and name.endswith('.yaml') else 65536
         require(0 < path.stat().st_size <= (MAX_CAPTURE if name == 'capture.png' else limit),
@@ -136,6 +139,7 @@ FACT_CHOICES = {
 
 def qualification_contract(rows):
     cases = {row['id']: row for row in rows}
+    AUTOMATED.validate_contract(cases)
     require(tuple(row['id'] for row in rows[-24:]) == MEMORY_CASES, 'Incomplete project memory matrix')
     for key in MEMORY_CASES:
         row = cases[key]
@@ -1184,6 +1188,12 @@ def verify_local(case, c, folder, *, tool=None):
     """Check all frozen inputs and cleanup before entering DEL-04's GET-only phase."""
     if case['id'] == 'PIPE-01':
         return PIPE.verify_pipeline(folder, c, case)
+    if case['id'] in AUTOMATED.IDS:
+        # Direct receipt replay must enforce the same profile as the common runner.
+        import acceptance_v011 as suite
+        scope = suite._scope(c, suite.registry())
+        if scope['deferred']:
+            return AUTOMATED.verify(case, c, folder)
     pins = inventory(folder, case)
     native = read_json(folder / 'native.json')
     audit = read_json(folder / 'audit.json')
